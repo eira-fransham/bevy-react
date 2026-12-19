@@ -42,6 +42,8 @@ pub struct HostSenders {
     pub request: Sender<RawRequest>,
     /// Shared-value animation commands (`op_animate`).
     pub anim: Sender<AnimationCommand>,
+    /// Answers [`Outbound::Sync`](crate::protocol::outbound::Outbound::Sync).
+    pub synced: Sender<u64>,
     /// Wakes a sleeping event loop; called after each send.
     pub waker: crate::redraw::RedrawWaker,
 }
