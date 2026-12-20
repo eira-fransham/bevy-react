@@ -93,6 +93,10 @@ topmost node under the pointer that handles the event receives it (see
 [Mouse](events/mouse.md)). The same channel carries the app's own events,
 request responses and animation completions.
 
+React handles one event at a time, in order. Pointer moves and wheel turns
+that pile up during a slow render are merged into one (see
+[When React falls behind](events/mouse.md#when-react-falls-behind)).
+
 ## Talking to your app
 
 App-level state uses three typed channels, each defined by a Rust type and
@@ -198,6 +202,8 @@ After sending the frame's input, Bevy waits until React has handled it and
 committed, or until `limit` has passed, and then applies the commits and lays
 out. The frame takes as long as React does, up to `limit`. A render that
 takes longer lands in a later frame, as it would without the option.
+Moves that queue up behind it merge as usual, and the next wait ends once
+React has handled the merged one.
 Commits React makes by itself (timers, `fetch`) are never waited for. It is
 off by default and not available on the web, where the wait would block
 React too. Order a system `.after(ReactSyncSet)` to run once the wait is
