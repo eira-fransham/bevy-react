@@ -32,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an answer could wait a frame. A system that must see the result still
   orders itself `.after(ReactApplySet)`.
 
+### Fixed
+
+- **Svgs are painted in the frame they are laid out.** A new `<svg>` or
+  `<image src="*.svg">` was blank for its first frame, and a resize or a
+  scale factor change stretched the old pixels for one. An app that redraws on
+  demand could stay that way until its next update. Both elements now paint
+  after layout. `ElementRasterSet` is configured in `PostUpdate` as well as in
+  `Update`, so a custom element can do the same.
+
 ## [0.9.0] - 2026-11-23
 
 ### Added
