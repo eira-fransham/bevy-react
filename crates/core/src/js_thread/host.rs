@@ -236,3 +236,44 @@ pub(super) fn now() -> f64 {
         std::sync::LazyLock::new(std::time::Instant::now);
     ORIGIN.elapsed().as_secs_f64() * 1000.0
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use tokio::sync::mpsc::unbounded_channel;
+
+    use super::*;
+    use crate::protocol::outbound::UiEvent;
+
+    /// A marker the merge passed is answered for by its own message, before
+    /// the message that ended the merge, which arrived after it.
+    #[test]
+    fn a_passed_marker_comes_before_the_message_that_ended_the_merge() {
+        let (sender, receiver) = unbounded_channel();
+        let message = |kind: &str| Outbound::UiEvent {
+            event: UiEvent {
+                id: 1,
+                kind: kind.into(),
+                ..Default::default()
+            },
+        };
+        for outbound in [
+            message("pointerMove"),
+            Outbound::Sync(1),
+            message("pointerUp"),
+        ] {
+            sender.send(outbound).unwrap();
+        }
+        let mut queue = OutboundQueue::new(receiver);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let order: Vec<_> = (0..3)
+            .map(|_| match runtime.block_on(queue.next()) {
+                Some(Outbound::UiEvent { event }) => event.kind,
+                Some(Outbound::Sync(marker)) => format!("sync {marker}"),
+                other => panic!("unexpected {other:?}"),
+            })
+            .collect();
+        assert_eq!(order, ["pointerMove", "sync 1", "pointerUp"]);
+    }
+}
