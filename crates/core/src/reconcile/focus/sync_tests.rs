@@ -517,3 +517,91 @@ fn enter_and_space_click_a_focused_button() {
     assert_eq!(key(&mut app, KeyCode::Enter, down, false), []);
     assert_eq!(focused(&app), None);
 }
+
+fn ask(id: NodeId, focused: bool) -> Op {
+    Op::Focus { id, focused }
+}
+
+#[test]
+fn focus_focuses_an_element_created_in_the_same_batch() {
+    let (mut app, tx, mut rx) = focus_app(|_| {});
+    let field = create(1, "editableText", json!({ "onFocus": true }));
+    tx.send(vec![field, ask(1, true)]).unwrap();
+    app.update();
+    assert_eq!(focused(&app), Some(ent(&app, 1)));
+    app.update();
+    assert_eq!(events(&mut rx), sent(&[(1, "focus")]));
+}
+
+/// Two elements with both handlers, the first focused.
+fn two_nodes() -> (App, crossbeam_channel::Sender<Vec<Op>>, Outbox) {
+    let (mut app, tx, mut rx) = focus_app(|_| {});
+    let props = || json!({ "tabIndex": 0, "onFocus": true, "onBlur": true });
+    tx.send(vec![
+        create(1, "node", props()),
+        create(2, "node", props()),
+        create(3, "node", json!({})),
+        create(4, "editableText", json!({ "disabled": true })),
+        ask(1, true),
+    ])
+    .unwrap();
+    app.update();
+    events(&mut rx);
+    (app, tx, rx)
+}
+
+#[test]
+fn focus_moves_the_focus_with_one_blur_and_one_focus() {
+    let (mut app, tx, mut rx) = two_nodes();
+    tx.send(vec![ask(2, true)]).unwrap();
+    app.update();
+    assert_eq!(events(&mut rx), sent(&[(1, "blur"), (2, "focus")]));
+}
+
+#[test]
+fn focusing_what_cannot_take_focus_changes_nothing() {
+    let (mut app, tx, mut rx) = two_nodes();
+    for id in [3, 4] {
+        tx.send(vec![ask(id, true)]).unwrap();
+        app.update();
+        assert_eq!(focused(&app), Some(ent(&app, 1)), "{id}");
+    }
+    assert_eq!(events(&mut rx), []);
+}
+
+#[test]
+fn blur_clears_only_its_own_focus() {
+    let (mut app, tx, mut rx) = two_nodes();
+    tx.send(vec![ask(2, false)]).unwrap();
+    app.update();
+    assert_eq!(focused(&app), Some(ent(&app, 1)));
+    tx.send(vec![ask(1, false)]).unwrap();
+    app.update();
+    assert_eq!(focused(&app), None);
+    assert_eq!(events(&mut rx), sent(&[(1, "blur")]));
+}
+
+/// Requests of one frame apply in order: a late blur of the element that
+/// lost the focus leaves the new one alone.
+#[test]
+fn focus_requests_apply_in_order() {
+    let (mut app, tx, mut rx) = two_nodes();
+    tx.send(vec![ask(2, true), ask(1, false)]).unwrap();
+    app.update();
+    assert_eq!(focused(&app), Some(ent(&app, 2)));
+    assert_eq!(events(&mut rx), sent(&[(1, "blur"), (2, "focus")]));
+}
+
+#[test]
+fn focus_of_an_element_that_has_gone_is_ignored() {
+    let (mut app, tx, mut rx) = two_nodes();
+    let gone = Op::Remove {
+        parent: ROOT_ID,
+        child: 2,
+    };
+    tx.send(vec![ask(2, true), gone, ask(2, true), ask(99, true)])
+        .unwrap();
+    app.update();
+    assert_eq!(focused(&app), Some(ent(&app, 1)));
+    assert_eq!(events(&mut rx), []);
+}

@@ -154,7 +154,12 @@ fn resolve_pointer_focus(
     }
 }
 
-/// Mirror bevy's `InputFocus` onto React elements: [`FocusState`] (the
+/// What React asked for since the last [`sync_focus`], in order: the element,
+/// and whether to focus it (`focus()`) or take its focus away (`blur()`).
+#[derive(Resource, Default)]
+pub(crate) struct FocusRequests(pub(crate) Vec<(Entity, bool)>);
+
+/// Carry out React's [`FocusRequests`], then mirror bevy's `InputFocus` onto React elements: [`FocusState`] (the
 /// `focusStyle` overlay and its indicator bit) and the `focus`/`blur`
 /// events. A diff of the resource against last frame's rather than bevy's
 /// `FocusGained`/`FocusLost` (which replay every recorded change, bubbling,
@@ -179,6 +184,8 @@ pub fn sync_focus(
     bridge: Option<Res<JsBridge>>,
     entities: &Entities,
     nodes: Query<(&ReactNode, Has<InteractionDisabled>)>,
+    focusable: Query<(), (With<TabIndex>, Without<InteractionDisabled>)>,
+    requests: Option<ResMut<FocusRequests>>,
     inputs: Query<(), With<EditableText>>,
     mut states: Query<&mut FocusState>,
     mut last: Local<Option<Entity>>,
@@ -186,6 +193,18 @@ pub fn sync_focus(
     let Some(mut focus) = focus else {
         return;
     };
+    if let Some(mut requests) = requests
+        && !requests.0.is_empty()
+    {
+        for (entity, focused) in requests.0.drain(..) {
+            let has_it = focus.get() == Some(entity);
+            if focused && !has_it && focusable.contains(entity) {
+                focus.set(entity, FocusCause::Navigated);
+            } else if !focused && has_it {
+                focus.clear();
+            }
+        }
+    }
     let mut current = focus.get();
     if current.is_some_and(|entity| {
         !entities.contains(entity) || nodes.get(entity).is_ok_and(|(_, disabled)| disabled)

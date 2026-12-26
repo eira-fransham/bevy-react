@@ -4,7 +4,7 @@
 
 import { BevyCanvasElement, recordDrawing } from "./canvas";
 import type { CanvasPainter, DrawCmd } from "./canvas";
-import type { KeyboardEventData, KeyEvent } from "./jsx";
+import type { BevyElement, KeyboardEventData, KeyEvent } from "./jsx";
 
 // The whole Rust<->JS op surface, installed on `globalThis.__bevyHost` before
 // this bundle runs by every host:
@@ -109,7 +109,8 @@ export type Op =
       unset?: string[];
       styleUnset?: string[];
     }
-  | { op: "updateText"; id: number; text: string };
+  | { op: "updateText"; id: number; text: string }
+  | { op: "focus"; id: number; focused: boolean };
 
 /** A node's wire props: every JSX prop except `children`/`key`/`ref`, with
  *  handler closures replaced by `true` and bigints by numbers. Opaque here —
@@ -326,7 +327,44 @@ export function createCanvasElement(id: number): BevyCanvasElement {
   return new BevyCanvasElement(id, {
     send: (cmds) => sendDraw(id, cmds),
     size: () => canvasSizes.get(id),
+    setFocused: (focused) => sendFocus(id, focused),
   });
+}
+
+/** Ask for the keyboard focus, or give it up. Flushed at once, like a draw: a
+ *  ref's methods run outside any commit. */
+function sendFocus(id: number, focused: boolean): void {
+  push({ op: "focus", id, focused });
+  flush();
+}
+
+/** The instance behind every element but a `<canvas>`, and what its ref gives. */
+class HostElement implements BevyElement {
+  constructor(
+    readonly id: number,
+    readonly type: string,
+    /** The wire kind the node was created as (`type`, except inside a
+     *  `<text>`: a nested `<text>` is a `textSpan`, an `<image>` an
+     *  `inlineImage`) — every update op names it, since Rust decodes the
+     *  props against that element. */
+    readonly kind: string,
+  ) {}
+
+  focus(): void {
+    sendFocus(this.id, true);
+  }
+
+  blur(): void {
+    sendFocus(this.id, false);
+  }
+}
+
+export function createElement(
+  id: number,
+  type: string,
+  kind: string,
+): HostElement {
+  return new HostElement(id, type, kind);
 }
 
 // Track (or drop) a `<canvas>` node's declarative `draw` prop for resize

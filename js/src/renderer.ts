@@ -15,6 +15,7 @@ import {
   allocId,
   buildUpdateOp,
   createCanvasElement,
+  createElement,
   dropHandlers,
   flush,
   push,
@@ -23,6 +24,7 @@ import {
 } from "./bridge";
 import { installDevtools, noteOwner } from "./devtools";
 import { setupRefreshRuntime } from "./hmr";
+import type { BevyElement } from "./jsx";
 
 // `process.env.NODE_ENV` is replaced at build time by esbuild's `define`; the
 // declaration is type-only (erased) and keeps tsc happy without @types/node.
@@ -34,15 +36,10 @@ const DEV = process.env.NODE_ENV !== "production";
 // refresh runtime has already patched. No-op in production builds.
 if (DEV) setupRefreshRuntime();
 
-interface Instance {
-  id: number;
-  type: string;
-  /** The wire kind the node was created as (`type`, except inside a
-   *  `<text>`: a nested `<text>` is a `textSpan`, an `<image>` an
-   *  `inlineImage`) — every update op names it, since Rust decodes the props
-   *  against that element. Absent on a `<canvas>` handle (its kind is its
-   *  type). */
-  kind?: string;
+interface Instance extends BevyElement {
+  /** The wire kind the node was created as, where it isn't its type (see
+   *  `HostElement` in `bridge.ts`). Absent on a `<canvas>` handle. */
+  readonly kind?: string;
 }
 interface TextInstance {
   id: number;
@@ -193,9 +190,10 @@ const hostConfig: Reconciler.HostConfig<
       props: serializeProps(id, props, type),
       text,
     });
-    // A `<canvas>`'s instance is its persistent element handle (what a ref
-    // resolves to via `getPublicInstance`); it satisfies `Instance`.
-    return type === "canvas" ? createCanvasElement(id) : { id, type, kind };
+    // What a ref resolves to, via `getPublicInstance`.
+    return type === "canvas"
+      ? createCanvasElement(id)
+      : createElement(id, type, kind);
   },
 
   createTextInstance(

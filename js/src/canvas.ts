@@ -65,6 +65,8 @@ export type DrawCmd =
   | { cmd: "clearRect"; x: number; y: number; w: number; h: number }
   | { cmd: "clear" };
 
+import type { BevyElement } from "./jsx";
+
 /** A painter that draws into a freshly-recorded `CanvasContext`. */
 export type CanvasPainter = (ctx: CanvasContext) => void;
 
@@ -237,13 +239,14 @@ export class RetainedCanvasContext extends CanvasContext {
 export interface CanvasHost {
   send(cmds: DrawCmd[]): void;
   size(): { width: number; height: number } | undefined;
+  setFocused(focused: boolean): void;
 }
 
 /** The public instance behind a `<canvas ref={…}>`: a persistent, web-like
  *  handle to the element. Survives re-renders and Fast Refresh (node ids are
  *  stable); drawing through a handle whose node has unmounted is a silent
  *  no-op on the Bevy side. */
-export class BevyCanvasElement {
+export class BevyCanvasElement implements BevyElement {
   /** The host-element type, `"canvas"` (the renderer's `Instance` shape). */
   readonly type = "canvas";
   readonly #host: CanvasHost;
@@ -262,6 +265,16 @@ export class BevyCanvasElement {
     return (this.#ctx ??= new RetainedCanvasContext((cmds) =>
       this.#host.send(cmds),
     ));
+  }
+
+  /** Give the canvas the keyboard focus. It needs a `tabIndex`. */
+  focus(): void {
+    this.#host.setFocused(true);
+  }
+
+  /** Take the keyboard focus away, if the canvas has it. */
+  blur(): void {
+    this.#host.setFocused(false);
   }
 
   /** Laid-out width in logical (CSS) px; `0` before the first layout. Kept

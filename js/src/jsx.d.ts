@@ -8,7 +8,7 @@
 // `"jsxImportSource": "bevy-react"`. Import `BevyStyle` here to type a shared
 // style object.
 
-import type { Key } from "react";
+import type { Key, Ref } from "react";
 import type { Animatable } from "./animated";
 import type { BevyStyle } from "./generated/style";
 
@@ -20,12 +20,26 @@ export type { BevyStyle };
 // the Rust element registry (`CORE_ELEMENTS`).
 export type * from "./generated/elements";
 
+/** What a ref on any host element gives. A `<canvas>`'s has these too. */
+export interface BevyElement {
+  /** The element's node id. */
+  readonly id: number;
+  /** Its JSX name, e.g. `"node"`. */
+  readonly type: string;
+  /** Give it the keyboard focus. Nothing happens unless it can take it: it
+   *  needs a `tabIndex` (a text field has one) and must not be `disabled`. */
+  focus(): void;
+  /** Take the keyboard focus away, if it has it. */
+  blur(): void;
+}
+
 /** What React manages itself on every host element: `key` (React strips it
- *  before props reach the reconciler) — so keyed lists type-check. Most host
- *  elements take no `ref`; an element whose runtime hands out a handle (the
- *  `<canvas>`'s `BevyCanvasElement`) types it on its own props. */
+ *  before props reach the reconciler), so keyed lists type-check, and `ref`.
+ *  An element whose handle does more (the `<canvas>`'s `BevyCanvasElement`)
+ *  types its `ref` on its own props. */
 export interface BevyKeyProps {
   key?: Key | null | undefined;
+  ref?: Ref<BevyElement>;
 }
 
 /** The identity props every element shares (the `IDENTITY` common group). */

@@ -36,6 +36,8 @@ const code = Buffer.from(bundled.outputFiles[0].contents).toString("base64");
 const {
   addEventListener,
   buildUpdateOp,
+  createCanvasElement,
+  createElement,
   handlerEvent,
   registerHandlers,
   runEventLoop,
@@ -489,4 +491,41 @@ test("a key's handlers commit together", async () => {
   });
   scene.off();
   assert.equal(wraps, 1);
+});
+
+/** The ops flushed while `fn` runs, one entry per batch. */
+function flushed(fn) {
+  const batches = [];
+  globalThis.__bevyHost.op_flush = (json) => batches.push(JSON.parse(json));
+  try {
+    fn();
+  } finally {
+    globalThis.__bevyHost.op_flush = () => {};
+  }
+  return batches;
+}
+
+test("a ref's focus and blur send their ops at once", () => {
+  const field = createElement(7, "editableText", "editableText");
+  assert.deepEqual(
+    flushed(() => field.focus()),
+    [[{ op: "focus", id: 7, focused: true }]],
+  );
+  assert.deepEqual(
+    flushed(() => field.blur()),
+    [[{ op: "focus", id: 7, focused: false }]],
+  );
+});
+
+test("a canvas ref can still draw, and can take the focus", () => {
+  const canvas = createCanvasElement(8);
+  assert.ok(canvas.getContext());
+  assert.deepEqual(
+    flushed(() => canvas.focus()),
+    [[{ op: "focus", id: 8, focused: true }]],
+  );
+  assert.deepEqual(
+    flushed(() => canvas.blur()),
+    [[{ op: "focus", id: 8, focused: false }]],
+  );
 });
