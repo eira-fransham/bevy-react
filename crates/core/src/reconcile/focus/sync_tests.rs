@@ -464,8 +464,8 @@ fn enter_and_space_click_a_focused_button() {
         ))
         // What the key dispatch reads in a full app.
         .add_message::<bevy::input::gamepad::GamepadButtonChangedEvent>()
-        .add_message::<bevy::input::mouse::MouseWheel>()
-        .add_observer(super::click_focused_button);
+        .add_message::<bevy::input::mouse::MouseWheel>();
+        crate::keyboard::add_keyboard(app);
     });
     let window = app
         .world_mut()

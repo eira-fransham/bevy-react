@@ -129,8 +129,8 @@ repeat: boolean, ctrlKey: boolean, shiftKey: boolean, altKey: boolean,
  */
 metaKey: boolean, 
 /**
- * Whether a Bevy widget used the key: a text field typed it, or a focused
- * button clicked.
+ * Whether a Bevy widget used the key: a text field typed it, or it is
+ * Enter or Space on a focused button.
  */
 handled: boolean, };
 export type LinearWipeParams = { angle: number | string, softness: number | string, };

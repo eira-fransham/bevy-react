@@ -14,7 +14,7 @@ use crate::protocol::op::Op;
 use crate::protocol::outbound::Outbound;
 use crate::protocol::{NodeId, ROOT_ID};
 use crate::reconcile::test_util::{create, ent, op_app_with};
-use crate::reconcile::{apply_js_ops, click_focused_button, sync_focus};
+use crate::reconcile::{apply_js_ops, sync_focus};
 
 const OUTER: NodeId = 1;
 const MIDDLE: NodeId = 2;
@@ -68,7 +68,6 @@ impl Scene {
             .add_message::<bevy::picking::events::PointerRelease>()
             .add_message::<bevy::input::gamepad::GamepadButtonChangedEvent>()
             .add_message::<bevy::input::mouse::MouseWheel>()
-            .add_observer(click_focused_button)
             .add_systems(
                 Update,
                 sync_focus
@@ -114,6 +113,14 @@ impl Scene {
     }
 
     fn write(&mut self, key_code: KeyCode, logical_key: Key, state: ButtonState) {
+        self.write_key(key_code, logical_key, state, false);
+    }
+
+    fn write_repeat(&mut self, key_code: KeyCode, logical_key: Key) {
+        self.write_key(key_code, logical_key, ButtonState::Pressed, true);
+    }
+
+    fn write_key(&mut self, key_code: KeyCode, logical_key: Key, state: ButtonState, repeat: bool) {
         let text = match &logical_key {
             Key::Character(c) => Some(c.clone()),
             _ => None,
@@ -123,7 +130,7 @@ impl Scene {
             logical_key,
             state,
             text,
-            repeat: false,
+            repeat,
             window: Entity::PLACEHOLDER,
         });
     }
@@ -239,18 +246,43 @@ fn keys_of_one_frame_keep_their_order_and_paths() {
     );
 }
 
+/// The key comes first, as in the DOM: a click that unmounts what is around the
+/// button must not free the key from it.
 #[test]
-fn enter_on_a_focused_button_is_handled() {
+fn enter_on_a_focused_button_is_handled_and_then_clicks() {
     let mut scene = Scene::new();
     scene.focus(BUTTON);
     scene.sent();
-    let sent = scene.press(KeyCode::Enter, Key::Enter);
-    assert!(sent.contains(&down(&[OUTER], true)), "{sent:?}");
-    let clicks = sent
-        .iter()
-        .filter(|s| **s == Sent::Element(BUTTON, "click".into()));
-    assert_eq!(clicks.count(), 1, "{sent:?}");
-    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(
+        scene.press(KeyCode::Enter, Key::Enter),
+        [down(&[OUTER], true), Sent::Element(BUTTON, "click".into())]
+    );
+}
+
+#[test]
+fn a_key_held_on_a_button_is_handled_until_it_is_released() {
+    let mut scene = Scene::new();
+    scene.focus(BUTTON);
+    scene.press(KeyCode::Space, Key::Space);
+    scene.sent();
+    scene.write_repeat(KeyCode::Space, Key::Space);
+    scene.write(KeyCode::Space, Key::Space, ButtonState::Released);
+    scene.app.update();
+    assert_eq!(scene.sent(), [down(&[OUTER], true), up(&[], true)]);
+}
+
+#[test]
+fn a_disabled_button_uses_no_key() {
+    let mut scene = Scene::new();
+    scene.focus(BUTTON);
+    scene.sent();
+    let button = ent(&scene.app, BUTTON);
+    let mut button = scene.app.world_mut().entity_mut(button);
+    button.insert(bevy::ui::InteractionDisabled);
+    assert_eq!(
+        scene.press(KeyCode::Enter, Key::Enter)[0],
+        down(&[OUTER], false)
+    );
 }
 
 /// A key that arrives after the dispatch ran waits for the next frame's, and

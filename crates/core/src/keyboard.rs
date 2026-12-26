@@ -26,13 +26,14 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyCode, KeyboardInput};
 use bevy::input_focus::{FocusedInput, InputFocusSystems};
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::bridge::{JsBridge, OutboundResource, ReactNode};
 use crate::event::ReactEvent;
 use crate::protocol::NodeId;
-use crate::protocol::outbound::Outbound;
+use crate::protocol::outbound::{Outbound, UiEvent};
 use crate::react_event;
 
 /// Web-`KeyboardEvent`-like payload carried by [`KeyDown`] / [`KeyUp`]. Out-only.
@@ -57,8 +58,8 @@ pub struct KeyboardEventData {
     alt_key: bool,
     /// The "Meta"/"Super" key (Windows/Command).
     meta_key: bool,
-    /// Whether a Bevy widget used the key: a text field typed it, or a focused
-    /// button clicked.
+    /// Whether a Bevy widget used the key: a text field typed it, or it is
+    /// Enter or Space on a focused button.
     handled: bool,
 }
 
@@ -89,6 +90,9 @@ struct DispatchedKey {
     /// innermost first.
     path: Vec<NodeId>,
     handled: bool,
+    /// The `<button>` it clicks. Sent after the key, as in the DOM: a click can
+    /// unmount the elements the key is for.
+    click: Option<NodeId>,
 }
 
 /// This frame's keys, in order.
@@ -115,15 +119,24 @@ pub(crate) fn add_keyboard(app: &mut App) {
 ///
 /// The path is read off the tree rather than followed: a widget that uses the
 /// key stops it, and the elements further out still hear of it, as `handled`.
+///
+/// Enter and Space belong to a focused `<button>` for as long as they are held.
+/// They click it once, going down (the rule of bevy's widget `Button`, which
+/// stops only that press). Bevy's own `Activate` is not forwarded instead: it
+/// also fires for pointer clicks, which `collect_ui_events` already reports.
 fn follow_key(
     key: On<FocusedInput<KeyboardInput>>,
     nodes: Query<&ReactNode>,
+    buttons: Query<&ReactNode, (With<bevy::ui_widgets::Button>, Without<InteractionDisabled>)>,
     child_of: Query<&ChildOf>,
     windows: Query<(), With<Window>>,
     bridge: Option<Res<JsBridge>>,
     mut keys: ResMut<DispatchedKeys>,
 ) {
     let entity = key.focused_entity;
+    let button = matches!(key.input.key_code, KeyCode::Enter | KeyCode::Space)
+        .then(|| buttons.get(key.original_event_target()).ok())
+        .flatten();
     if entity == key.original_event_target() {
         let listens = |id: &NodeId| {
             let props = bridge.as_ref().and_then(|b| b.props_cache.get(id));
@@ -137,14 +150,17 @@ fn follow_key(
             .filter_map(|entity| nodes.get(entity).ok().map(|node| node.0))
             .filter(listens)
             .collect();
+        let clicks = key.input.state == ButtonState::Pressed && !key.input.repeat;
         keys.0.push(DispatchedKey {
             input: key.input.clone(),
             path,
             // Until it reaches the window.
             handled: true,
+            click: button.filter(|_| clicks).map(|node| node.0),
         });
     }
     if windows.contains(entity)
+        && button.is_none()
         && let Some(last) = keys.0.last_mut()
     {
         last.handled = false;
@@ -166,13 +182,15 @@ fn take_undispatched_keys(
             input: input.clone(),
             path: Vec::new(),
             handled: false,
+            click: None,
         }));
     } else {
         reader.clear();
     }
 }
 
-/// Send this frame's keys to React ([`KeyDown`] / [`KeyUp`]).
+/// Send this frame's keys to React ([`KeyDown`] / [`KeyUp`]), and the clicks
+/// they make.
 pub fn collect_keyboard_events(
     mut dispatched: ResMut<DispatchedKeys>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -215,6 +233,15 @@ pub fn collect_keyboard_events(
                 });
             }
             Err(e) => tracing::error!("serialize key event {event:?}: {e}"),
+        }
+        if let Some(id) = key.click {
+            let _ = out.0.send(Outbound::UiEvent {
+                event: UiEvent {
+                    id,
+                    kind: "click".to_owned(),
+                    ..default()
+                },
+            });
         }
     }
 }

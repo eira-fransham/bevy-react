@@ -49,9 +49,11 @@ function Menu({ onClose }: { onClose: () => void }) {
 - `e.stopPropagation()` keeps the key from the elements further out and from
   the window-wide events. It doesn't keep it from Bevy, which has already
   seen it.
-- A key bubbles through Bevy's tree. From the content of a
-  [`<portal>`](../elements/portal.md) it goes to the elements the portal is
-  drawn in, not to the component that rendered it.
+- A key bubbles through Bevy's tree, and [`<root>`](../elements/root.md),
+  [`<surface>`](../elements/surface.md) and [`<anchor>`](../elements/anchor.md)
+  are detached from the element they are rendered in. A key pressed in one
+  stops at it and then goes to the window, so give a dialog in a `<root>` its
+  `onKeyDown` on an element inside the `<root>`.
 - The element is the one focused when the key arrived. Escape in a text field
   still reaches the field's `onKeyDown`, and then its `onBlur` fires.
 - This needs Bevy's `InputDispatchPlugin` (in `DefaultPlugins`) and a primary
@@ -76,7 +78,7 @@ from your `./bevy` module):
 | `shiftKey` | `boolean`        | A Shift key is held                                                          |
 | `altKey`   | `boolean`        | An Alt key is held                                                           |
 | `metaKey`  | `boolean`        | A Super key (Windows, Command) is held                                       |
-| `handled`  | `boolean`        | A Bevy widget used the key: a text field, or a focused button                |
+| `handled`  | `boolean`        | A Bevy widget used the key: a text field, or a button for Enter and Space    |
 
 - Key names are Bevy's, which mostly match the web's: `"Enter"`,
   `"Escape"`, `"Tab"`, `"Backspace"`, `"ArrowLeft"`, `"Shift"`. The space bar

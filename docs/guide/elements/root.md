@@ -69,7 +69,8 @@ main window tree differs: it centers top-level elements and spaces them
 - **Detached from its parent's layout.** Its React parent's size, padding,
   `overflow` clipping, transforms and opacity don't affect it. In React it is
   an ordinary child: context, state and handlers work as usual, and it
-  unmounts with its parent.
+  unmounts with its parent. Events don't bubble out of it, though: a key
+  pressed inside [skips the elements around it](../events/keyboard.md#keys-at-an-element).
 - **On the window's UI camera.** It renders on the default UI camera, like
   the main tree. There is no attribute to target another camera or window;
   for UI on a texture or a 3D mesh, use `<surface>`.

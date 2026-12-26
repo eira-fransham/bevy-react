@@ -931,10 +931,9 @@ impl Plugin for ReactUiPlugin {
                 .after(crate::keyboard::collect_keyboard_events)
                 .before(apply_interaction_styles),
         );
-        // Keystrokes: `onKeyDown`/`onKeyUp`, and the app-global events.
+        // Keystrokes: `onKeyDown`/`onKeyUp`, the app-global events, and the
+        // clicks Enter and Space make on a focused `<button>`.
         crate::keyboard::add_keyboard(app);
-        // Enter and Space click a focused `<button>`.
-        app.add_observer(crate::reconcile::click_focused_button);
         // `InteractionSyncSet`: a feature fills the pointer state the core
         // cannot derive — an `EventLocalPos` (an SVG shape's user-space
         // cursor), or a `ReactInteraction` for an entity no picking backend

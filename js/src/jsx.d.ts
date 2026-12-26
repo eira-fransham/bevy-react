@@ -614,8 +614,8 @@ export interface KeyboardEventData {
   altKey: boolean;
   /** The "Meta"/"Super" key (Windows/Command). */
   metaKey: boolean;
-  /** Whether a Bevy widget used the key: a text field typed it, or a focused
-   *  button clicked. */
+  /** Whether a Bevy widget used the key: a text field typed it, or it
+   *  is Enter or Space on a focused button. */
   handled: boolean;
 }
 

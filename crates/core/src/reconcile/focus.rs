@@ -3,7 +3,7 @@
 //! ([`sync_focus`]: the `focusStyle` overlay, `onFocus`/`onBlur`). An element
 //! is focusable when it carries bevy's `TabIndex` — the `tabIndex` prop's
 //! mirror (`stamps::apply_focus`), implied on a text input. A focused
-//! `<button>` clicks on Enter and Space ([`click_focused_button`]).
+//! `<button>` clicks on Enter and Space (see [`keyboard`](crate::keyboard)).
 //!
 //! A press focuses **the topmost pressed entity that has a focusable (a
 //! `TabIndex`) on itself or an ancestor**; if nothing pressed resolves, the
@@ -24,10 +24,8 @@
 //! bevy recorded for a press that touched React UI.
 
 use bevy::ecs::entity::Entities;
-use bevy::input::ButtonState;
-use bevy::input::keyboard::{KeyCode, KeyboardInput};
 use bevy::input_focus::tab_navigation::TabIndex;
-use bevy::input_focus::{FocusCause, FocusedInput, InputFocus, InputFocusVisible};
+use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::picking::PickingSystems;
 use bevy::picking::events::PointerPress;
 use bevy::picking::pointer::{PointerButton, PointerId};
@@ -39,7 +37,7 @@ use super::events::climb;
 use crate::bridge::{FocusState, JsBridge, OutboundResource, ReactNode};
 use crate::ext::VirtualPointers;
 use crate::layer::pick3d::Transform3dPointer;
-use crate::protocol::outbound::{Outbound, UiEvent};
+use crate::protocol::outbound::Outbound;
 use crate::protocol::props::Props;
 
 /// `InputFocus` as it was before this frame's picking events ran.
@@ -249,35 +247,6 @@ pub fn sync_focus(
     }
     if let Some(new) = current {
         send(new, "focus", |props| props.on_focus);
-    }
-}
-
-/// A focused `<button>` clicks on Enter or Space: the key going down, not
-/// its repeats (the rule of bevy's widget `Button`). Bevy's own `Activate`
-/// is not forwarded instead — it also fires for pointer clicks, which
-/// `collect_ui_events` already reports.
-pub(crate) fn click_focused_button(
-    key: On<FocusedInput<KeyboardInput>>,
-    buttons: Query<&ReactNode, (With<bevy::ui_widgets::Button>, Without<InteractionDisabled>)>,
-    out: Option<Res<OutboundResource>>,
-) {
-    let input = &key.input;
-    // The event bubbles up to the window: act where it started.
-    if key.focused_entity != key.original_event_target()
-        || input.repeat
-        || input.state != ButtonState::Pressed
-        || !matches!(input.key_code, KeyCode::Enter | KeyCode::Space)
-    {
-        return;
-    }
-    if let (Ok(node), Some(out)) = (buttons.get(key.focused_entity), out) {
-        let _ = out.0.send(Outbound::UiEvent {
-            event: UiEvent {
-                id: node.0,
-                kind: "click".to_owned(),
-                ..default()
-            },
-        });
     }
 }
 
