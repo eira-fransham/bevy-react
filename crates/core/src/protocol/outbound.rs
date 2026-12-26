@@ -98,6 +98,14 @@ pub enum Outbound {
         name: String,
         value: serde_json::Value,
     },
+    /// A key press or release. `event` is `"keyDown"` or `"keyUp"`: the
+    /// elements in `path` have a handler for it and are called in order
+    /// (innermost first), and then the listeners of the app event of that name.
+    Key {
+        event: String,
+        path: Vec<NodeId>,
+        value: serde_json::Value,
+    },
     /// A reply to a React -> Bevy request, correlated by the request `id`.
     Response { id: u64, result: ResponseResult },
     /// A token-tagged animation driver settled: `finished` is `true` on natural
