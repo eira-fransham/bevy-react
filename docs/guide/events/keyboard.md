@@ -1,15 +1,15 @@
 ---
-description: Listen to window-wide key presses in React with the built-in keyDown and keyUp events and their KeyboardEventData payload.
+description: Handle keys on the focused element and those around it with onKeyDown and onKeyUp, or window-wide with the built-in keyDown and keyUp events.
 demo: Keyboard
 ---
 
 # Keyboard
 
-Key presses reach React as two built-in [events](../communication/bevy-to-react.md),
-`keyDown` and `keyUp`. They are window-wide: they fire for every key the app
-window receives, whichever element has [focus](focus.md), and they are typed
-in every generated `bevy.ts` without any Rust code or registration. There
-are no per-element key handlers.
+A key goes to the element that has the [focus](focus.md) first, then to the
+elements around it (`onKeyDown` and `onKeyUp`), and last to the window-wide
+`keyDown` and `keyUp` [events](../communication/bevy-to-react.md). Those fire
+for every key the app window receives unless an element stopped it, and are
+typed in every generated `bevy.ts` without any Rust code or registration.
 
 ## Usage
 
@@ -29,13 +29,42 @@ function Menu({ onClose }: { onClose: () => void }) {
 }
 ```
 
+## Keys at an element
+
+```tsx
+<node onKeyDown={(e) => e.key === "Escape" && close()}>
+  <editableText
+    onKeyDown={(e) => {
+      if (e.key !== "Enter") return;
+      e.stopPropagation();
+      submit();
+    }}
+  />
+</node>
+```
+
+- `onKeyDown` and `onKeyUp` go on any element that can take a `tabIndex`,
+  though it needs none itself: a key pressed in the field above also reaches
+  the `<node>`.
+- `e.stopPropagation()` keeps the key from the elements further out and from
+  the window-wide events. It doesn't keep it from Bevy, which has already
+  seen it.
+- A key bubbles through Bevy's tree. From the content of a
+  [`<portal>`](../elements/portal.md) it goes to the elements the portal is
+  drawn in, not to the component that rendered it.
+- The element is the one focused when the key arrived. Escape in a text field
+  still reaches the field's `onKeyDown`, and then its `onBlur` fires.
+- This needs Bevy's `InputDispatchPlugin` (in `DefaultPlugins`) and a primary
+  window. Without them keys are window-wide only.
+
 ## The events
 
 - `keyDown` fires when a key is pressed, and again for each OS auto-repeat
   while it is held (with `repeat: true`).
 - `keyUp` fires when the key is released.
 
-Both carry a `KeyboardEventData` (importable from your `./bevy` module):
+Both, and the two element handlers, carry a `KeyboardEventData` (importable
+from your `./bevy` module):
 
 | Field      | Type             | Meaning                                                                      |
 | ---------- | ---------------- | ---------------------------------------------------------------------------- |
@@ -47,6 +76,7 @@ Both carry a `KeyboardEventData` (importable from your `./bevy` module):
 | `shiftKey` | `boolean`        | A Shift key is held                                                          |
 | `altKey`   | `boolean`        | An Alt key is held                                                           |
 | `metaKey`  | `boolean`        | A Super key (Windows, Command) is held                                       |
+| `handled`  | `boolean`        | A Bevy widget used the key: a text field, or a focused button                |
 
 - Key names are Bevy's, which mostly match the web's: `"Enter"`,
   `"Escape"`, `"Tab"`, `"Backspace"`, `"ArrowLeft"`, `"Shift"`. The space bar
@@ -71,27 +101,21 @@ bevy.on("keyDown", (e) => {
 
 ## Text input and focus
 
-Because the events are window-wide, they also fire while the user types in an
-[`<editableText>`](../elements/editable-text.md). Keep single-key shortcuts
-from firing during text entry by tracking the input's focus:
+The window-wide events also fire while the user types in an
+[`<editableText>`](../elements/editable-text.md). `handled` tells the keys it
+used from the rest, so single-key shortcuts can leave those alone:
 
 ```tsx
-const typing = useRef(false);
-
-useEffect(
-  () =>
-    bevy.on("keyDown", (e) => {
-      if (typing.current) return;
-      if (e.key === "m") toggleMap();
-    }),
-  [],
-);
-
-<editableText
-  onFocus={() => (typing.current = true)}
-  onBlur={() => (typing.current = false)}
-/>;
+bevy.on("keyDown", (e) => {
+  if (e.handled) return;
+  if (e.key === "m") toggleMap();
+});
 ```
+
+A field doesn't use every key. Escape, Enter in a single-line field, and
+shortcuts it doesn't know, such as Ctrl+Z (Cmd+Z on macOS), are not `handled`
+while the user types. Stop those at the field, or at an element around it, if
+they mean something else to the window.
 
 The same holds on the Bevy side: systems that read `ButtonInput<KeyCode>`
 see every keystroke, including the ones typed into an `<editableText>`, and
@@ -106,8 +130,8 @@ events.
 
 ## Limits
 
-- No per-element `onKeyDown` and no `preventDefault`: a listener can't keep a
-  key from an `<editableText>` or from Bevy systems.
+- No `preventDefault`: React can't keep a key from an `<editableText>` or from
+  Bevy systems.
 - Each key event is one trip across the bridge. That suits shortcuts and
   menus; continuous input such as character movement belongs in a Bevy system
   reading `ButtonInput<KeyCode>`.

@@ -3,6 +3,26 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`onKeyDown` and `onKeyUp` on elements.** A key goes to the focused element,
+  bubbles out through the elements around it, and then reaches
+  `bevy.on("keyDown")` and `bevy.on("keyUp")` as before.
+  `e.stopPropagation()` ends that. See
+  [Keyboard](https://tulustul.github.io/bevy-react/events/keyboard/).
+- **`handled` on key events**: whether a Bevy widget used the key, so that
+  shortcuts can ignore what is typed into a text field.
+- **`focus()` and `blur()` on refs.** A `ref` on any element now gives a
+  `BevyElement`; a `<canvas>`'s `BevyCanvasElement` has the methods too.
+
+### Changed
+
+- Keys cross to JS as `Outbound::Key` instead of `Outbound::Event` (breaking
+  for custom hosts that read the outbound channel), and a custom `CanvasHost`
+  needs `setFocused`.
+
 ## [0.9.0] - 2026-11-23
 
 ### Added

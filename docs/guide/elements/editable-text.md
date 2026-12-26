@@ -127,19 +127,12 @@ const [sel, setSel] = useState({ start: 0, end: 0 });
   clipboard (Cmd on macOS), and Escape to collapse the selection and leave
   the field.
   Double-click selects a word, triple-click selects everything.
-- The field consumes typed keys, but the global `keyDown` and `keyUp` events
-  still fire. There is no submit event: handle Enter there while the field
-  is focused.
+- There is no submit event: handle Enter in `onKeyDown`.
+- The keys the field used are marked `handled`, for the elements around it and
+  for the window-wide `keyDown` and `keyUp` events.
 
 ```tsx
-import { on } from "./bevy";
-
-useEffect(() => {
-  if (!focused) return;
-  return on("keyDown", (e) => {
-    if (e.key === "Enter") submit();
-  });
-}, [focused]);
+<editableText onKeyDown={(e) => e.key === "Enter" && submit()} />
 ```
 
 See [Keyboard](../events/keyboard.md) for the event payload.
