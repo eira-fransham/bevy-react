@@ -154,6 +154,23 @@ skips it, and it gives the focus up when it becomes disabled while focused.
 A press on a disabled control inside a focusable container focuses the
 container.
 
+## Focus from React
+
+A `ref` on any element gives a `BevyElement` with `focus()` and `blur()`:
+
+```tsx
+const search = useRef<BevyElement>(null);
+
+<button onClick={() => search.current?.focus()} />
+<editableText ref={search} />
+```
+
+- `focus()` does nothing on an element that can't take the focus: one without
+  a `tabIndex`, or a `disabled` one.
+- `blur()` does nothing unless the element has the focus.
+- Both work from an effect of the element's first render, and `onFocus` and
+  `onBlur` follow as usual.
+
 ## Focus from Rust
 
 `InputFocus` is an ordinary Bevy resource: set it to a React entity (found
@@ -176,10 +193,8 @@ set the prop, not the component.
 
 ## Limits
 
-- No `focus()` or `blur()` from React: use `autofocus` on an
-  `<editableText>`, a click, Tab, or Rust.
-- `autofocus` exists on `<editableText>` only.
-- No per-element key handlers: keys are the window-wide `keyDown`/`keyUp`.
+- `autofocus` exists on `<editableText>` only. Elsewhere call `focus()` in an
+  effect.
 - A `tabIndex` alone doesn't make an element interactive for
   [`PointerCapture`](mouse.md#keeping-input-away-from-the-world): a press on
   it can still start a camera drag. A `<button>`, or any pointer handler or

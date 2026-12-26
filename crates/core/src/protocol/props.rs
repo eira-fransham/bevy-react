@@ -91,6 +91,10 @@ pub struct Props {
     pub on_focus: bool,
     /// Whether this element has an `onBlur` handler registered in JS.
     pub on_blur: bool,
+    /// Whether this element has an `onKeyDown` handler registered in JS.
+    pub on_key_down: bool,
+    /// Whether this element has an `onKeyUp` handler registered in JS.
+    pub on_key_up: bool,
 
     // --- identity ---
     /// The element's `name` prop: stamped on the entity as a Bevy `Name` and
@@ -208,6 +212,8 @@ enum Key {
     TabIndex,
     OnFocus,
     OnBlur,
+    OnKeyDown,
+    OnKeyUp,
     Name,
     SharedTag,
     Attr(u8, &'static dyn AnyAttribute),
@@ -240,6 +246,8 @@ fn common_key(name: &str) -> Option<(Key, Option<Common>)> {
         "tabIndex" => (Key::TabIndex, Some(Common::FOCUS)),
         "onFocus" => (Key::OnFocus, Some(Common::FOCUS)),
         "onBlur" => (Key::OnBlur, Some(Common::FOCUS)),
+        "onKeyDown" => (Key::OnKeyDown, Some(Common::FOCUS)),
+        "onKeyUp" => (Key::OnKeyUp, Some(Common::FOCUS)),
         "name" => (Key::Name, Some(Common::IDENTITY)),
         "sharedTag" => (Key::SharedTag, Some(Common::IDENTITY)),
         _ => return None,
@@ -366,6 +374,8 @@ impl<'de> serde::Deserialize<'de> for Props {
                         }
                         Key::OnFocus => props.on_focus = flag(&mut map)?,
                         Key::OnBlur => props.on_blur = flag(&mut map)?,
+                        Key::OnKeyDown => props.on_key_down = flag(&mut map)?,
+                        Key::OnKeyUp => props.on_key_up = flag(&mut map)?,
                         Key::Name => props.name = map.next_value()?,
                         Key::SharedTag => props.shared_tag = map.next_value()?,
                         Key::Attr(index, attr) => match map.next_value_seed(AttrSeed(attr))? {

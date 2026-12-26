@@ -389,6 +389,16 @@ pub fn apply_js_ops(
                     crate::layer::mark_content_dirty(&mut commands.entity(e));
                 }
             }
+            Op::Focus { id, focused } => {
+                if let Some(e) = resolve(&bridge, id) {
+                    commands.queue(move |world: &mut World| {
+                        world
+                            .get_resource_or_init::<super::focus::FocusRequests>()
+                            .0
+                            .push((e, focused));
+                    });
+                }
+            }
         }
     }
     for pair in shared_pairs {

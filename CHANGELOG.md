@@ -22,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frame thread, and does not wait for commits React makes by itself (timers,
   `fetch`). Native only. `ReactSyncSet` orders systems against the wait, and
   `ReactSyncStats` reports how long it waited and how often it gave up.
+- **`onKeyDown` and `onKeyUp` on elements.** A key goes to the focused element,
+  bubbles out through the elements around it, and then reaches
+  `bevy.on("keyDown")` and `bevy.on("keyUp")` as before.
+  `e.stopPropagation()` ends that. See
+  [Keyboard](https://tulustul.github.io/bevy-react/events/keyboard/).
+- **`handled` on key events**: whether a Bevy widget used the key, so that
+  shortcuts can ignore what is typed into a text field.
+- **`focus()` and `blur()` on refs.** A `ref` on any element now gives a
+  `BevyElement`; a `<canvas>`'s `BevyCanvasElement` has the methods too.
 
 ### Changed
 
@@ -39,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Order is kept: only neighbouring events of one gesture merge. A React that
   keeps up still gets every move. `UiEvent` has a new field, `pointer`, which
   does not cross to JS.
+- Keys cross to JS as `Outbound::Key` instead of `Outbound::Event` (breaking
+  for custom hosts that read the outbound channel), and a custom `CanvasHost`
+  needs `setFocused`.
 
 ### Fixed
 

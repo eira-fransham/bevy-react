@@ -749,10 +749,6 @@ impl Plugin for ReactUiPlugin {
                 // After the drag collector: a click belongs to the drag its
                 // release just ended, and `pointerUp` goes out before `click`.
                 collect_ui_events.after(collect_pointer_events),
-                // Forward window-global keystrokes to React as built-in named
-                // events (`onKeyDown`/`onKeyUp`). Node-independent: reads Bevy's
-                // `KeyboardInput` messages directly, no reconciler state needed.
-                crate::keyboard::collect_keyboard_events,
                 // Emit `pointerEnter`/`pointerLeave` from `ReactInteraction`
                 // transitions (same signal as hover styling), and `pointerHover`
                 // from the hover map, for nodes with those handlers.
@@ -981,8 +977,9 @@ impl Plugin for ReactUiPlugin {
                 .after(crate::keyboard::collect_keyboard_events)
                 .before(apply_interaction_styles),
         );
-        // Enter and Space click a focused `<button>`.
-        app.add_observer(crate::reconcile::click_focused_button);
+        // Keystrokes: `onKeyDown`/`onKeyUp`, the app-global events, and the
+        // clicks Enter and Space make on a focused `<button>`.
+        crate::keyboard::add_keyboard(app);
         // `InteractionSyncSet`: a feature fills the pointer state the core
         // cannot derive — an `EventLocalPos` (an SVG shape's user-space
         // cursor), or a `ReactInteraction` for an entity no picking backend

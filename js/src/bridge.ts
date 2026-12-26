@@ -4,6 +4,7 @@
 
 import { BevyCanvasElement, recordDrawing } from "./canvas";
 import type { CanvasPainter, DrawCmd } from "./canvas";
+import type { BevyElement, KeyboardEventData, KeyEvent } from "./jsx";
 
 // The whole Rust<->JS op surface, installed on `globalThis.__bevyHost` before
 // this bundle runs by every host:
@@ -62,6 +63,9 @@ export type Outbound =
   // `null`).
   | { t: "elementEvent"; id: number; event: string; payload: unknown }
   | { t: "event"; name: string; value: unknown }
+  // A key: `path` holds the elements with a handler for it, innermost first.
+  // After them it goes to the `event` listeners.
+  | { t: "key"; event: string; path: number[]; value: KeyboardEventData }
   | { t: "response"; id: number; result: ResponseResult }
   | { t: "animationFinished"; id: number; token: number; finished: boolean }
   | { t: "reload" };
@@ -105,7 +109,8 @@ export type Op =
       unset?: string[];
       styleUnset?: string[];
     }
-  | { op: "updateText"; id: number; text: string };
+  | { op: "updateText"; id: number; text: string }
+  | { op: "focus"; id: number; focused: boolean };
 
 /** A node's wire props: every JSX prop except `children`/`key`/`ref`, with
  *  handler closures replaced by `true` and bigints by numbers. Opaque here —
@@ -322,7 +327,44 @@ export function createCanvasElement(id: number): BevyCanvasElement {
   return new BevyCanvasElement(id, {
     send: (cmds) => sendDraw(id, cmds),
     size: () => canvasSizes.get(id),
+    setFocused: (focused) => sendFocus(id, focused),
   });
+}
+
+/** Ask for the keyboard focus, or give it up. Flushed at once, like a draw: a
+ *  ref's methods run outside any commit. */
+function sendFocus(id: number, focused: boolean): void {
+  push({ op: "focus", id, focused });
+  flush();
+}
+
+/** The instance behind every element but a `<canvas>`, and what its ref gives. */
+class HostElement implements BevyElement {
+  constructor(
+    readonly id: number,
+    readonly type: string,
+    /** The wire kind the node was created as (`type`, except inside a
+     *  `<text>`: a nested `<text>` is a `textSpan`, an `<image>` an
+     *  `inlineImage`) — every update op names it, since Rust decodes the
+     *  props against that element. */
+    readonly kind: string,
+  ) {}
+
+  focus(): void {
+    sendFocus(this.id, true);
+  }
+
+  blur(): void {
+    sendFocus(this.id, false);
+  }
+}
+
+export function createElement(
+  id: number,
+  type: string,
+  kind: string,
+): HostElement {
+  return new HostElement(id, type, kind);
 }
 
 // Track (or drop) a `<canvas>` node's declarative `draw` prop for resize
@@ -728,6 +770,16 @@ export function dropHandlers(id: number): void {
   canvasSizes.delete(id);
 }
 
+function callListeners(set: Set<(value: unknown) => void>, value: unknown) {
+  for (const cb of set) {
+    try {
+      cb(value);
+    } catch (e) {
+      console.error("[js] listener error:", e);
+    }
+  }
+}
+
 // Pull messages from Bevy forever and route each by kind: UI events to their React
 // handler, named events to listeners, request responses to the pending promise.
 // Returns when Bevy drops the sender (op_next_event resolves null) on shutdown, or
@@ -804,16 +856,32 @@ export async function runEventLoop(
         const set = listeners.get(msg.name);
         if (set && set.size > 0) {
           const value = msg.value;
-          timedWrap(() => {
-            for (const cb of set) {
-              try {
-                cb(value);
-              } catch (e) {
-                console.error("[js] listener error:", e);
-              }
-            }
-          });
+          timedWrap(() => callListeners(set, value));
         }
+        break;
+      }
+      case "key": {
+        const { event, path, value } = msg;
+        const set = listeners.get(event);
+        if (path.length === 0 && !set?.size) break;
+        timedWrap(() => {
+          let stopped = false;
+          const key: KeyEvent = {
+            ...value,
+            stopPropagation: () => {
+              stopped = true;
+            },
+          };
+          for (const id of path) {
+            try {
+              handlers.get(id)?.[event]?.(key);
+            } catch (e) {
+              console.error("[js] handler error:", e);
+            }
+            if (stopped) return;
+          }
+          if (set) callListeners(set, value);
+        });
         break;
       }
       case "response": {

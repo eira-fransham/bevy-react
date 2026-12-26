@@ -87,6 +87,9 @@ pub enum Op {
     },
     /// Replace the string of a text node.
     UpdateText { id: NodeId, text: String },
+    /// Give the element the keyboard focus, or take it from it: `focus()` and
+    /// `blur()` on a ref.
+    Focus { id: NodeId, focused: bool },
 }
 
 /// The wire tag (`op`) values, camelCase variant names.
@@ -102,6 +105,7 @@ enum OpTag {
     Remove,
     Update,
     UpdateText,
+    Focus,
 }
 
 /// Every key an op object can carry, across all variants. A key's value type
@@ -121,6 +125,7 @@ enum OpKey {
     Before,
     Unset,
     StyleUnset,
+    Focused,
     #[serde(other)]
     Other,
 }
@@ -165,6 +170,7 @@ impl<'de> Visitor<'de> for OpVisitor {
         let mut before: Option<NodeId> = None;
         let mut unset: Option<Vec<String>> = None;
         let mut style_unset: Option<Vec<String>> = None;
+        let mut focused: Option<bool> = None;
         // The element the props decode against — opened by the `kind` key,
         // which the runtime emits before `props` (see `crate::element`).
         let mut _scope: Option<crate::element::DecodeScope> = None;
@@ -190,6 +196,7 @@ impl<'de> Visitor<'de> for OpVisitor {
                 OpKey::Before => take(&mut before, map.next_value()?, "before")?,
                 OpKey::Unset => take(&mut unset, map.next_value()?, "unset")?,
                 OpKey::StyleUnset => take(&mut style_unset, map.next_value()?, "styleUnset")?,
+                OpKey::Focused => take(&mut focused, map.next_value()?, "focused")?,
                 OpKey::Other => {
                     map.next_value::<de::IgnoredAny>()?;
                 }
@@ -234,6 +241,10 @@ impl<'de> Visitor<'de> for OpVisitor {
                 id: required(id, "id")?,
                 text: required(text, "text")?,
             },
+            OpTag::Focus => Op::Focus {
+                id: required(id, "id")?,
+                focused: required(focused, "focused")?,
+            },
         })
     }
 }
@@ -254,7 +265,8 @@ fn op_target_id(op: &Op) -> Option<NodeId> {
         | Op::CreateText { id, .. }
         | Op::CreateTextSpan { id, .. }
         | Op::Update { id, .. }
-        | Op::UpdateText { id, .. } => Some(*id),
+        | Op::UpdateText { id, .. }
+        | Op::Focus { id, .. } => Some(*id),
         Op::Reset | Op::Append { .. } | Op::Insert { .. } | Op::Remove { .. } => None,
     }
 }
@@ -291,6 +303,18 @@ impl<'de> Deserialize<'de> for OpBatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_decodes_from_its_wire_form() {
+        let op = serde_json::from_str(r#"{"op":"focus","id":7,"focused":true}"#).unwrap();
+        assert!(matches!(
+            op,
+            Op::Focus {
+                id: 7,
+                focused: true
+            }
+        ));
+    }
     use crate::style::Style;
     use crate::style::props::CURSOR;
 

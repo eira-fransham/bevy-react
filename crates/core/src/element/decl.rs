@@ -32,7 +32,7 @@ impl Common {
     pub const SCROLL: Self = Self(1 << 3);
     /// `onWheel`.
     pub const WHEEL: Self = Self(1 << 4);
-    /// `tabIndex` + `onFocus` / `onBlur`.
+    /// `tabIndex` + `onFocus` / `onBlur` + `onKeyDown` / `onKeyUp`.
     pub const FOCUS: Self = Self(1 << 5);
     /// Every group.
     pub const ALL: Self = Self(0b111111);

@@ -8,7 +8,7 @@
 // `"jsxImportSource": "bevy-react"`. Import `BevyStyle` here to type a shared
 // style object.
 
-import type { Key } from "react";
+import type { Key, Ref } from "react";
 import type { Animatable } from "./animated";
 import type { BevyStyle } from "./generated/style";
 
@@ -20,12 +20,26 @@ export type { BevyStyle };
 // the Rust element registry (`CORE_ELEMENTS`).
 export type * from "./generated/elements";
 
+/** What a ref on any host element gives. A `<canvas>`'s has these too. */
+export interface BevyElement {
+  /** The element's node id. */
+  readonly id: number;
+  /** Its JSX name, e.g. `"node"`. */
+  readonly type: string;
+  /** Give it the keyboard focus. Nothing happens unless it can take it: it
+   *  needs a `tabIndex` (a text field has one) and must not be `disabled`. */
+  focus(): void;
+  /** Take the keyboard focus away, if it has it. */
+  blur(): void;
+}
+
 /** What React manages itself on every host element: `key` (React strips it
- *  before props reach the reconciler) — so keyed lists type-check. Most host
- *  elements take no `ref`; an element whose runtime hands out a handle (the
- *  `<canvas>`'s `BevyCanvasElement`) types it on its own props. */
+ *  before props reach the reconciler), so keyed lists type-check, and `ref`.
+ *  An element whose handle does more (the `<canvas>`'s `BevyCanvasElement`)
+ *  types its `ref` on its own props. */
 export interface BevyKeyProps {
   key?: Key | null | undefined;
+  ref?: Ref<BevyElement>;
 }
 
 /** The identity props every element shares (the `IDENTITY` common group). */
@@ -577,6 +591,42 @@ export interface BevyFocusProps {
   /** The element lost the keyboard focus (fires before the next element's
    *  `onFocus`). Does not bubble. */
   onBlur?: () => void;
+  /** A key was pressed, or repeats, while this element or one inside it has
+   *  the focus. Bubbles: the focused element's handler first, then those of the
+   *  elements around it, then the `bevy.on("keyDown")` listeners. */
+  onKeyDown?: (e: KeyEvent) => void;
+  /** A key was released. See `onKeyDown`. */
+  onKeyUp?: (e: KeyEvent) => void;
+}
+
+/** What Bevy says about a key, for elements and for the `keyDown` and `keyUp`
+ *  app events. */
+export interface KeyboardEventData {
+  /** Layout-aware logical key: the typed character (`"a"`, `"A"`) or a named
+   *  key (`"Enter"`, `"ArrowLeft"`, `"Escape"`). */
+  key: string;
+  /** Layout-independent physical key, W3C `code` style (`"KeyA"`). */
+  code: string;
+  /** The text the key produces, if any. */
+  text: string | null;
+  /** Whether this is an OS auto-repeat while the key is held. */
+  repeat: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  /** The "Meta"/"Super" key (Windows/Command). */
+  metaKey: boolean;
+  /** Whether a Bevy widget used the key: a text field typed it, or it
+   *  is Enter or Space on a focused button. */
+  handled: boolean;
+}
+
+/** A key at an element. It goes on to the elements around it, and then to
+ *  `bevy.on`. */
+export interface KeyEvent extends KeyboardEventData {
+  /** Keep the key from the elements further out and from `bevy.on`. Bevy has
+   *  already seen it. */
+  stopPropagation(): void;
 }
 
 /** Click and pointer handlers (the `POINTER` common group). */

@@ -118,10 +118,12 @@ impl Props {
             on_scroll => scroll_listener,
             on_wheel => wheel,
         );
-        // Read off the retained props when the focus moves: nothing to
-        // re-stamp.
+        // Read off the retained props when the focus moves or a key passes:
+        // nothing to re-stamp.
         self.on_focus |= delta.on_focus;
         self.on_blur |= delta.on_blur;
+        self.on_key_down |= delta.on_key_down;
+        self.on_key_up |= delta.on_key_up;
         macro_rules! merge_option {
             ($($f:ident => $flag:ident),* $(,)?) => {
                 $(
@@ -180,6 +182,8 @@ impl Props {
                 }
                 "onFocus" => self.on_focus = false,
                 "onBlur" => self.on_blur = false,
+                "onKeyDown" => self.on_key_down = false,
+                "onKeyUp" => self.on_key_up = false,
                 // Event-like props have no retained state to unset.
                 "scrollTop" | "scrollLeft" => {}
                 other => {
@@ -406,6 +410,24 @@ mod tests {
         );
         assert_eq!(cached.tab_index, None);
         assert!(dirty.tab_index && !cached.on_focus && cached.on_blur);
+    }
+
+    #[test]
+    fn merge_delta_key_handlers_set_and_unset() {
+        let mut cached = props(serde_json::json!({ "onKeyDown": true }));
+        assert!(cached.on_key_down && !cached.on_key_up);
+        let up = props(serde_json::json!({ "onKeyUp": true }));
+        merge(&mut cached, up, &[], &[]);
+        assert!(cached.on_key_down && cached.on_key_up);
+        merge(
+            &mut cached,
+            Props::default(),
+            &["onKeyDown".to_string()],
+            &[],
+        );
+        assert!(!cached.on_key_down && cached.on_key_up);
+        merge(&mut cached, Props::default(), &["onKeyUp".to_string()], &[]);
+        assert!(!cached.on_key_up);
     }
 
     /// `unset` resets props (bools to false, options to None); `style_unset`
