@@ -575,6 +575,42 @@ export interface BevyFocusProps {
   /** The element lost the keyboard focus (fires before the next element's
    *  `onFocus`). Does not bubble. */
   onBlur?: () => void;
+  /** A key was pressed, or repeats, while this element or one inside it has
+   *  the focus. Bubbles: the focused element's handler first, then those of the
+   *  elements around it, then the `bevy.on("keyDown")` listeners. */
+  onKeyDown?: (e: KeyEvent) => void;
+  /** A key was released. See `onKeyDown`. */
+  onKeyUp?: (e: KeyEvent) => void;
+}
+
+/** What Bevy says about a key, for elements and for the `keyDown` and `keyUp`
+ *  app events. */
+export interface KeyboardEventData {
+  /** Layout-aware logical key: the typed character (`"a"`, `"A"`) or a named
+   *  key (`"Enter"`, `"ArrowLeft"`, `"Escape"`). */
+  key: string;
+  /** Layout-independent physical key, W3C `code` style (`"KeyA"`). */
+  code: string;
+  /** The text the key produces, if any. */
+  text: string | null;
+  /** Whether this is an OS auto-repeat while the key is held. */
+  repeat: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  /** The "Meta"/"Super" key (Windows/Command). */
+  metaKey: boolean;
+  /** Whether a Bevy widget used the key: a text field typed it, or a focused
+   *  button clicked. */
+  handled: boolean;
+}
+
+/** A key at an element. It goes on to the elements around it, and then to
+ *  `bevy.on`. */
+export interface KeyEvent extends KeyboardEventData {
+  /** Keep the key from the elements further out and from `bevy.on`. Bevy has
+   *  already seen it. */
+  stopPropagation(): void;
 }
 
 /** Click and pointer handlers (the `POINTER` common group). */

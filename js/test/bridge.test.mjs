@@ -33,8 +33,15 @@ const bundled = await build({
   logLevel: "silent",
 });
 const code = Buffer.from(bundled.outputFiles[0].contents).toString("base64");
-const { buildUpdateOp, handlerEvent, serializeProps, valuesEqual } =
-  await import(`data:text/javascript;base64,${code}`);
+const {
+  addEventListener,
+  buildUpdateOp,
+  handlerEvent,
+  registerHandlers,
+  runEventLoop,
+  serializeProps,
+  valuesEqual,
+} = await import(`data:text/javascript;base64,${code}`);
 
 test("valuesEqual: primitives and reference identity", () => {
   assert.ok(valuesEqual(1, 1));
@@ -393,4 +400,93 @@ test("surface/portal target: passes through by name", () => {
   assert.deepEqual(buildUpdateOp(1, { target: "monitor" }, {}).unset, [
     "target",
   ]);
+});
+
+// --- the event loop ---
+
+/** Give `messages` to the event loop, run it dry, and return the errors the
+ *  bridge reported. */
+async function deliver(...messages) {
+  const queue = [...messages, null];
+  globalThis.__bevyHost.op_next_event = async () => queue.shift();
+  const errors = [];
+  const report = globalThis.console.error;
+  globalThis.console.error = (...args) => errors.push(args.at(-1).message);
+  try {
+    await runEventLoop();
+  } finally {
+    globalThis.console.error = report;
+  }
+  return errors;
+}
+
+const F5 = { key: "F5", code: "F5", handled: false };
+const keyDown = (path) => ({ t: "key", event: "keyDown", path, value: F5 });
+
+/** An element around a field, and the window's listener, noting their calls. */
+function keyScene(field) {
+  const calls = [];
+  registerHandlers(100, { onKeyDown: () => calls.push("outer") });
+  registerHandlers(101, {
+    onKeyDown: (e) => {
+      calls.push("field");
+      field?.(e);
+    },
+  });
+  const off = addEventListener("keyDown", (e) => calls.push(["window", e]));
+  return { calls, names: () => calls.map((c) => (c[1]?.key ? c[0] : c)), off };
+}
+
+test("a key goes from the innermost element out, then to the window's listeners", async () => {
+  const scene = keyScene((e) => assert.equal(e.key, "F5"));
+  await deliver(keyDown([101, 100]));
+  scene.off();
+  assert.deepEqual(scene.names(), ["field", "outer", "window"]);
+});
+
+test("stopPropagation keeps a key from those further out and from the window", async () => {
+  const scene = keyScene((e) => e.stopPropagation());
+  await deliver(keyDown([101, 100]));
+  assert.deepEqual(scene.names(), ["field"]);
+  // The next key starts afresh.
+  await deliver(keyDown([100]));
+  scene.off();
+  assert.deepEqual(scene.names(), ["field", "outer", "window"]);
+});
+
+test("a handler that throws doesn't stop the key", async () => {
+  const scene = keyScene(() => {
+    throw new Error("oops");
+  });
+  assert.deepEqual(await deliver(keyDown([101, 100])), ["oops"]);
+  scene.off();
+  assert.deepEqual(scene.names(), ["field", "outer", "window"]);
+});
+
+test("an element that has gone is skipped by a key", async () => {
+  const scene = keyScene();
+  await deliver(keyDown([99, 100]));
+  scene.off();
+  assert.deepEqual(scene.names(), ["outer", "window"]);
+});
+
+test("the window's listeners get a key as plain data", async () => {
+  const scene = keyScene();
+  await deliver(keyDown([101]));
+  scene.off();
+  assert.deepEqual(scene.calls.at(-1)[1], F5);
+  assert.ok(!("stopPropagation" in scene.calls.at(-1)[1]));
+});
+
+test("a key's handlers commit together", async () => {
+  const scene = keyScene();
+  const queue = [keyDown([101, 100]), null];
+  globalThis.__bevyHost.op_next_event = async () => queue.shift();
+  let wraps = 0;
+  await runEventLoop((fn) => {
+    wraps += 1;
+    fn();
+  });
+  scene.off();
+  assert.equal(wraps, 1);
 });

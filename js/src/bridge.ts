@@ -4,6 +4,7 @@
 
 import { BevyCanvasElement, recordDrawing } from "./canvas";
 import type { CanvasPainter, DrawCmd } from "./canvas";
+import type { KeyboardEventData, KeyEvent } from "./jsx";
 
 // The whole Rust<->JS op surface, installed on `globalThis.__bevyHost` before
 // this bundle runs by every host:
@@ -62,6 +63,9 @@ export type Outbound =
   // `null`).
   | { t: "elementEvent"; id: number; event: string; payload: unknown }
   | { t: "event"; name: string; value: unknown }
+  // A key: `path` holds the elements with a handler for it, innermost first.
+  // After them it goes to the `event` listeners.
+  | { t: "key"; event: string; path: number[]; value: KeyboardEventData }
   | { t: "response"; id: number; result: ResponseResult }
   | { t: "animationFinished"; id: number; token: number; finished: boolean }
   | { t: "reload" };
@@ -728,6 +732,16 @@ export function dropHandlers(id: number): void {
   canvasSizes.delete(id);
 }
 
+function callListeners(set: Set<(value: unknown) => void>, value: unknown) {
+  for (const cb of set) {
+    try {
+      cb(value);
+    } catch (e) {
+      console.error("[js] listener error:", e);
+    }
+  }
+}
+
 // Pull messages from Bevy forever and route each by kind: UI events to their React
 // handler, named events to listeners, request responses to the pending promise.
 // Returns when Bevy drops the sender (op_next_event resolves null) on shutdown, or
@@ -804,16 +818,32 @@ export async function runEventLoop(
         const set = listeners.get(msg.name);
         if (set && set.size > 0) {
           const value = msg.value;
-          timedWrap(() => {
-            for (const cb of set) {
-              try {
-                cb(value);
-              } catch (e) {
-                console.error("[js] listener error:", e);
-              }
-            }
-          });
+          timedWrap(() => callListeners(set, value));
         }
+        break;
+      }
+      case "key": {
+        const { event, path, value } = msg;
+        const set = listeners.get(event);
+        if (path.length === 0 && !set?.size) break;
+        timedWrap(() => {
+          let stopped = false;
+          const key: KeyEvent = {
+            ...value,
+            stopPropagation: () => {
+              stopped = true;
+            },
+          };
+          for (const id of path) {
+            try {
+              handlers.get(id)?.[event]?.(key);
+            } catch (e) {
+              console.error("[js] handler error:", e);
+            }
+            if (stopped) return;
+          }
+          if (set) callListeners(set, value);
+        });
         break;
       }
       case "response": {

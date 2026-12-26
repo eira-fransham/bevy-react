@@ -268,6 +268,17 @@ export const recorder = {
           devtools: msg.name.startsWith("devtools."),
         });
         break;
+      // An app event that some elements hear first.
+      case "key":
+        record({
+          dir: "in",
+          kind: "event",
+          name: msg.event,
+          summary: msg.event,
+          detail: msg.value,
+          devtools: false,
+        });
+        break;
       case "response": {
         const paired = requestSeqs.get(msg.id);
         requestSeqs.delete(msg.id);
