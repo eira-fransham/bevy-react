@@ -10,7 +10,7 @@ use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick};
 use bevy::picking::pointer::{Location, PointerButton, PointerId};
 use bevy::prelude::*;
-use bevy_react::ecs::ReactValue;
+use bevy_react::ReactValue;
 use bevy_react::prelude::*;
 
 const BAGS: usize = 8;

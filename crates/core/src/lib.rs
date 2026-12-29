@@ -186,6 +186,7 @@ pub use bridge::{ReactInteraction, ReactNode};
 #[cfg(feature = "devtools")]
 #[cfg_attr(docsrs, doc(cfg(feature = "devtools")))]
 pub use devtools::DevtoolsConfig;
+pub use ecs::{ReactEcsAppExt, ReactValue};
 pub use event::{ReactEvent, ReactEvents};
 pub use filters::{ReactFilter, ReactMorphFilter};
 pub use frame_sync::{ReactSyncSet, ReactSyncStats};
