@@ -1,45 +1,19 @@
 import { useEffect } from "react";
-import { bevy } from "../../bevy";
-import { equip, use } from "../../game/act";
+import { Entity, trigger, useQuery, useResource } from "bevy-react";
 import {
-  ITEMS,
-  WEAPON_AMMO,
-  WEAPONS,
-  credits,
-  sellPrice,
-  type ItemId,
-  type WeaponId,
-} from "../../game/items";
-import { clipSize, reserve } from "../../game/reduce";
-import { useGame } from "../../game/store";
-import { cue } from "../../sound";
+  Equip,
+  Gun,
+  InHand,
+  Name,
+  Pack,
+  Play,
+  ShowItem,
+  UseSlot,
+} from "../../bevy";
+import { credits, useGoods } from "../../items";
 import { C, F, T } from "../../theme";
 import { HoloButton, Rule } from "../shared/kit";
 import { ItemIcon, KIND_LABEL } from "../shared/items";
-
-/** What using (or holding) an item does, in the detail pane. */
-function effect(item: ItemId): string {
-  switch (item) {
-    case "medpack-s":
-      return "RESTORES 25% VITALS";
-    case "medpack-m":
-      return "RESTORES 50% VITALS";
-    case "medpack-l":
-      return "RESTORES ALL VITALS";
-    case "stasis-pack":
-      return "REFILLS THE STASIS MODULE";
-    case "air-canister":
-      return "+30 S OF AIR";
-    case "power-cell":
-      return "POWERS ONE NODE AT A BENCH";
-    case "semiconductor":
-      return `SELLS FOR ${credits(sellPrice(item))} CREDITS`;
-  }
-  const weapon = WEAPONS.find((w) => WEAPON_AMMO[w].ammo === item);
-  return weapon
-    ? `LOADS THE ${ITEMS[weapon].name.toUpperCase()} · ${WEAPON_AMMO[weapon].perItem} ROUNDS`
-    : "";
-}
 
 const USABLE = new Set(["health", "stasis", "air", "ammo"]);
 
@@ -54,13 +28,14 @@ export function Inventory({
   selected: number;
   onSelect: (slot: number) => void;
 }) {
-  const slots = useGame((g) => g.pack.slots);
+  const { slots } = useResource(Pack);
+  const good = useGoods();
   const item = slots[selected]?.item;
   const used = slots.filter(Boolean).length;
 
   // The turntable shows the selection while this hologram is up.
   useEffect(() => {
-    if (active && item) bevy.preview.show({ item });
+    if (active && item) trigger(ShowItem, item);
   }, [active, item]);
 
   return (
@@ -82,7 +57,7 @@ export function Inventory({
               key={i}
               onClick={() => {
                 onSelect(i);
-                cue("tick");
+                trigger(Play, "tick");
               }}
               style={{
                 width: 120,
@@ -99,7 +74,7 @@ export function Inventory({
             >
               {s ? (
                 <ItemIcon
-                  item={s.item}
+                  good={good(s.item)}
                   size={96}
                   count={s.count}
                   lit={i === selected}
@@ -126,7 +101,8 @@ export function Inventory({
 
 /** The selected slot up close. */
 function Detail({ slot, live }: { slot: number; live: boolean }) {
-  const s = useGame((g) => g.pack.slots[slot]);
+  const s = useResource(Pack).slots[slot];
+  const goods = useGoods();
   if (!s) {
     return (
       <node
@@ -138,7 +114,7 @@ function Detail({ slot, live }: { slot: number; live: boolean }) {
       </node>
     );
   }
-  const item = ITEMS[s.item];
+  const good = goods(s.item);
   return (
     <node style={{ flexGrow: 1, flexDirection: "column", gap: 12 }}>
       <node
@@ -149,10 +125,10 @@ function Detail({ slot, live }: { slot: number; live: boolean }) {
         }}
       >
         <text style={{ ...T.header, fontSize: 26, color: C.white }}>
-          {item.name.toUpperCase()}
+          {good.name.toUpperCase()}
         </text>
         <text style={{ ...T.small, letterSpacing: 3 }}>
-          {KIND_LABEL[item.kind]}
+          {KIND_LABEL[good.kind]}
         </text>
       </node>
       <Rule />
@@ -185,7 +161,7 @@ function Detail({ slot, live }: { slot: number; live: boolean }) {
             flexShrink: 1,
           }}
         >
-          <text style={T.body}>{item.text}</text>
+          <text style={T.body}>{good.text}</text>
           <text
             style={{
               ...T.label,
@@ -194,7 +170,7 @@ function Detail({ slot, live }: { slot: number; live: boolean }) {
               lineBreak: "wordBoundary",
             }}
           >
-            {effect(s.item)}
+            {good.effect}
           </text>
           <node style={{ flexDirection: "row", gap: 26 }}>
             <node style={{ flexDirection: "column", gap: 2 }}>
@@ -206,7 +182,7 @@ function Detail({ slot, live }: { slot: number; live: boolean }) {
             <node style={{ flexDirection: "column", gap: 2 }}>
               <text style={{ ...T.small, letterSpacing: 2 }}>VALUE</text>
               <text style={{ ...T.number, fontSize: 26, color: C.amber }}>
-                {credits(sellPrice(s.item))}
+                {credits(good.sellsFor)}
               </text>
             </node>
           </node>
@@ -216,8 +192,8 @@ function Detail({ slot, live }: { slot: number; live: boolean }) {
         <HoloButton
           label="USE"
           wide
-          disabled={!USABLE.has(item.kind)}
-          onClick={() => use(slot)}
+          disabled={!USABLE.has(good.kind)}
+          onClick={() => trigger(UseSlot, slot)}
         />
       </node>
     </node>
@@ -227,19 +203,18 @@ function Detail({ slot, live }: { slot: number; live: boolean }) {
 /** The weapons he carries: the equipped one marked, the others a click
  *  away; the ones he hasn't bought, dark. */
 function Weapons() {
-  const arms = useGame((g) => g.arms);
-  const g = useGame();
+  const guns = useQuery([Entity, Name, Gun]).all();
+  const inHand = useResource(InHand);
   return (
     <node style={{ flexDirection: "column", gap: 8, margin: { top: 4 } }}>
       <text style={{ ...T.small, letterSpacing: 3 }}>WEAPONS</text>
       <node style={{ flexDirection: "row", gap: 10 }}>
-        {WEAPONS.map((w: WeaponId) => {
-          const owned = arms.owned.includes(w);
-          const on = arms.weapon === w;
+        {guns.map(([entity, name, { owned, rounds, size, spare }]) => {
+          const on = entity === inHand;
           return (
             <button
-              key={w}
-              onClick={() => owned && equip(w)}
+              key={entity}
+              onClick={() => owned && trigger(Equip, entity)}
               style={{
                 width: 165,
                 flexDirection: "column",
@@ -269,7 +244,7 @@ function Weapons() {
                   lineBreak: "noWrap",
                 }}
               >
-                {ITEMS[w].name.toUpperCase()}
+                {name.toUpperCase()}
               </text>
               <text
                 style={{
@@ -282,7 +257,7 @@ function Weapons() {
               >
                 {!owned
                   ? "NOT OWNED"
-                  : `${on ? "EQUIPPED · " : ""}${arms.clip[w]}/${clipSize(g, w)} · ${reserve(g, w)}`}
+                  : `${on ? "EQUIPPED · " : ""}${rounds}/${size} · ${spare}`}
               </text>
             </button>
           );

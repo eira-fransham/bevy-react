@@ -9,9 +9,8 @@
 //! step in any direction, gives the camera back. The suit menu holds the
 //! camera the same way while it is up.
 //!
-//! The mouse is taken on a click and given back on Escape. React hears what
-//! it has to show: `player.stance` (aiming, the mouse taken, the screen
-//! that holds the camera, the one F would give it to) and `player.fire`.
+//! The mouse is taken on a click and given back on Escape. [`Prompt`] is
+//! what the hologram beside his arm has to say about all that.
 
 mod camera;
 pub mod lock;
@@ -22,14 +21,15 @@ use bevy::input::InputSystems;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+use bevy_react::ReactEcsAppExt;
 use bevy_react::surface::{SurfacePointerRay, SurfacePointerSet};
-use bevy_react::{ReactAppExt, ReactEvents, react_event, react_message};
 use lock::{Screen, Shot};
 
 pub use camera::MainCamera;
 
 use crate::doors::Bulkhead;
-use crate::holo::Requested;
+use crate::game::Game;
+use crate::holo::Surface;
 use crate::layout::{self, FACING_LEFT, START};
 
 /// Meters per second, walking and hurrying; aiming slows him.
@@ -43,24 +43,27 @@ const PITCH: (f32, f32) = (-0.6, 0.5);
 /// the view.
 const CURSOR_SPEED: f32 = 1.2;
 
-/// Bevy → React: he raised or lowered the gun, the app took or gave back
-/// the mouse, the camera locked on a screen (a hologram's name) or let go
-/// of it, or he stands where F would lock it on one (`offer`).
-#[react_event(name = "player.stance")]
-pub struct StanceChanged {
-    pub aiming: bool,
-    pub mouse: bool,
-    pub screen: Option<String>,
-    pub offer: Option<String>,
+/// The prompt names the basic keys this long.
+const INTRO: f32 = 20.0;
+
+/// The suit menu is up.
+#[derive(Resource, Clone, Copy, Default, PartialEq)]
+pub struct MenuUp(pub bool);
+
+/// What the prompt beside his arm can say.
+#[derive(Reflect, Clone, Copy, PartialEq, Debug)]
+pub enum Hint {
+    /// A click takes the mouse.
+    TakeMouse,
+    /// F would lock the camera on this panel.
+    Use(Surface),
+    /// The basic keys.
+    Intro,
 }
 
-/// Bevy → React: the trigger was pulled (React owns the clip).
-#[react_event(name = "player.fire")]
-pub struct FireShot;
-
-/// React → Bevy: React (re)mounted and knows nothing: say everything again.
-#[react_message(name = "player.sync")]
-pub struct Sync;
+/// What it says now, if anything.
+#[derive(Resource, Reflect, Clone, Copy, Default, PartialEq, Debug)]
+pub struct Prompt(pub Option<Hint>);
 
 /// Where he is and what he is doing.
 #[derive(Resource)]
@@ -78,10 +81,10 @@ pub struct Player {
     pub menu: f32,
     /// The app has taken the mouse.
     pub mouse: bool,
-    /// The screen that holds the camera: a panel he stands at, or `menu`.
-    pub held: Option<&'static str>,
+    /// The screen that holds the camera: a panel he stands at, or the menu.
+    pub held: Option<Surface>,
     /// The panel F would give the camera to.
-    pub offer: Option<&'static str>,
+    pub offer: Option<Surface>,
     /// The cursor on that screen: meters right of and above its center.
     pub cursor: Vec2,
     /// The way he turned to open the suit menu.
@@ -106,11 +109,11 @@ impl Player {
     pub fn shot(&self, aspect: f32) -> Option<(Screen, Shot)> {
         let (screen, depth) = match self.held? {
             // The menu hangs on him: framed from where he stands.
-            "menu" => {
+            Surface::Menu => {
                 let menu = Screen::menu(self.at, self.menu_yaw);
                 (menu, menu.before(self.at).y)
             }
-            name => (lock::panel(name)?, lock::STAND),
+            panel => (lock::panel(panel)?, lock::STAND),
         };
         Some((screen, screen.shot(depth, aspect, camera::WIDE)))
     }
@@ -128,12 +131,6 @@ pub struct Scripted {
     /// F is pressed this frame.
     pub toggle: bool,
 }
-
-/// What React was last told (`None` = nothing yet): aiming, the mouse, the
-/// screen, the offer.
-type Stance = (bool, bool, Option<&'static str>, Option<&'static str>);
-#[derive(Resource, Default)]
-struct Told(Option<Stance>);
 
 /// Everything that moves him; pose and film after it.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -159,7 +156,8 @@ impl Plugin for PlayerPlugin {
             menu_yaw: 0.0,
             zoom: 1.0,
         })
-        .init_resource::<Told>()
+        .init_resource::<MenuUp>()
+        .init_resource::<Prompt>()
         .add_systems(Startup, (camera::spawn_camera, take_mouse))
         // The cursor moves and points before the `<surface>` pointer is
         // driven: what is drawn, hovered and pressed is this frame's mouse.
@@ -170,7 +168,7 @@ impl Plugin for PlayerPlugin {
         .add_systems(
             Update,
             (
-                (grab, walk, report).chain().in_set(PlayerSet),
+                (grab, walk, act, suggest).chain().in_set(PlayerSet),
                 camera::film.after(PlayerSet),
             ),
         );
@@ -178,13 +176,7 @@ impl Plugin for PlayerPlugin {
 }
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(on_sync)
-        .add_react_event::<StanceChanged>()
-        .add_react_event::<FireShot>();
-}
-
-fn on_sync(_: On<Sync>, mut told: ResMut<Told>) {
-    told.0 = None;
+    app.register_react_resource::<Prompt>();
 }
 
 fn hold_mouse(cursor: &mut CursorOptions, on: bool) {
@@ -267,14 +259,14 @@ fn walk(
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     window: Single<(&Window, &CursorOptions), With<PrimaryWindow>>,
-    requested: Res<Requested>,
+    menu: Res<MenuUp>,
     bulkhead: Option<Res<Bulkhead>>,
     mut player: ResMut<Player>,
 ) {
     let dt = time.delta_secs();
     let (window, grab) = *window;
     let open = bulkhead.is_some_and(|b| b.is_open());
-    let menu = requested.is_open("menu");
+    let menu = menu.0;
     let held = |key| keys.pressed(key) as i32 as f32;
     // Where he wants to go, whether he hurries, the mouse's travel, the
     // right button, F, a step begun. (A script's shots are taken as if the
@@ -315,15 +307,15 @@ fn walk(
     let (sin, cos) = player.look.x.sin_cos();
     player.offer = lock::offer(player.at, Vec3::new(-sin, 0.0, -cos))
         .filter(|_| !menu && !trigger && was.is_none());
-    player.held = match was.filter(|name| *name != "menu") {
-        _ if menu => Some("menu"),
+    player.held = match was.filter(|name| *name != Surface::Menu) {
+        _ if menu => Some(Surface::Menu),
         Some(panel) => (!toggle && !stepped && lock::holds(panel, player.at)).then_some(panel),
         None => player.offer.filter(|_| toggle),
     };
     if player.held != was {
         player.cursor = Vec2::ZERO;
         match player.held {
-            Some("menu") => player.menu_yaw = lock::menu_yaw(player.at, player.yaw, open),
+            Some(Surface::Menu) => player.menu_yaw = lock::menu_yaw(player.at, player.yaw, open),
             Some(_) => player.offer = None,
             // The camera comes back looking where he does.
             None => player.look = Vec2::new(player.yaw, 0.0),
@@ -384,24 +376,53 @@ fn walk(
     player.menu += (menu as i32 as f32 - reading) * ease;
 }
 
-/// Tell React when the stance changes, and when the trigger is pulled.
-fn report(
-    player: Res<Player>,
+/// The suit's keys and the trigger. (The keys held to walk are `walk`'s.)
+fn act(
+    scripted: Option<Res<Scripted>>,
+    keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
-    mut told: ResMut<Told>,
-    events: ReactEvents,
+    player: Res<Player>,
+    mut game: Game,
 ) {
-    let now = (player.aiming, player.mouse, player.held, player.offer);
-    if told.0 != Some(now) {
-        told.0 = Some(now);
-        events.send(&StanceChanged {
-            aiming: now.0,
-            mouse: now.1,
-            screen: now.2.map(Into::into),
-            offer: now.3.map(Into::into),
-        });
+    if scripted.is_some() {
+        return;
     }
     if player.aiming && buttons.just_pressed(MouseButton::Left) {
-        events.send(&FireShot);
+        game.fire();
     }
+    for key in keys.get_just_pressed() {
+        match key {
+            KeyCode::Tab => game.open_menu(!game.menu_up()),
+            // Reading the menu he stands still: a step folds it, and so
+            // does F (as it lets go of any other screen).
+            KeyCode::KeyW | KeyCode::KeyA | KeyCode::KeyS | KeyCode::KeyD | KeyCode::KeyF => {
+                game.open_menu(false);
+            }
+            _ if game.menu_up() => {}
+            KeyCode::KeyR => game.reload(),
+            KeyCode::KeyQ => game.swap(),
+            KeyCode::KeyM => game.heal(),
+            KeyCode::KeyC => game.stasis(),
+            KeyCode::KeyH => game.hit(),
+            KeyCode::KeyV => game.toggle_vent(),
+            KeyCode::KeyL if keys.pressed(KeyCode::ShiftLeft) => game.locate_next(),
+            KeyCode::KeyL => game.locate(None),
+            _ => {}
+        }
+    }
+}
+
+/// How to take the mouse, that F would lock the camera on the panel he
+/// stands before, the basic keys for the first seconds. Nothing while a
+/// screen holds the camera or the gun is up (they are in front of it).
+fn suggest(player: Res<Player>, time: Res<Time>, mut prompt: ResMut<Prompt>) {
+    prompt.set_if_neq(Prompt(if !player.mouse {
+        Some(Hint::TakeMouse)
+    } else if player.held.is_some() || player.aiming {
+        None
+    } else if let Some(panel) = player.offer {
+        Some(Hint::Use(panel))
+    } else {
+        (time.elapsed_secs() < INTRO).then_some(Hint::Intro)
+    }));
 }

@@ -1,28 +1,31 @@
 //! The carryable items as little procedural models, for the turntable and
-//! the inventory icons. Every id in `ui/src/game/items.ts` has one (a test
+//! the inventory icons. Every `Item` has one (a test
 //! checks); the weapons come from `weapons/models.rs`.
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 
-/// Every item id, in `items.ts` order, and the radius its model fits in (m)
+use crate::game::bench::Gear;
+use crate::game::items::Item;
+
+/// Every item, and the radius its model fits in (m)
 /// — the cameras frame by it.
-pub const ITEMS: [(&str, f32); 13] = [
-    ("medpack-s", 0.16),
-    ("medpack-m", 0.2),
-    ("medpack-l", 0.25),
-    ("stasis-pack", 0.18),
-    ("air-canister", 0.22),
-    ("cutter-ammo", 0.15),
-    ("pulse-ammo", 0.16),
-    ("rail-ammo", 0.2),
-    ("power-cell", 0.18),
-    ("semiconductor", 0.15),
+pub const ITEMS: [(Item, f32); 13] = [
+    (Item::SmallMedpack, 0.16),
+    (Item::MediumMedpack, 0.2),
+    (Item::LargeMedpack, 0.25),
+    (Item::StasisPack, 0.18),
+    (Item::AirCanister, 0.22),
+    (Item::CutterCells, 0.15),
+    (Item::PulseRounds, 0.16),
+    (Item::RailSpikes, 0.2),
+    (Item::PowerCell, 0.18),
+    (Item::Semiconductor, 0.15),
     // The weapons are long and thin: framed by half their length, they fill
     // the frame as they turn.
-    ("cutter", 0.24),
-    ("pulse", 0.27),
-    ("rail", 0.28),
+    (Item::ArcCutter, 0.24),
+    (Item::PulseDriver, 0.27),
+    (Item::RailSpike, 0.28),
 ];
 
 /// The shared meshes and materials the item models are built from.
@@ -77,26 +80,32 @@ impl ItemKit {
 /// One box/cylinder part: mesh, material, center, size.
 type Part = (Handle<Mesh>, Handle<StandardMaterial>, Vec3, Vec3);
 
-/// Spawn item `id`'s model at `at`, every part on `layers`. Weapons are
+/// Spawn `item`'s model at `at`, every part on `layers`. Weapons are
 /// built by `weapons/models.rs`. Returns the root (rotate it to turn the model).
 pub fn spawn_item(
     commands: &mut Commands,
     kit: &ItemKit,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    id: &str,
+    item: Item,
     at: Vec3,
     layers: &RenderLayers,
 ) -> Entity {
-    if matches!(id, "cutter" | "pulse" | "rail") {
+    let weapon = match item {
+        Item::ArcCutter => Some(Gear::Cutter),
+        Item::PulseDriver => Some(Gear::Pulse),
+        Item::RailSpike => Some(Gear::Rail),
+        _ => None,
+    };
+    if let Some(weapon) = weapon {
         let root =
-            crate::weapons::spawn_weapon_model(commands, meshes, materials, id, layers.clone());
+            crate::weapons::spawn_weapon_model(commands, meshes, materials, weapon, layers.clone());
         commands
             .entity(root)
             .insert(Transform::from_translation(at));
         return root;
     }
-    let parts = parts(kit, id);
+    let parts = parts(kit, item);
     let root = commands
         .spawn((
             Transform::from_translation(at),
@@ -118,15 +127,15 @@ pub fn spawn_item(
     root
 }
 
-fn parts(k: &ItemKit, id: &str) -> Vec<Part> {
+fn parts(k: &ItemKit, item: Item) -> Vec<Part> {
     let cube = || k.cube.clone();
     let cyl = || k.cylinder.clone();
-    match id {
+    match item {
         // A white case, a dark lid, a red cross glowing on top; three sizes.
-        "medpack-s" | "medpack-m" | "medpack-l" => {
-            let s = match id {
-                "medpack-s" => 0.62,
-                "medpack-m" => 0.8,
+        Item::SmallMedpack | Item::MediumMedpack | Item::LargeMedpack => {
+            let s = match item {
+                Item::SmallMedpack => 0.62,
+                Item::MediumMedpack => 0.8,
                 _ => 1.0,
             };
             let w = Vec3::new(0.34, 0.14, 0.24) * s;
@@ -159,7 +168,7 @@ fn parts(k: &ItemKit, id: &str) -> Vec<Part> {
             ]
         }
         // A canister with a blue core showing through three windows.
-        "stasis-pack" => vec![
+        Item::StasisPack => vec![
             (
                 cyl(),
                 k.steel.clone(),
@@ -186,7 +195,7 @@ fn parts(k: &ItemKit, id: &str) -> Vec<Part> {
             ),
         ],
         // A tall tank, a green band, a valve on top.
-        "air-canister" => vec![
+        Item::AirCanister => vec![
             (
                 cyl(),
                 k.steel.clone(),
@@ -213,10 +222,10 @@ fn parts(k: &ItemKit, id: &str) -> Vec<Part> {
             ),
         ],
         // Ammo crates: a dark box with its weapon's color in stripes.
-        "cutter-ammo" | "pulse-ammo" | "rail-ammo" => {
-            let (glow, size) = match id {
-                "cutter-ammo" => (k.cyan.clone(), Vec3::new(0.2, 0.12, 0.14)),
-                "pulse-ammo" => (k.amber.clone(), Vec3::new(0.24, 0.13, 0.16)),
+        Item::CutterCells | Item::PulseRounds | Item::RailSpikes => {
+            let (glow, size) = match item {
+                Item::CutterCells => (k.cyan.clone(), Vec3::new(0.2, 0.12, 0.14)),
+                Item::PulseRounds => (k.amber.clone(), Vec3::new(0.24, 0.13, 0.16)),
                 _ => (k.red.clone(), Vec3::new(0.34, 0.1, 0.12)),
             };
             vec![
@@ -242,7 +251,7 @@ fn parts(k: &ItemKit, id: &str) -> Vec<Part> {
             ]
         }
         // A hexagonal cell, cyan light at both ends.
-        "power-cell" => vec![
+        Item::PowerCell => vec![
             (
                 k.hex.clone(),
                 k.dark.clone(),
@@ -269,7 +278,7 @@ fn parts(k: &ItemKit, id: &str) -> Vec<Part> {
             ),
         ],
         // A flat chip with pins and glowing traces.
-        "semiconductor" => {
+        Item::Semiconductor => {
             let mut parts = vec![
                 (
                     cube(),
@@ -302,7 +311,7 @@ fn parts(k: &ItemKit, id: &str) -> Vec<Part> {
             parts
         }
         _ => {
-            warn!("no item model for {id:?}");
+            warn!("no item model for {item:?}");
             vec![(cube(), k.steel.clone(), Vec3::ZERO, Vec3::splat(0.15))]
         }
     }
@@ -310,26 +319,16 @@ fn parts(k: &ItemKit, id: &str) -> Vec<Part> {
 
 #[cfg(test)]
 mod tests {
-    use super::ITEMS;
+    use bevy::reflect::Typed;
 
-    /// React names the icon targets and asks the turntable by the ids in
-    /// `items.ts`: every one needs a model, in the same order.
+    use super::*;
+
     #[test]
     fn every_item_has_a_model() {
-        let ts = include_str!("../ui/src/game/items.ts");
-        let catalog = ts
-            .split("export const ITEMS = {")
-            .nth(1)
-            .and_then(|rest| rest.split("} as const;").next())
-            .expect("ITEMS in items.ts");
-        let ids: Vec<&str> = catalog
-            .lines()
-            .filter(|l| {
-                l.starts_with("  ") && !l.starts_with("   ") && l.trim_end().ends_with(": {")
-            })
-            .map(|l| l.trim().trim_end_matches(": {").trim_matches('"'))
-            .collect();
-        let models: Vec<&str> = ITEMS.iter().map(|(id, _)| *id).collect();
-        assert_eq!(ids, models);
+        let items: std::collections::HashSet<_> = ITEMS.iter().map(|(item, _)| *item).collect();
+        assert_eq!(
+            items.len(),
+            Item::type_info().as_enum().unwrap().variant_len()
+        );
     }
 }

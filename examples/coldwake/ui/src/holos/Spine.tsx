@@ -1,4 +1,5 @@
-import { useGame } from "../game/store";
+import { useResource } from "bevy-react";
+import { Suit } from "../bevy";
 import { C } from "../theme";
 import { Holo } from "./Holo";
 import { useBlink } from "./suit/loops";
@@ -24,7 +25,7 @@ export function Spine() {
 }
 
 function SpineBar() {
-  const health = useGame((g) => g.suit.health);
+  const { health } = useResource(Suit);
   const color = health > 0.4 ? C.cyan : health > 0.2 ? C.amber : C.red;
   const pulse = useBlink(health <= 0.2, 380, 0.3);
   // In segments, from the bottom: whole ones lit, the next one partly.

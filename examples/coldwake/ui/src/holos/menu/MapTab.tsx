@@ -1,9 +1,15 @@
 import { useRef } from "react";
-import { bevy } from "../../bevy";
-import { OBJECTIVES } from "../../game/lore";
-import { objective } from "../../game/reduce";
-import type { Destination } from "../../game/state";
-import { useGame } from "../../game/store";
+import { trigger, useResource } from "bevy-react";
+import {
+  type Destination,
+  Door,
+  Lift,
+  Locator,
+  Objective,
+  OrbitMap,
+  ZoomMap,
+} from "../../bevy";
+import { OBJECTIVES } from "../../objectives";
 import { C, F, T } from "../../theme";
 import { Corners, Rule } from "../shared/kit";
 
@@ -51,15 +57,13 @@ export function MapTab({ active }: { active: boolean }) {
               const dx = e.clientX - last.current.x;
               const dy = e.clientY - last.current.y;
               last.current = { x: e.clientX, y: e.clientY };
-              if (dx || dy) bevy.map.orbit({ dx, dy });
+              if (dx || dy) trigger(OrbitMap, [dx, dy]);
             }}
             onPointerUp={() => {
               last.current = null;
             }}
             onWheel={(e) =>
-              bevy.map.zoom({
-                delta: -e.deltaY * (e.deltaMode === "line" ? 1 : 0.025),
-              })
+              trigger(ZoomMap, -e.deltaY * (e.deltaMode === "line" ? 1 : 0.025))
             }
           />
         )}
@@ -95,12 +99,10 @@ export function MapTab({ active }: { active: boolean }) {
 }
 
 function Legend() {
-  const fixtures = useGame((g) => g.fixtures);
-  const current = useGame(objective);
-  const target: Destination = OBJECTIVES[current].to;
-  const door = { locked: "LOCKED", unlocked: "UNLOCKED", open: "OPEN" }[
-    fixtures.door
-  ];
+  const door = useResource(Door);
+  const { floor } = useResource(Lift);
+  const locator = useResource(Locator);
+  const { step, to } = useResource(Objective);
   return (
     <node style={{ flexDirection: "column", gap: 12, flexGrow: 1 }}>
       <text style={{ ...T.small, letterSpacing: 3 }}>LEGEND</text>
@@ -115,16 +117,14 @@ function Legend() {
               height: 12,
               borderRadius: 6,
               backgroundColor:
-                p.id === "bulkhead" && fixtures.door !== "locked"
-                  ? C.green
-                  : p.color,
+                p.id === "bulkhead" && door !== "locked" ? C.green : p.color,
             }}
           />
           <text style={{ ...T.label, fontSize: 18, flexGrow: 1 }}>
             {p.name}
           </text>
-          {p.id === target && <Tag text="OBJECTIVE" color={C.amber} />}
-          {p.id === fixtures.locator && <Tag text="LOCATOR" color={C.cyan} />}
+          {p.id === to && <Tag text="OBJECTIVE" color={C.amber} />}
+          {p.id === locator && <Tag text="LOCATOR" color={C.cyan} />}
         </node>
       ))}
       <node style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -136,19 +136,11 @@ function Legend() {
       <Rule />
       <Line
         label="BULKHEAD C-D"
-        value={door}
-        color={fixtures.door === "locked" ? C.red : C.green}
+        value={door.toUpperCase()}
+        color={door === "locked" ? C.red : C.green}
       />
-      <Line
-        label="ELEVATOR"
-        value={`DECK ${fixtures.elevator.floor}`}
-        color={C.white}
-      />
-      <Line
-        label="OBJECTIVE"
-        value={OBJECTIVES[current].title}
-        color={C.amber}
-      />
+      <Line label="ELEVATOR" value={`DECK ${floor}`} color={C.white} />
+      <Line label="OBJECTIVE" value={OBJECTIVES[step].title} color={C.amber} />
     </node>
   );
 }

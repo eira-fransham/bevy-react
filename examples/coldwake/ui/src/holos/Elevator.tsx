@@ -1,6 +1,5 @@
-import type { BevyStyle } from "bevy-react";
-import { call } from "../game/act";
-import { useGame } from "../game/store";
+import { type BevyStyle, trigger, useResource } from "bevy-react";
+import { CallElevator, Lift } from "../bevy";
 import { C, F } from "../theme";
 import { Holo } from "./Holo";
 import { Arrow, FLOORS } from "./fixtures/floors";
@@ -10,7 +9,7 @@ import { useBlink } from "./suit/loops";
  *  per floor, the car's floor marked, a called floor blinking until the car
  *  arrives. */
 export function Elevator() {
-  const { floor, target } = useGame((g) => g.fixtures.elevator);
+  const { floor, target } = useResource(Lift);
   const blink = useBlink(target !== null, 320, 0.25);
 
   return (
@@ -64,7 +63,7 @@ export function Elevator() {
             return (
               <button
                 key={f.floor}
-                onClick={() => call(f.floor)}
+                onClick={() => trigger(CallElevator, f.floor)}
                 style={{
                   flexGrow: 1,
                   flexDirection: "row",

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { shock, unlock } from "../../game/act";
-import { cue } from "../../sound";
+import { trigger } from "bevy-react";
+import { HackShock, Play, UnlockDoor } from "../../bevy";
 import { angleBetween, wrap } from "../suit/arcs";
 
 /** Three tumblers, one try each at a time. */
@@ -55,7 +55,7 @@ export function useBypass(running: boolean, unlocked: boolean): Bypass {
   // Out of time: the panel bites and the lock re-rolls.
   useEffect(() => {
     if (time > 0 || done) return;
-    shock();
+    trigger(HackShock);
     setTargets(roll());
     setSolved(0);
     setTime(TIME);
@@ -64,8 +64,8 @@ export function useBypass(running: boolean, unlocked: boolean): Bypass {
   const lock = () => {
     const next = solved + 1;
     setSolved(next);
-    cue("hackLock");
-    if (next >= TUMBLERS) unlock();
+    trigger(Play, "hackLock");
+    if (next >= TUMBLERS) trigger(UnlockDoor);
   };
 
   const target = targets[Math.min(solved, TUMBLERS - 1)];
@@ -79,7 +79,7 @@ export function useBypass(running: boolean, unlocked: boolean): Bypass {
     attempt: () => {
       if (done) return;
       if (angleBetween(angle, target) <= TOLERANCE) return lock();
-      shock();
+      trigger(HackShock);
       setTime((s) => Math.max(0, s - PENALTY));
     },
     solve: () => {

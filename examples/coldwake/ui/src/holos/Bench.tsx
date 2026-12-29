@@ -1,53 +1,45 @@
 import { useState } from "react";
-import { install } from "../game/act";
-import {
-  BENCH_TARGETS,
-  CIRCUITS,
-  STAT_NAMES,
-  canInstall,
-  stats,
-  type BenchTarget,
-} from "../game/bench";
-import { ITEMS, countItem } from "../game/items";
-import { useGame } from "../game/store";
+import { Entity, trigger, useQuery } from "bevy-react";
+import { Circuit, Gear, Gun, Install, Name, Play } from "../bevy";
 import { useDebug } from "../hooks";
-import { cue } from "../sound";
+import { useCarried } from "../items";
 import { C, F, T } from "../theme";
-import { Circuit, KIND_COLOR, legend } from "./bench/Circuit";
+import { CircuitBoard, KIND_COLOR, legend, statNames } from "./bench/Circuit";
 import { Holo } from "./Holo";
 import { Corners, Rule, Shell, Tabs } from "./shared/kit";
-
-const TABS = BENCH_TARGETS.map((id) => ({
-  id,
-  label: id === "rig" ? "RIG" : ITEMS[id].name.toUpperCase(),
-}));
 
 /** The upgrade bench: pick a weapon or the suit, power circuit
  *  nodes with power cells (one each, next to a powered node), watch the
  *  stats move. Hovering a node previews what it would do. */
 export function Bench() {
-  const owned = useGame((g) => g.arms.owned);
-  const bench = useGame((g) => g.bench);
-  const cells = useGame((g) => countItem(g.pack, "power-cell"));
-  const [target, setTarget] = useState<BenchTarget>("cutter");
-  const [hover, setHover] = useState<string | null>(null);
-  const locked = BENCH_TARGETS.filter((t) => t !== "rig" && !owned.includes(t));
+  const bench = useQuery([Entity, Name, Gear, Circuit]);
+  const guns = useQuery(Gun);
+  const cells = useCarried("powerCell");
+  const [picked, setPicked] = useState(() => bench.all()[0][0]);
+  const [hover, setHover] = useState<number | null>(null);
+  const [, name, gear, circuit] = bench.get(picked)!;
+  const locked = bench
+    .all()
+    .map(([entity]) => entity)
+    .filter((entity) => guns.get(entity)?.owned === false);
 
-  const pick = (next: BenchTarget) => {
-    if (next === target) return;
-    setTarget(next);
+  const pick = (next: Entity) => {
+    if (next === picked) return;
+    setPicked(next);
     setHover(null);
-    cue("tab");
+    trigger(Play, "tab");
   };
+  const install = (node: number) => trigger(Install, { entity: picked, node });
+  const find = (id: string) => circuit.nodes.findIndex((n) => n.id === id);
   useDebug("bench", (id) => {
-    const next = BENCH_TARGETS.find((t) => t === id);
-    if (next && !locked.includes(next)) setTarget(next);
+    const next = bench.all().find(([, , gear]) => gear === id)?.[0];
+    if (next && !locked.includes(next)) setPicked(next);
   });
-  useDebug("install", (node) => install(target, node));
-  useDebug("hover", (node) => setHover(node || null));
+  useDebug("install", (id) => install(find(id)));
+  useDebug("hover", (id) => setHover(id ? find(id) : null));
 
   return (
-    <Holo name="bench" page={target} seed={7}>
+    <Holo name="bench" page={gear} seed={7}>
       <Shell>
         <node style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
           <node style={{ flexDirection: "column", gap: 3 }}>
@@ -73,7 +65,14 @@ export function Bench() {
           </node>
         </node>
         <node style={{ margin: { top: 10 } }}>
-          <Tabs tabs={TABS} active={target} onPick={pick} disabled={locked} />
+          <Tabs
+            tabs={bench
+              .all()
+              .map(([id, name]) => ({ id, label: name.toUpperCase() }))}
+            active={picked}
+            onPick={pick}
+            disabled={locked}
+          />
         </node>
         <Rule />
         <node
@@ -94,23 +93,24 @@ export function Bench() {
             }}
           >
             <Corners size={22} width={2} />
-            <Circuit
-              target={target}
-              installed={bench[target]}
+            <CircuitBoard
+              gear={gear}
+              nodes={circuit.nodes}
               hover={hover}
               onHover={setHover}
-              onInstall={(node) => install(target, node)}
+              onInstall={install}
             />
           </node>
-          <Stats
-            target={target}
-            installed={bench[target]}
+          <Figures
+            gear={gear}
+            name={name}
+            circuit={circuit}
             hover={hover}
             cells={cells}
           />
         </node>
         <node style={{ flexDirection: "row", gap: 24, margin: { top: 12 } }}>
-          {legend(target).map(({ kind, name }) => (
+          {legend(gear).map(({ kind, name }) => (
             <node
               key={kind}
               style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
@@ -134,33 +134,30 @@ export function Bench() {
 }
 
 /** How a stat reads: the RIG's armor in %, times in seconds. */
-function format(
-  target: BenchTarget,
-  stat: "damage" | "capacity" | "reload",
-  v: number,
-) {
-  if (target === "rig") return stat === "damage" ? `${v}%` : `${v} S`;
+function format(gear: Gear, stat: "damage" | "capacity" | "reload", v: number) {
+  if (gear === "rig") return stat === "damage" ? `${v}%` : `${v} S`;
   return stat === "reload" ? `${v.toFixed(2)} S` : String(v);
 }
 
-/** The target's stats now, and — over a node power can reach — what it
+/** The gear's stats now, and — over a node power can reach — what it
  *  would make them. */
-function Stats({
-  target,
-  installed,
+function Figures({
+  gear,
+  name,
+  circuit,
   hover,
   cells,
 }: {
-  target: BenchTarget;
-  installed: string[];
-  hover: string | null;
+  gear: Gear;
+  name: string;
+  circuit: Circuit;
+  hover: number | null;
   cells: number;
 }) {
-  const now = stats(target, installed);
-  const node = CIRCUITS[target].find((n) => n.id === hover);
-  const reachable = !!hover && canInstall(target, installed, hover);
-  const then = reachable ? stats(target, [...installed, hover]) : now;
-  const names = STAT_NAMES[target];
+  const now = circuit.stats;
+  const node = hover === null ? undefined : circuit.nodes[hover];
+  const then = node?.gives ?? now;
+  const names = statNames(gear);
   const rows = (["damage", "capacity", "reload"] as const).map((stat) => ({
     stat,
     name: names[stat],
@@ -169,26 +166,26 @@ function Stats({
   }));
   const state = !node
     ? null
-    : node.kind === "start" || installed.includes(node.id)
+    : node.powered
       ? { text: "POWERED", color: C.green }
-      : reachable
+      : node.gives
         ? { text: "1 POWER CELL TO POWER", color: cells > 0 ? C.amber : C.red }
         : { text: "NO POWER REACHES IT", color: C.cyanDim };
   return (
     <node style={{ flexDirection: "column", gap: 16, flexGrow: 1 }}>
       <text style={{ ...T.small, letterSpacing: 3 }}>
-        {target === "rig" ? "RIG MK-II" : ITEMS[target].name.toUpperCase()}
+        {gear === "rig" ? "RIG MK-II" : name.toUpperCase()}
       </text>
       {rows.map((r) => (
         <node key={r.stat} style={{ flexDirection: "column", gap: 4 }}>
           <text style={{ ...T.small, letterSpacing: 2 }}>{r.name}</text>
           <node style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
             <text style={{ ...T.number, fontSize: 30 }}>
-              {format(target, r.stat, r.now)}
+              {format(gear, r.stat, r.now)}
             </text>
             {r.then !== r.now && (
               <text style={{ ...T.number, fontSize: 22, color: C.green }}>
-                {`› ${format(target, r.stat, r.then)}`}
+                {`› ${format(gear, r.stat, r.then)}`}
               </text>
             )}
           </node>

@@ -1,11 +1,12 @@
 import { useEffect } from "react";
 import {
   interpolate,
+  useResource,
   useSharedValue,
   withRepeat,
   withTiming,
 } from "bevy-react";
-import { useGame } from "../game/store";
+import { Lift } from "../bevy";
 import { C, F } from "../theme";
 import { Holo } from "./Holo";
 import { Arrow, FLOORS } from "./fixtures/floors";
@@ -13,7 +14,7 @@ import { Arrow, FLOORS } from "./fixtures/floors";
 /** The floor indicator over the elevator door (240 × 80): where the car is,
  *  and an arrow running the way it goes while it moves. */
 export function Floor() {
-  const { floor, target } = useGame((g) => g.fixtures.elevator);
+  const { floor, target } = useResource(Lift);
   const moving = target !== null;
   const up = moving && target > floor;
   const name = FLOORS.find((f) => f.floor === floor)?.name ?? "";

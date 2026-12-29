@@ -1,4 +1,5 @@
-import { useGame } from "../game/store";
+import { useResource } from "bevy-react";
+import { Door } from "../bevy";
 import { C, F } from "../theme";
 import { Holo } from "./Holo";
 import { arc } from "./suit/arcs";
@@ -7,8 +8,7 @@ import { useSpin } from "./suit/loops";
 /** The bulkhead's lock (200 × 200): turning rings around a padlock, red
  *  while sealed, green once the bypass opened it. */
 export function Lock() {
-  const door = useGame((g) => g.fixtures.door);
-  const locked = door === "locked";
+  const locked = useResource(Door) === "locked";
   const color = locked ? C.red : C.green;
   const dim = locked ? C.redDim : C.greenDim;
   const outer = useSpin(16);

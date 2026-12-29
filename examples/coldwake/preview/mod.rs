@@ -1,9 +1,9 @@
 //! The little worlds inside the holograms, each filmed into a `<portal>`:
 //!
 //!   * `preview` — the turntable showing whatever React asked for
-//!     (`preview.show`), lit cold like a projection;
+//!     (`ShowItem`), lit cold like a projection;
 //!   * `map` — the deck as a hologram miniature you drag to turn and wheel to
-//!     zoom (`map.orbit`, `map.zoom`), the objective marked (`map.mark`);
+//!     zoom (`OrbitMap`, `ZoomMap`), the objective marked;
 //!   * `icon-<item>` — every item's inventory icon, filmed once.
 //!
 //! Each world has its own render layer, and they stand far below the deck:
@@ -16,10 +16,10 @@ mod map;
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy_react::{
-    PortalCamera, ReactAppExt, RenderMode, RenderTargetSpec, RenderTargets, Resolution,
-    react_message,
+    PortalCamera, ReactEcsAppExt, RenderMode, RenderTargetSpec, RenderTargets, Resolution,
 };
 
+use crate::game::items::Item;
 use items::{ITEMS, ItemKit, spawn_item};
 
 const PREVIEW_LAYER: usize = 1;
@@ -34,31 +34,17 @@ const ICON_PX: u32 = 128;
 /// One turn of the turntable takes this long.
 const TURN_SECS: f32 = 9.0;
 
-/// React → Bevy: put `item` on the preview turntable.
-#[react_message(name = "preview.show")]
-pub struct ShowItem {
-    pub item: String,
-}
+/// Put an item on the preview turntable.
+#[derive(Event, Reflect, Clone, Debug)]
+pub struct ShowItem(pub Item);
 
-/// React → Bevy: turn the map by a drag (logical px).
-#[react_message(name = "map.orbit")]
-pub struct OrbitMap {
-    pub dx: f32,
-    pub dy: f32,
-}
+/// Turn the map by a drag (logical px).
+#[derive(Event, Reflect, Clone, Debug)]
+pub struct OrbitMap(pub Vec2);
 
-/// React → Bevy: zoom the map (wheel lines; + = closer).
-#[react_message(name = "map.zoom")]
-pub struct ZoomMap {
-    pub delta: f32,
-}
-
-/// React → Bevy: mark where the objective leads on the map (a
-/// `layout::destination` name).
-#[react_message(name = "map.mark")]
-pub struct MarkMap {
-    pub to: String,
-}
+/// Zoom the map (wheel lines; + = closer).
+#[derive(Event, Reflect, Clone, Debug)]
+pub struct ZoomMap(pub f32);
 
 pub struct PreviewPlugin;
 
@@ -74,23 +60,26 @@ impl Plugin for PreviewPlugin {
                     map::orbit_camera,
                     map::pulse_marker,
                     map::place_you,
+                    map::mark_objective,
                 ),
-            );
+            )
+            .add_observer(on_show)
+            .add_observer(map::on_orbit)
+            .add_observer(map::on_zoom)
+            .add_observer(map::on_unlock);
     }
 }
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(on_show)
-        .add_react_handler(map::on_orbit)
-        .add_react_handler(map::on_zoom)
-        .add_react_handler(map::on_mark)
-        .add_react_handler(map::on_unlock);
+    app.register_react_event::<ShowItem>()
+        .register_react_event::<OrbitMap>()
+        .register_react_event::<ZoomMap>();
 }
 
 /// The turntable: the item on it (its root turns) and what it is.
 #[derive(Component)]
 struct Turntable {
-    item: Option<(String, Entity)>,
+    item: Option<(Item, Entity)>,
 }
 
 /// A cold, projected look: a cyan-white key, a deep blue rim, little fill.
@@ -199,14 +188,11 @@ fn on_show(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut turntable: Single<&mut Turntable>,
 ) {
-    if turntable
-        .item
-        .as_ref()
-        .is_some_and(|(id, _)| *id == show.item)
-    {
+    let item = show.0;
+    if turntable.item.is_some_and(|(shown, _)| shown == item) {
         return;
     }
-    let Some(&(_, radius)) = ITEMS.iter().find(|(id, _)| *id == show.item) else {
+    let Some(&(_, radius)) = ITEMS.iter().find(|(id, _)| *id == item) else {
         return;
     };
     if let Some((_, old)) = turntable.item.take() {
@@ -218,7 +204,7 @@ fn on_show(
         &kit,
         &mut meshes,
         &mut materials,
-        &show.item,
+        item,
         PREVIEW_AT,
         &layers,
     );
@@ -226,7 +212,7 @@ fn on_show(
     commands
         .entity(root)
         .insert(Transform::from_translation(PREVIEW_AT).with_scale(Vec3::splat(0.3 / radius)));
-    turntable.item = Some((show.item.clone(), root));
+    turntable.item = Some((item, root));
 }
 
 fn turn(time: Res<Time>, turntable: Single<&Turntable>, mut transforms: Query<&mut Transform>) {
@@ -247,9 +233,9 @@ fn spawn_icons(
 ) {
     let layers = RenderLayers::layer(ICON_LAYER);
     let kit = ItemKit::new(&mut meshes, &mut materials);
-    for (i, (id, radius)) in ITEMS.iter().enumerate() {
+    for (i, (item, radius)) in ITEMS.into_iter().enumerate() {
         let at = ICONS_AT + Vec3::X * ICON_SPACING * i as f32;
-        let name = format!("icon-{id}");
+        let name = item.icon();
         let target = targets.create(
             &mut images,
             &name,
@@ -274,7 +260,7 @@ fn spawn_icons(
             &kit,
             &mut meshes,
             &mut materials,
-            id,
+            item,
             at,
             &layers,
         );
@@ -301,8 +287,8 @@ fn retake_icons(
     if AT.get(*taken).is_none_or(|&at| time.elapsed_secs() < at) {
         return;
     }
-    for (id, _) in ITEMS {
-        targets.invalidate(&format!("icon-{id}"));
+    for (item, _) in ITEMS {
+        targets.invalidate(&item.icon());
     }
     *frames += 1;
     if *frames == 6 {

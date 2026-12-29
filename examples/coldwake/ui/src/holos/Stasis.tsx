@@ -1,4 +1,5 @@
-import { useGame } from "../game/store";
+import { useResource } from "bevy-react";
+import { Suit } from "../bevy";
 import { C, F } from "../theme";
 import { Holo } from "./Holo";
 import { arc, polar } from "./suit/arcs";
@@ -21,7 +22,7 @@ export function Stasis() {
 }
 
 function StasisGauge() {
-  const stasis = useGame((g) => g.suit.stasis);
+  const { stasis } = useResource(Suit);
   const level = stasis * 4;
 
   return (

@@ -1,8 +1,8 @@
 //! The engineer: a hard-surface suit built from code (`suit.rs`), walking
 //! where the player goes and posed every frame (`pose.rs`). He carries the
 //! worn holograms (`HoloAnchor`s for `spine`, `stasis` and `air`, and for
-//! the `menu` and the `prompt` he projects) and answers the suit messages
-//! React sends: a hit
+//! the `menu` and the `prompt` he projects) and shows what
+//! happens to the suit: a hit
 //! makes him flinch in a spray of sparks, a medpack runs a ring of green
 //! light up the suit, stasis flies off his left hand, a vacuum fogs his
 //! helmet and pales his lights.
@@ -12,11 +12,11 @@ pub mod pose;
 pub mod suit;
 
 use bevy::prelude::*;
-use bevy_react::{ReactAppExt, react_message};
 
 pub use pose::GunKick;
 pub use suit::Rig;
 
+use crate::game::Suit;
 use crate::layout;
 use crate::player::{Player, PlayerSet};
 use crate::station::kit::{PaintMaterial, additive};
@@ -24,30 +24,24 @@ use crate::station::{Burst, BurstKind, Flash, Noise};
 use pose::Reactions;
 use suit::{SUIT_LIGHT, SuitLights};
 
-/// React → Bevy: the suit took a hit (the spine already shows the damage).
-#[react_message(name = "suit.hit")]
+/// The suit took a hit.
+#[derive(Event)]
 pub struct SuitHit;
 
-/// React → Bevy: a medpack was used.
-#[react_message(name = "suit.heal")]
+/// A medpack was used.
+#[derive(Event)]
 pub struct SuitHeal;
 
-/// React → Bevy: the stasis module fired.
-#[react_message(name = "suit.stasis")]
+/// The stasis module fired.
+#[derive(Event)]
 pub struct SuitStasis;
-
-/// React → Bevy: the room lost (or got back) its air.
-#[react_message(name = "suit.vacuum")]
-pub struct SuitVacuum {
-    pub on: bool,
-}
 
 /// The heal ring's run (0..1) and the vacuum's state, for the lights.
 #[derive(Resource, Default)]
 struct Glow {
     heal: Option<f32>,
     vacuum: bool,
-    /// The stasis bolt leaves the hand this long after the message.
+    /// The stasis bolt leaves the hand this long after the module fires.
     throw_in: Option<f32>,
 }
 
@@ -73,23 +67,18 @@ pub struct EngineerPlugin;
 
 impl Plugin for EngineerPlugin {
     fn build(&self, app: &mut App) {
-        register_bindings(app);
         app.init_resource::<GunKick>()
             .init_resource::<Reactions>()
             .init_resource::<Glow>()
             .add_systems(Startup, spawn)
             .add_systems(
                 Update,
-                (follow, pose::pose, light_up, fly_bolts).after(PlayerSet),
-            );
+                (follow, pose::pose, (vent, light_up).chain(), fly_bolts).after(PlayerSet),
+            )
+            .add_observer(on_hit)
+            .add_observer(on_heal)
+            .add_observer(on_stasis);
     }
-}
-
-pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(on_hit)
-        .add_react_handler(on_heal)
-        .add_react_handler(on_stasis)
-        .add_react_handler(on_vacuum);
 }
 
 fn spawn(
@@ -173,17 +162,17 @@ fn on_stasis(_: On<SuitStasis>, mut react: ResMut<Reactions>, mut glow: ResMut<G
     glow.throw_in = Some(0.2);
 }
 
-fn on_vacuum(
-    vacuum: On<SuitVacuum>,
+/// The helmet puffs when the room loses its air or gets it back.
+fn vent(
+    suit: Res<Suit>,
     player: Res<Player>,
     mut glow: ResMut<Glow>,
     mut bursts: MessageWriter<Burst>,
 ) {
-    // React restates the vacuum on mount and on a load: only a change puffs.
-    if glow.vacuum == vacuum.on {
+    if glow.vacuum == suit.vacuum {
         return;
     }
-    glow.vacuum = vacuum.on;
+    glow.vacuum = suit.vacuum;
     bursts.write(Burst {
         at: player.at + Vec3::new(0.0, 1.66, 0.0),
         dir: Vec3::Y,

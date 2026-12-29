@@ -4,9 +4,10 @@
 //! on his shoulder blade, the ammo count floats over the gun, and the menus,
 //! the store and the bench are holograms projected into the room.
 //!
-//! Every hologram is a React `<surface>` on a mesh. React owns the fake game
-//! (`ui/src/game/`); Bevy owns everything you see it on:
+//! Every hologram is a React `<surface>` on a mesh. React reads what they show
+//! from Bevy, which owns the rest:
 //!
+//!   * the game: the suit, the pack, the weapons and the logs (`game/`);
 //!   * the deck, its lights, fog, steam and dust (`station/`);
 //!   * the engineer and his poses, the weapons and their shots (`engineer/`,
 //!     `weapons/`);
@@ -26,6 +27,7 @@
 mod doors;
 mod engineer;
 mod filters;
+mod game;
 mod holo;
 mod layout;
 mod locator;
@@ -104,6 +106,7 @@ fn build_app(window: Window, hot_reload: bool) -> App {
     }))
     .add_plugins(ReactPlugins.set(react))
     .add_plugins((
+        game::GamePlugin,
         station::StationPlugin,
         engineer::EngineerPlugin,
         weapons::WeaponsPlugin,
@@ -115,6 +118,7 @@ fn build_app(window: Window, hot_reload: bool) -> App {
         sound::SoundPlugin,
     ));
     filters::register_bindings(&mut app);
+    shoot::register_bindings(&mut app);
     app
 }
 
@@ -124,12 +128,10 @@ fn build_app(window: Window, hot_reload: bool) -> App {
 fn register_bindings(app: &mut App) {
     ReactPlugins::register_bindings(app);
     filters::register_bindings(app);
-    engineer::register_bindings(app);
-    weapons::register_bindings(app);
+    game::register_bindings(app);
     holo::register_bindings(app);
     player::register_bindings(app);
     doors::register_bindings(app);
-    locator::register_bindings(app);
     preview::register_bindings(app);
     sound::register_bindings(app);
     shoot::register_bindings(app);

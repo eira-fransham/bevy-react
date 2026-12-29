@@ -15,7 +15,7 @@ use std::f32::consts::FRAC_PI_4;
 use bevy::prelude::*;
 
 use super::limbs::{boot, forearm, hand, shin_armor, thigh_armor, upper_arm};
-use crate::holo::HoloAnchor;
+use crate::holo::{HoloAnchor, Surface};
 use crate::layout::{START, facing};
 use crate::player::lock::{MENU_AT, MENU_FACING};
 use crate::station::kit::{Build, Paint, PaintMaterial, Pattern};
@@ -189,9 +189,9 @@ pub fn spawn(
     // right shoulder blade, air over the left shoulder. Each faces +Z
     // (backward, toward the camera).
     for (name, at) in [
-        ("spine", Vec3::new(0.0, 0.03, 0.2)),
-        ("stasis", Vec3::new(0.15, 0.15, 0.2)),
-        ("air", Vec3::new(-0.25, 0.48, 0.16)),
+        (Surface::Spine, Vec3::new(0.0, 0.03, 0.2)),
+        (Surface::Stasis, Vec3::new(0.15, 0.15, 0.2)),
+        (Surface::Air, Vec3::new(-0.25, 0.48, 0.16)),
     ] {
         commands.spawn((
             HoloAnchor(name),
@@ -205,9 +205,9 @@ pub fn spawn(
     // his right (the camera locks on it); the prompt line beside his right
     // arm.
     for (name, at, toward) in [
-        ("menu", MENU_AT, MENU_FACING),
+        (Surface::Menu, MENU_AT, MENU_FACING),
         (
-            "prompt",
+            Surface::Prompt,
             Vec3::new(0.66, 1.34, -0.05),
             Vec3::new(0.0, 0.1, 1.0),
         ),

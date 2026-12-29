@@ -5,36 +5,42 @@
 //! shows something.
 
 use bevy::prelude::*;
-use bevy_react::{ReactAppExt, ReactEvents, react_event, react_message};
+use bevy_react::ReactEcsAppExt;
 
+use crate::holo::{GlitchHolo, Surface};
 use crate::layout::{BULKHEAD, BULKHEAD_SIZE, ELEVATOR, ELEVATOR_SIZE, HACK_PANEL, ROOM_MIN};
+use crate::sound::{Cue, Play};
 use crate::station::kit::{Build, Kit, PaintMaterial, glow};
 use crate::station::{Burst, BurstKind, Flash, Flicker, Noise};
 
 mod build;
 
-/// React → Bevy: the bulkhead's lock was hacked open; open the door.
-#[react_message(name = "door.unlock")]
+/// The way to Concourse D.
+#[derive(Resource, Reflect, Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Door {
+    #[default]
+    Locked,
+    Unlocked,
+    Open,
+}
+
+/// The freight elevator: where the car is, and where it was called to.
+#[derive(Resource, Reflect, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Lift {
+    pub floor: u32,
+    pub target: Option<u32>,
+}
+
+/// The bulkhead's lock was hacked open; open the door.
+#[derive(Event, Reflect, Clone, Debug)]
 pub struct UnlockDoor;
 
-/// Bevy → React: the bulkhead finished opening.
-#[react_event(name = "door.opened")]
-pub struct DoorOpened;
+/// Call the elevator to a floor.
+#[derive(Event, Reflect, Clone, Debug)]
+pub struct CallElevator(pub u32);
 
-/// React → Bevy: call the elevator to `floor`.
-#[react_message(name = "elevator.call")]
-pub struct CallElevator {
-    pub floor: u32,
-}
-
-/// Bevy → React: the elevator reached `floor` and opened.
-#[react_event(name = "elevator.arrived")]
-pub struct ElevatorArrived {
-    pub floor: u32,
-}
-
-/// React → Bevy: a lock attempt failed; the panel shocks.
-#[react_message(name = "hack.shock")]
+/// A lock attempt failed; the panel shocks.
+#[derive(Event, Reflect, Clone, Debug)]
 pub struct HackShock;
 
 /// The bulkhead's halves part this far (each), sliding into the wall.
@@ -62,7 +68,6 @@ struct Half {
 pub struct Bulkhead {
     /// Seconds since the unlock (`None` = still locked).
     since: Option<f32>,
-    opened: bool,
     lock: Handle<StandardMaterial>,
 }
 
@@ -79,7 +84,6 @@ struct Elevator {
     phase: Phase,
     /// 0 = closed, 1 = open.
     doors: f32,
-    floor: u32,
     car_light: Handle<StandardMaterial>,
 }
 
@@ -98,27 +102,39 @@ pub struct DoorsPlugin;
 impl Plugin for DoorsPlugin {
     fn build(&self, app: &mut App) {
         register_bindings(app);
-        app.add_systems(Startup, build::build)
-            .add_systems(Update, (open_bulkhead, run_elevator, slide_halves).chain());
+        app.init_resource::<Door>()
+            .insert_resource(Lift {
+                floor: 2,
+                target: None,
+            })
+            .add_systems(Startup, build::build)
+            .add_systems(Update, (open_bulkhead, run_elevator, slide_halves).chain())
+            .add_observer(on_unlock)
+            .add_observer(on_call)
+            .add_observer(on_shock);
     }
 }
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(on_unlock)
-        .add_react_handler(on_call)
-        .add_react_handler(on_shock)
-        .add_react_event::<DoorOpened>()
-        .add_react_event::<ElevatorArrived>();
+    app.register_react_resource::<Door>()
+        .register_react_resource::<Lift>()
+        .register_react_event::<UnlockDoor>()
+        .register_react_event::<CallElevator>()
+        .register_react_event::<HackShock>();
 }
 
 fn on_unlock(
     _: On<UnlockDoor>,
+    mut door: ResMut<Door>,
     mut bulkhead: ResMut<Bulkhead>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut commands: Commands,
 ) {
-    if bulkhead.since.is_some() {
+    if *door != Door::Locked {
         return;
     }
+    *door = Door::Unlocked;
+    commands.trigger(Play(Cue::Unlock));
     bulkhead.since = Some(0.0);
     if let Some(mut m) = materials.get_mut(&bulkhead.lock) {
         m.emissive = LinearRgba::rgb(0.3, 5.0, 1.2);
@@ -127,20 +143,20 @@ fn on_unlock(
 
 fn on_call(
     call: On<CallElevator>,
+    mut lift: ResMut<Lift>,
     mut elevator: ResMut<Elevator>,
     mut noise: MessageWriter<Noise>,
-    events: ReactEvents,
+    mut glitch: MessageWriter<GlitchHolo>,
+    mut commands: Commands,
 ) {
-    if elevator.phase != Phase::Idle {
+    if lift.target.is_some() || lift.floor == call.0 {
+        commands.trigger(Play(Cue::Deny));
+        glitch.write(GlitchHolo(Surface::Elevator));
         return;
     }
-    // Already there (React's floor may lag ours after a full reload):
-    // answer at once, or React waits on its call forever.
-    if call.floor == elevator.floor {
-        events.send(&ElevatorArrived { floor: call.floor });
-        return;
-    }
-    elevator.phase = Phase::Closing(call.floor);
+    lift.target = Some(call.0);
+    elevator.phase = Phase::Closing(call.0);
+    commands.trigger(Play(Cue::Select));
     noise.write(Noise("elevatorDoors", ELEVATOR + Vec3::Y * 1.4));
 }
 
@@ -149,7 +165,11 @@ fn on_shock(
     mut bursts: MessageWriter<Burst>,
     mut flashes: MessageWriter<Flash>,
     mut flicker: MessageWriter<Flicker>,
+    mut glitch: MessageWriter<GlitchHolo>,
+    mut commands: Commands,
 ) {
+    commands.trigger(Play(Cue::Shock));
+    glitch.write(GlitchHolo(Surface::Hack));
     let at = HACK_PANEL + Vec3::new(0.05, 1.32, 0.18);
     bursts.write(Burst {
         at,
@@ -169,13 +189,13 @@ fn on_shock(
 }
 
 /// The bulkhead's run after the unlock: the clunk and a breath of steam
-/// from the seam, the slide, then `door.opened`.
+/// from the seam, then the slide.
 fn open_bulkhead(
     time: Res<Time>,
+    mut door: ResMut<Door>,
     mut bulkhead: ResMut<Bulkhead>,
     mut bursts: MessageWriter<Burst>,
     mut noise: MessageWriter<Noise>,
-    events: ReactEvents,
 ) {
     let Some(since) = bulkhead.since else {
         return;
@@ -192,19 +212,18 @@ fn open_bulkhead(
         }
         noise.write(Noise("bulkheadOpen", BULKHEAD + Vec3::Y * 1.6));
     }
-    if !bulkhead.opened && now >= BULKHEAD_CLUNK + BULKHEAD_SLIDE {
-        bulkhead.opened = true;
-        events.send(&DoorOpened);
+    if now >= BULKHEAD_CLUNK + BULKHEAD_SLIDE {
+        door.set_if_neq(Door::Open);
     }
 }
 
-/// Close the doors, ride, open, report — one call at a time.
+/// Close the doors, ride, open — one call at a time.
 fn run_elevator(
     time: Res<Time>,
+    mut lift: ResMut<Lift>,
     mut elevator: ResMut<Elevator>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut noise: MessageWriter<Noise>,
-    events: ReactEvents,
 ) {
     let dt = time.delta_secs();
     let step = dt / ELEVATOR_DOORS;
@@ -224,7 +243,6 @@ fn run_elevator(
             let k = 0.35 + 0.25 * (t * 23.0).sin().abs();
             light = Some(CAR_LIGHT * k);
             if t >= ELEVATOR_RIDE {
-                elevator.floor = floor;
                 elevator.phase = Phase::Opening(floor);
                 light = Some(CAR_LIGHT);
                 noise.write(Noise("elevatorArrive", ELEVATOR + Vec3::Y * 1.4));
@@ -236,7 +254,10 @@ fn run_elevator(
             elevator.doors = (elevator.doors + step).min(1.0);
             if elevator.doors == 1.0 {
                 elevator.phase = Phase::Idle;
-                events.send(&ElevatorArrived { floor });
+                *lift = Lift {
+                    floor,
+                    target: None,
+                };
             }
         }
     }

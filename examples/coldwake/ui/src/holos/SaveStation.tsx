@@ -1,17 +1,31 @@
-import type { BevyStyle } from "bevy-react";
-import { load, save } from "../game/act";
-import { OBJECTIVES } from "../game/lore";
-import { useGame } from "../game/store";
+import { type BevyStyle, Entity, trigger, useQuery } from "bevy-react";
+import { LoadGame, Save, SaveGame } from "../bevy";
+import { useDebug } from "../hooks";
+import { OBJECTIVES } from "../objectives";
 import { C, F } from "../theme";
 import { Holo } from "./Holo";
 import { useSpin } from "./suit/loops";
 
+/** Write a record, stamped with the time of day. */
+function save() {
+  const now = new Date();
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+  trigger(SaveGame, time);
+}
+
 /** The save station's screen (480 × 320): SAVE writes a record of the game
  *  as it is; LOAD on a record brings it back (the room itself stays as it
  *  is). */
-export function Save() {
-  const saves = useGame((g) => g.fixtures.saves);
+export function SaveStation() {
+  const saves = useQuery([Entity, Save]).all();
   const spin = useSpin(10);
+  useDebug("save", save);
+  useDebug("load", (id) => {
+    const record = saves.find(([, save]) => save.id === Number(id));
+    if (record) trigger(LoadGame, record[0]);
+  });
 
   return (
     <Holo name="save" seed={17}>
@@ -132,9 +146,9 @@ export function Save() {
               {saves.length === 0 ? (
                 <text style={{ ...small, color: C.cyanDim }}>NO RECORDS</text>
               ) : (
-                [...saves].reverse().map((s) => (
+                [...saves].reverse().map(([record, s]) => (
                   <node
-                    key={s.id}
+                    key={record}
                     style={{
                       flexShrink: 0,
                       flexDirection: "row",
@@ -158,12 +172,12 @@ export function Save() {
                       >
                         {`#${String(s.id).padStart(2, "0")} · ${s.time}`}
                       </text>
-                      <text style={small}>{OBJECTIVES[s.objective].title}</text>
+                      <text style={small}>{OBJECTIVES[s.step].title}</text>
                     </node>
                     <button
                       style={loadButton}
                       hoverStyle={hover}
-                      onClick={() => load(s.id)}
+                      onClick={() => trigger(LoadGame, record)}
                     >
                       <text
                         style={{

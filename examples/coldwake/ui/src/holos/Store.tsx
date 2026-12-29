@@ -1,18 +1,19 @@
 import { useEffect, useState } from "react";
-import { bevy } from "../bevy";
-import { buy, retrieve, sell, stow } from "../game/act";
+import { trigger, useQuery, useResource, world } from "bevy-react";
 import {
-  ITEM_IDS,
-  ITEMS,
-  PACK_SLOTS,
-  countItem,
-  credits,
-  sellPrice,
-  type ItemId,
-} from "../game/items";
-import { getGame, useGame } from "../game/store";
+  Buy,
+  Catalog,
+  Gun,
+  type Item,
+  Pack,
+  Play,
+  Retrieve,
+  Sell,
+  ShowItem,
+  Stow,
+} from "../bevy";
 import { useDebug } from "../hooks";
-import { cue } from "../sound";
+import { credits, useCarried, useGoods } from "../items";
 import { C, T } from "../theme";
 import { Holo, useLive } from "./Holo";
 import { HoloButton, Rule, Shell, Tabs } from "./shared/kit";
@@ -25,57 +26,49 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-/** What the store sells: everything with a price that isn't salvage, and
- *  the weapons he doesn't own yet. */
-function catalog(owned: string[]): ItemId[] {
-  return ITEM_IDS.filter((id) => {
-    const item = ITEMS[id];
-    if (item.price === 0 || item.kind === "valuable") return false;
-    return item.kind !== "weapon" || !owned.includes(id);
-  });
-}
-
 /** The store kiosk's hologram: buy, sell, and the safe that keeps what the
  *  suit can't carry. Credits up top in amber. */
 export function Store() {
   const active = useLive("store");
   const [tab, setTab] = useState<Tab>("buy");
-  const [item, setItem] = useState<ItemId>("medpack-s");
+  const [item, setItem] = useState<Item>("smallMedpack");
   const [slot, setSlot] = useState(0);
-  const pack = useGame((g) => g.pack);
+  const pack = useResource(Pack);
 
   // The turntable shows what this page is about while he is at the store.
   const shown =
     tab === "buy" ? item : tab === "sell" ? pack.slots[slot]?.item : undefined;
   useEffect(() => {
-    if (active && shown) bevy.preview.show({ item: shown });
+    if (active && shown) trigger(ShowItem, shown);
   }, [active, shown]);
 
   const pick = (next: Tab) => {
     if (next === tab) return;
     setTab(next);
-    cue("tab");
+    trigger(Play, "tab");
   };
   useDebug("store", (id) => {
     if (TABS.some((t) => t.id === id)) setTab(id as Tab);
   });
-  useDebug("select", (id) => {
-    if (!(id in ITEMS)) return;
-    setTab("buy");
-    setItem(id as ItemId);
-  });
+  const find = (id: string) => {
+    const good = world.resource(Catalog).find((good) => good.item === id);
+    if (good) {
+      setTab("buy");
+      setItem(good.item);
+    }
+    return good;
+  };
+  useDebug("select", find);
   useDebug("buy", (id) => {
-    if (!(id in ITEMS)) return;
-    setTab("buy");
-    setItem(id as ItemId);
-    buy(id as ItemId);
+    const good = find(id);
+    if (good) trigger(Buy, good.item);
   });
   useDebug("sell", (n) => {
     const at = Number(n);
-    if (!getGame().pack.slots[at]) return;
+    if (!pack.slots[at]) return;
     setTab("sell");
     setSlot(at);
-    sell(at);
+    trigger(Sell, at);
   });
 
   return (
@@ -118,9 +111,11 @@ export function Store() {
             margin: { top: 16 },
           }}
         >
-          {tab === "buy" && <Buy item={item} live={active} onItem={setItem} />}
+          {tab === "buy" && (
+            <BuyPage item={item} live={active} onItem={setItem} />
+          )}
           {tab === "sell" && (
-            <Sell slot={slot} live={active} onSlot={setSlot} />
+            <SellPage slot={slot} live={active} onSlot={setSlot} />
           )}
           {tab === "safe" && <Safe />}
         </node>
@@ -129,57 +124,53 @@ export function Store() {
   );
 }
 
-function Buy({
+function BuyPage({
   item,
   live,
   onItem,
 }: {
-  item: ItemId;
+  item: Item;
   live: boolean;
-  onItem: (item: ItemId) => void;
+  onItem: (item: Item) => void;
 }) {
-  const g = useGame();
-  const items = catalog(g.arms.owned);
-  const price = ITEMS[item].price;
-  const afford = price <= g.pack.credits;
+  const pack = useResource(Pack);
+  const guns = useQuery(Gun).all();
+  const good = useGoods()(item);
+  const carried = useCarried(item);
+  const afford = good.price <= pack.credits;
+  const owns = (item: Item) => guns.some((g) => g.item === item && g.owned);
   // Just bought: a weapon goes to his hands, not the pack.
-  const owned = (g.arms.owned as string[]).includes(item);
+  const owned = owns(item);
+  // Everything with a price that isn't salvage, and the weapons he doesn't
+  // own yet.
+  const goods = useResource(Catalog).filter(
+    (g) => g.price > 0 && g.kind !== "valuable" && !owns(g.item),
+  );
   return (
     <>
       <List>
-        {items.map((id) => (
+        {goods.map((g) => (
           <ItemRow
-            key={id}
-            item={id}
-            on={id === item}
-            value={credits(ITEMS[id].price)}
-            valueColor={
-              ITEMS[id].price <= g.pack.credits ? C.amber : C.amberDim
-            }
+            key={g.item}
+            good={g}
+            on={g.item === item}
+            value={credits(g.price)}
+            valueColor={g.price <= pack.credits ? C.amber : C.amberDim}
             onClick={() => {
-              onItem(id);
-              cue("tick");
+              onItem(g.item);
+              trigger(Play, "tick");
             }}
           />
         ))}
       </List>
-      <Detail item={item} live={live}>
+      <Detail good={good} live={live}>
         <node style={{ flexDirection: "row", gap: 34 }}>
           <Figure
             label="PRICE"
-            value={credits(price)}
+            value={credits(good.price)}
             color={afford ? C.amber : C.red}
           />
-          <Figure
-            label="IN PACK"
-            value={
-              owned
-                ? "OWNED"
-                : String(
-                    ITEMS[item].kind === "weapon" ? 0 : countItem(g.pack, item),
-                  )
-            }
-          />
+          <Figure label="IN PACK" value={owned ? "OWNED" : String(carried)} />
         </node>
         <node style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
           {owned ? (
@@ -191,7 +182,7 @@ function Buy({
               label="BUY"
               wide
               tone={C.amber}
-              onClick={() => buy(item)}
+              onClick={() => trigger(Buy, item)}
             />
           )}
           {!owned && !afford && (
@@ -205,7 +196,7 @@ function Buy({
   );
 }
 
-function Sell({
+function SellPage({
   slot,
   live,
   onSlot,
@@ -214,7 +205,8 @@ function Sell({
   live: boolean;
   onSlot: (slot: number) => void;
 }) {
-  const slots = useGame((g) => g.pack.slots);
+  const { slots } = useResource(Pack);
+  const good = useGoods();
   const s = slots[slot];
   return (
     <>
@@ -223,25 +215,25 @@ function Sell({
           x ? (
             <ItemRow
               key={i}
-              item={x.item}
+              good={good(x.item)}
               count={x.count}
               on={i === slot}
-              value={credits(sellPrice(x.item))}
+              value={credits(good(x.item).sellsFor)}
               onClick={() => {
                 onSlot(i);
-                cue("tick");
+                trigger(Play, "tick");
               }}
             />
           ) : null,
         )}
       </List>
-      <Detail item={s?.item} live={live}>
+      <Detail good={s ? good(s.item) : undefined} live={live}>
         {s && (
           <>
             <node style={{ flexDirection: "row", gap: 34 }}>
               <Figure
                 label="PAYS"
-                value={credits(sellPrice(s.item))}
+                value={credits(good(s.item).sellsFor)}
                 color={C.amber}
               />
               <Figure label="CARRIED" value={String(s.count)} />
@@ -250,7 +242,7 @@ function Sell({
               label="SELL ONE"
               wide
               tone={C.amber}
-              onClick={() => sell(slot)}
+              onClick={() => trigger(Sell, slot)}
             />
           </>
         )}
@@ -261,13 +253,14 @@ function Sell({
 
 /** The pack and the safe side by side: click a slot to move it across. */
 function Safe() {
-  const pack = useGame((g) => g.pack);
+  const pack = useResource(Pack);
+  const good = useGoods();
   const used = pack.slots.filter(Boolean).length;
   return (
     <>
       <node style={{ flexDirection: "column", gap: 10 }}>
         <Heading
-          text={`SUIT · ${used} / ${PACK_SLOTS}`}
+          text={`SUIT · ${used} / ${pack.slots.length}`}
           hint="CLICK TO STORE →"
         />
         <List width={590}>
@@ -275,12 +268,12 @@ function Safe() {
             x ? (
               <ItemRow
                 key={i}
-                item={x.item}
+                good={good(x.item)}
                 count={x.count}
                 on={false}
                 value="›"
                 valueColor={C.cyan}
-                onClick={() => stow(i)}
+                onClick={() => trigger(Stow, i)}
               />
             ) : null,
           )}
@@ -295,12 +288,12 @@ function Safe() {
           {pack.safe.map((x, i) => (
             <ItemRow
               key={x.item}
-              item={x.item}
+              good={good(x.item)}
               count={x.count}
               on={false}
               value="‹"
               valueColor={C.cyan}
-              onClick={() => retrieve(i)}
+              onClick={() => trigger(Retrieve, i)}
             />
           ))}
         </List>

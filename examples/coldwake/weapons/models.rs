@@ -13,6 +13,8 @@
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 
+use crate::game::bench::Gear;
+
 use crate::station::kit::Build;
 
 /// What a model's code needs to know about its own geometry.
@@ -51,21 +53,21 @@ pub const RAIL: Spec = Spec {
     ammo: Vec3::new(0.08, 0.115, -0.02),
 };
 
-pub fn spec(weapon: &str) -> &'static Spec {
+pub fn spec(weapon: Gear) -> &'static Spec {
     match weapon {
-        "pulse" => &PULSE,
-        "rail" => &RAIL,
+        Gear::Pulse => &PULSE,
+        Gear::Rail => &RAIL,
         _ => &CUTTER,
     }
 }
 
-/// Spawn `weapon`'s model (`cutter`, `pulse`, `rail`) at the origin, about
+/// Spawn `weapon`'s model at the origin, about
 /// 0.6 m long with the muzzle toward −Z, every part on `layers`.
 pub fn spawn_weapon_model(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    weapon: &str,
+    weapon: Gear,
     layers: RenderLayers,
 ) -> Entity {
     let mut solid = |hex: &str, metal: f32, rough: f32| {
@@ -87,8 +89,8 @@ pub fn spawn_weapon_model(
     };
     let mut b = Build::<StandardMaterial>::default();
     match weapon {
-        "pulse" => pulse(&mut b, &m),
-        "rail" => rail(&mut b, &m),
+        Gear::Pulse => pulse(&mut b, &m),
+        Gear::Rail => rail(&mut b, &m),
         _ => cutter(&mut b, &m),
     }
     let root = commands

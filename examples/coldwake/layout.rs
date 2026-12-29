@@ -46,17 +46,37 @@ pub const TERMINAL: Vec3 = Vec3::new(-10.0, 0.0, 3.6);
 /// Right wall (x = +10): the upgrade bench, facing -X.
 pub const BENCH: Vec3 = Vec3::new(10.0, 0.0, -0.5);
 
-/// Where the locator line leads (`locator.show { to }`): a point on the
-/// floor in front of each destination.
-pub fn destination(to: &str) -> Option<Vec3> {
-    Some(match to {
-        "store" => KIOSK + Vec3::new(1.6, 0.0, 0.0),
-        "bench" => BENCH - Vec3::new(1.6, 0.0, 0.0),
-        "save" => SAVE_STATION + Vec3::new(0.0, 0.0, 1.4),
-        "elevator" => ELEVATOR + Vec3::new(0.0, 0.0, 1.4),
-        "bulkhead" => BULKHEAD + Vec3::new(0.0, 0.0, 1.4),
-        _ => return None,
-    })
+/// Where the locator line can lead.
+#[derive(Reflect, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Destination {
+    Store,
+    Bench,
+    Save,
+    Elevator,
+    Bulkhead,
+}
+
+impl Destination {
+    /// The point on the floor in front of it.
+    pub fn at(self) -> Vec3 {
+        match self {
+            Destination::Store => KIOSK + Vec3::new(1.6, 0.0, 0.0),
+            Destination::Bench => BENCH - Vec3::new(1.6, 0.0, 0.0),
+            Destination::Save => SAVE_STATION + Vec3::new(0.0, 0.0, 1.4),
+            Destination::Elevator => ELEVATOR + Vec3::new(0.0, 0.0, 1.4),
+            Destination::Bulkhead => BULKHEAD + Vec3::new(0.0, 0.0, 1.4),
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Destination::Store => Destination::Bench,
+            Destination::Bench => Destination::Save,
+            Destination::Save => Destination::Elevator,
+            Destination::Elevator => Destination::Bulkhead,
+            Destination::Bulkhead => Destination::Store,
+        }
+    }
 }
 
 /// Where `--shoot … --do "<secs> go <spot>"` stands him: his feet and his

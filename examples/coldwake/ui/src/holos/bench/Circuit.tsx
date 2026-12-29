@@ -1,15 +1,29 @@
 import { useEffect } from "react";
 import { useSharedValue, withRepeat, withTiming } from "bevy-react";
-import {
-  CIRCUITS,
-  STAT_NAMES,
-  canInstall,
-  type BenchTarget,
-  type CircuitNode,
-  type NodeKind,
-} from "../../game/bench";
+import type { Circuit, Gear, Node, NodeKind } from "../../bevy";
 import { C, F } from "../../theme";
 import { useLive } from "../Holo";
+
+const SPECIAL: Record<Gear, string> = {
+  cutter: "SUPERHEATED ARC",
+  pulse: "DRIVER MINE",
+  rail: "PINNING SPIKE",
+  rig: "AUTO-STASIS",
+};
+
+/** How each node kind reads on a gear: the RIG's "damage" is armor, its
+ *  "capacity" air, its "reload" stasis. */
+export function statNames(gear: Gear): Record<NodeKind, string> {
+  const rig = gear === "rig";
+  return {
+    start: "INPUT",
+    empty: "JUNCTION",
+    damage: rig ? "ARMOR" : "DAMAGE",
+    capacity: rig ? "AIR" : "CAPACITY",
+    reload: rig ? "STASIS" : "RELOAD",
+    special: SPECIAL[gear],
+  };
+}
 
 /** The board's size and a grid cell's (6 × 3 cells). */
 export const BOARD = { width: 780, height: 450 };
@@ -43,29 +57,27 @@ const RIG_SHORT: Record<NodeKind, string> = {
   reload: "STS",
 };
 
-function center(n: CircuitNode) {
-  return { x: CELL.x * (n.x + 0.5), y: CELL.y * (n.y + 0.5) };
+function center({ cell: [x, y] }: Node) {
+  return { x: CELL.x * (x + 0.5), y: CELL.y * (y + 0.5) };
 }
 
 /** A circuit board: traces between the nodes, each node a ring in its
  *  kind's color — powered ones filled with light, the ones power can reach
  *  next breathing, the rest dark. The svg only draws; a transparent button
  *  over each node takes the clicks and the hover. */
-export function Circuit({
-  target,
-  installed,
+export function CircuitBoard({
+  gear,
+  nodes,
   hover,
   onHover,
   onInstall,
 }: {
-  target: BenchTarget;
-  installed: string[];
-  hover: string | null;
-  onHover: (node: string | null) => void;
-  onInstall: (node: string) => void;
+  gear: Gear;
+  nodes: Circuit["nodes"];
+  hover: number | null;
+  onHover: (node: number | null) => void;
+  onInstall: (node: number) => void;
 }) {
-  const nodes = CIRCUITS[target];
-  const powered = (id: string) => id === "start" || installed.includes(id);
   // Only while he is at the bench: each frame of the pulse re-rasters the
   // board.
   const live = useLive("bench");
@@ -79,10 +91,8 @@ export function Circuit({
   }, [pulse, live]);
 
   // Each link once (the board lists them both ways).
-  const links = nodes.flatMap((n) =>
-    n.links
-      .filter((l) => n.id < l)
-      .map((l) => [n, nodes.find((m) => m.id === l)!] as const),
+  const links = nodes.flatMap((n, i) =>
+    n.links.filter((l) => i < l).map((l) => [n, nodes[l]] as const),
   );
 
   return (
@@ -104,7 +114,7 @@ export function Circuit({
         {links.map(([a, b]) => {
           const p = center(a);
           const q = center(b);
-          const live = powered(a.id) && powered(b.id);
+          const live = a.powered && b.powered;
           return (
             <line
               key={`${a.id}-${b.id}`}
@@ -117,10 +127,10 @@ export function Circuit({
             />
           );
         })}
-        {nodes.map((n) => {
+        {nodes.map((n, i) => {
           const { x, y } = center(n);
-          const on = powered(n.id);
-          const next = canInstall(target, installed, n.id);
+          const on = n.powered;
+          const next = n.gives !== null;
           const color = KIND_COLOR[n.kind];
           return (
             <g key={n.id}>
@@ -153,7 +163,7 @@ export function Circuit({
                   fill={on ? color : "rgba(2, 10, 16, 0.7)"}
                   opacity={on ? 0.9 : 1}
                   stroke={on || next ? color : "rgba(127, 227, 255, 0.3)"}
-                  strokeWidth={hover === n.id ? 4 : 2.5}
+                  strokeWidth={hover === i ? 4 : 2.5}
                 />
               )}
               {on && n.kind !== "start" && (
@@ -163,15 +173,15 @@ export function Circuit({
           );
         })}
       </svg>
-      {nodes.map((n) => {
+      {nodes.map((n, i) => {
         const { x, y } = center(n);
-        const on = powered(n.id);
-        const next = canInstall(target, installed, n.id);
+        const on = n.powered;
+        const next = n.gives !== null;
         return (
           <button
             key={n.id}
-            onClick={() => next && onInstall(n.id)}
-            onPointerEnter={() => onHover(n.id)}
+            onClick={() => next && onInstall(i)}
+            onPointerEnter={() => onHover(i)}
             onPointerLeave={() => onHover(null)}
             style={{
               positionType: "absolute",
@@ -198,7 +208,7 @@ export function Circuit({
                     : "rgba(127, 227, 255, 0.4)",
               }}
             >
-              {(target === "rig" ? RIG_SHORT : SHORT)[n.kind]}
+              {(gear === "rig" ? RIG_SHORT : SHORT)[n.kind]}
             </text>
           </button>
         );
@@ -207,10 +217,8 @@ export function Circuit({
   );
 }
 
-/** The kinds this target's board uses, for the legend. */
-export function legend(
-  target: BenchTarget,
-): { kind: NodeKind; name: string }[] {
+/** The kinds this gear's board uses, for the legend. */
+export function legend(gear: Gear): { kind: NodeKind; name: string }[] {
   const kinds: NodeKind[] = [
     "damage",
     "capacity",
@@ -218,5 +226,5 @@ export function legend(
     "special",
     "empty",
   ];
-  return kinds.map((kind) => ({ kind, name: STAT_NAMES[target][kind] }));
+  return kinds.map((kind) => ({ kind, name: statNames(gear)[kind] }));
 }

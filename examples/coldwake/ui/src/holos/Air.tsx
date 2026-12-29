@@ -1,5 +1,5 @@
-import { airMax } from "../game/reduce";
-import { useGame } from "../game/store";
+import { useResource } from "bevy-react";
+import { Suit } from "../bevy";
 import { C, F } from "../theme";
 import { Holo } from "./Holo";
 import { useBlink } from "./suit/loops";
@@ -24,8 +24,7 @@ export function Air() {
 }
 
 function AirTimer() {
-  const air = useGame((g) => g.suit.air);
-  const max = useGame(airMax);
+  const { air, tanks } = useResource(Suit);
   const low = air < LOW;
   const color = low ? C.red : C.cyan;
   const blink = useBlink(low, 280, 0.25);
@@ -87,7 +86,7 @@ function AirTimer() {
       >
         <node
           style={{
-            width: `${Math.max(0, Math.min(1, air / max)) * 100}%`,
+            width: `${Math.max(0, Math.min(1, air / tanks)) * 100}%`,
             height: "100%",
             backgroundColor: color,
           }}

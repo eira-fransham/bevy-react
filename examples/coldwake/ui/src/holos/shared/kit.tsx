@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { BevyStyle } from "bevy-react";
+import type { BevyStyle, Entity } from "bevy-react";
 import { C, F, T } from "../../theme";
 
 /** The big holograms' building blocks: corner brackets, a tab bar, buttons,
@@ -64,7 +64,7 @@ export function Rule({ color = C.cyanLine }: { color?: string }) {
 }
 
 /** A row of tabs; the active one is white over a lit underline. */
-export function Tabs<T extends string>({
+export function Tabs<T extends string | Entity>({
   tabs,
   active,
   onPick,

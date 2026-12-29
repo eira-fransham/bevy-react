@@ -17,6 +17,7 @@ use bevy::ui::IsDefaultUiCamera;
 
 use super::Player;
 use crate::doors::Bulkhead;
+use crate::holo::Surface;
 use crate::layout;
 
 /// The camera that films the deck (`--shoot` re-targets it).
@@ -119,7 +120,7 @@ pub(super) struct Lens {
     boom: f32,
     from: Pose,
     glide: f32,
-    held: Option<&'static str>,
+    held: Option<Surface>,
     shown: Option<Pose>,
 }
 

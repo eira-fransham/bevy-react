@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { LOGS, type Log } from "../../game/lore";
-import { useGame } from "../../game/store";
+import { Entity, useQuery } from "bevy-react";
+import { Log } from "../../bevy";
 import { C, F, T } from "../../theme";
 import { HoloButton, Rule } from "../shared/kit";
 
@@ -13,13 +13,13 @@ export function Logs({
   onSelect,
   onPlay,
 }: {
-  selected: string;
+  selected: Entity;
   playing: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (log: Entity) => void;
   onPlay: () => void;
 }) {
-  const read = useGame((g) => g.story.read);
-  const log = LOGS.find((l) => l.id === selected) ?? LOGS[0];
+  const logs = useQuery([Entity, Log]);
+  const [, log] = logs.get(selected)!;
   return (
     <node style={{ flexDirection: "row", gap: 28, flexGrow: 1 }}>
       <node
@@ -34,13 +34,13 @@ export function Logs({
           transition: { scroll: { duration: 180, easing: "easeOut" } },
         }}
       >
-        {LOGS.map((l) => (
+        {logs.all().map(([entity, l]) => (
           <Row
-            key={l.id}
+            key={entity}
             log={l}
-            on={l.id === log.id}
-            unread={!read.includes(l.id)}
-            onClick={() => onSelect(l.id)}
+            on={entity === selected}
+            unread={!l.read}
+            onClick={() => onSelect(entity)}
           />
         ))}
       </node>

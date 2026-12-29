@@ -3,6 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
+import { component, event, message, resource, type Vec2 } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -10,13 +11,11 @@ import {
   removeEventListener as rawRemoveEventListener,
 } from "bevy-react";
 import type { ReactNode, Ref } from "react";
-import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, DrawCmd, Vec3 } from "bevy-react";
+import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, DrawCmd, Entity, Vec3 } from "bevy-react";
 
-export type Act = { action: string, };
 export type BloomParams = { radius: number | string, threshold: number, intensity: number, };
 export type BlurParams = { radius: number | string, };
 export type BrightnessParams = { amount: number, };
-export type CallElevator = { floor: number, };
 export type CanvasSize = { width: number, height: number, };
 export type ChromaticAberrationParams = { offset: number | string, angle: number | string, 
 /**
@@ -44,12 +43,6 @@ softness: number,
  * Re-rolls the noise pattern (domain offset).
  */
 seed: number, };
-export type Cue = { name: string, };
-export type DoorOpened = null;
-export type ElevatorArrived = { floor: number, };
-export type Equip = { weapon: string, };
-export type Fire = null;
-export type FireShot = null;
 export type GamepadAxisChange = { gamepad: number, axis: GamepadAxisName, value: number, };
 export type GamepadAxisName = "leftStickX" | "leftStickY" | "leftZ" | "rightStickX" | "rightStickY" | "rightZ" | { "other": number };
 export type GamepadButtonChange = { gamepad: number, button: GamepadButtonName, 
@@ -131,8 +124,6 @@ seed: number, };
 export type GradientMapParams = { angle: number | string, stops: Array<GradientMapStop>, amount: number, };
 export type GradientMapStop = { color: string, position?: number, };
 export type GrayscaleParams = { amount: number, };
-export type HackShock = null;
-export type HoloActive = { surface: string, active: boolean, };
 export type HoloNoise = { 
 /**
  * How visible the grain is, 0..1.
@@ -183,9 +174,6 @@ metaKey: boolean,
  */
 handled: boolean, };
 export type LinearWipeParams = { angle: number | string, softness: number | string, };
-export type MarkMap = { to: string, };
-export type OpenHolo = { surface: string, open: boolean, };
-export type OrbitMap = { dx: number, dy: number, };
 export type OutlineParams = { width: number | string, color: string, softness: number | string, };
 export type PinchParams = { 
 /**
@@ -248,46 +236,17 @@ squaresMin: [number, number],
  * Discrete cell-size levels; `<= 0` for a continuous ramp.
  */
 steps: number, };
-export type Reload = null;
 export type Resize = WindowSize;
 export type SaturateParams = { amount: number, };
 export type ScanSwap = { softness: number, tint: string, };
 export type SepiaParams = { amount: number, };
 export type ShadowParams = { color: string, offsetX: number | string, offsetY: number | string, spread: number | string, };
-export type ShowItem = { item: string, };
-export type ShowLocator = { to: string, };
-export type StanceChanged = { aiming: boolean, mouse: boolean, screen: string | null, offer: string | null, };
-export type SuitHeal = null;
-export type SuitHit = null;
-export type SuitStasis = null;
-export type SuitVacuum = { on: boolean, };
-export type Sync = null;
-export type UnlockDoor = null;
 export type WindowSize = { width: number, height: number, };
-export type ZoomMap = { delta: number, };
 
 /** Every `emit` name and the payload type it carries. */
 export interface ReactMessages {
-  "door.unlock": UnlockDoor;
-  "elevator.call": CallElevator;
   "gamepad.rumble": GamepadRumble;
   "gamepad.stopRumble": GamepadStopRumble;
-  "hack.shock": HackShock;
-  "holo.open": OpenHolo;
-  "locator.show": ShowLocator;
-  "map.mark": MarkMap;
-  "map.orbit": OrbitMap;
-  "map.zoom": ZoomMap;
-  "player.sync": Sync;
-  "preview.show": ShowItem;
-  "sound.cue": Cue;
-  "suit.heal": SuitHeal;
-  "suit.hit": SuitHit;
-  "suit.stasis": SuitStasis;
-  "suit.vacuum": SuitVacuum;
-  "weapon.equip": Equip;
-  "weapon.fire": Fire;
-  "weapon.reload": Reload;
 }
 
 /** Every `request` name and its request/response types. */
@@ -298,17 +257,11 @@ export interface ReactRequests {
 
 /** Every Bevy → React event name and the payload it carries. */
 export interface ReactEvents {
-  "debug.act": Act;
-  "door.opened": DoorOpened;
-  "elevator.arrived": ElevatorArrived;
   gamepadConnected: GamepadConnected;
   gamepadDisconnected: GamepadDisconnected;
   gamepadInput: GamepadInputEvent;
-  "holo.active": HoloActive;
   keyDown: KeyDown;
   keyUp: KeyUp;
-  "player.fire": FireShot;
-  "player.stance": StanceChanged;
   resize: Resize;
 }
 
@@ -347,7 +300,7 @@ declare module "bevy-react" {
 /** The app's own elements' props (`app.add_react_element`). */
 export interface BevyAnchorProps extends BevyAttributes, BevyVariantProps, BevyPointerProps, BevyScrollProps, BevyWheelProps, BevyFocusProps {
   style?: BevyStyle;
-  entity: number | bigint;
+  entity: Entity;
   offset?: Vec3;
   scale?: AnchorScaling;
   children?: ReactNode;
@@ -555,52 +508,259 @@ export const bevy = {
   on,
   addEventListener: on,
   removeEventListener,
-  door: {
-    unlock(value: UnlockDoor): void { emit("door.unlock", value); },
-  },
-  elevator: {
-    call(value: CallElevator): void { emit("elevator.call", value); },
-  },
   gamepad: {
     getAll(): Promise<Array<GamepadConnectedData>> { return request("gamepad.getAll", null); },
     rumble(value: GamepadRumble): void { emit("gamepad.rumble", value); },
     stopRumble(value: GamepadStopRumble): void { emit("gamepad.stopRumble", value); },
   },
-  hack: {
-    shock(value: HackShock): void { emit("hack.shock", value); },
-  },
-  holo: {
-    open(value: OpenHolo): void { emit("holo.open", value); },
-  },
-  locator: {
-    show(value: ShowLocator): void { emit("locator.show", value); },
-  },
-  map: {
-    mark(value: MarkMap): void { emit("map.mark", value); },
-    orbit(value: OrbitMap): void { emit("map.orbit", value); },
-    zoom(value: ZoomMap): void { emit("map.zoom", value); },
-  },
-  player: {
-    sync(value: Sync): void { emit("player.sync", value); },
-  },
-  preview: {
-    show(value: ShowItem): void { emit("preview.show", value); },
-  },
-  sound: {
-    cue(value: Cue): void { emit("sound.cue", value); },
-  },
-  suit: {
-    heal(value: SuitHeal): void { emit("suit.heal", value); },
-    hit(value: SuitHit): void { emit("suit.hit", value); },
-    stasis(value: SuitStasis): void { emit("suit.stasis", value); },
-    vacuum(value: SuitVacuum): void { emit("suit.vacuum", value); },
-  },
-  weapon: {
-    equip(value: Equip): void { emit("weapon.equip", value); },
-    fire(value: Fire): void { emit("weapon.fire", value); },
-    reload(value: Reload): void { emit("weapon.reload", value); },
-  },
   window: {
     size(): Promise<WindowSize> { return request("window.size", null); },
   },
 } as const;
+
+/** A step for the UI to perform (see the module docs). */
+export type Act = string;
+export const Act = message<Act>("coldwake::shoot::Act");
+
+export type Buy = Item;
+export const Buy = event<Buy>("coldwake::game::Buy");
+
+/** Call the elevator to a floor. */
+export type CallElevator = number;
+export const CallElevator = event<CallElevator>("coldwake::doors::CallElevator");
+
+/** Every item there is. */
+export type Catalog = readonly Good[];
+export const Catalog = resource<Catalog>("coldwake::game::items::Catalog");
+
+export type Circuit = { readonly nodes: readonly Node[]; readonly stats: Stats };
+export const Circuit = component<Circuit>("coldwake::game::bench::Circuit");
+
+/** The sounds that go with what he does and with the holograms. */
+export type Cue = "holoOpen" | "holoClose" | "tick" | "select" | "deny" | "tab" | "buy" | "install" | "hit" | "heal" | "stasis" | "lowAir" | "fireCutter" | "firePulse" | "fireRail" | "dryFire" | "reload" | "equip" | "unlock" | "hackTick" | "hackLock" | "shock" | "save" | "elevator" | "locator" | "log";
+
+/** Where the locator line can lead. */
+export type Destination = "store" | "bench" | "save" | "elevator" | "bulkhead";
+
+/** The way to Concourse D. */
+export type Door = "locked" | "unlocked" | "open";
+export const Door = resource<Door>("coldwake::doors::Door");
+
+export type Equip = Entity;
+export const Equip = event<Equip>("coldwake::game::Equip");
+
+export type Gear = "cutter" | "pulse" | "rail" | "rig";
+export const Gear = component<Gear>("coldwake::game::bench::Gear");
+
+/** GlitchHolo a hologram for a moment: a hit, a refused action. */
+export type GlitchHolo = Surface;
+export const GlitchHolo = message<GlitchHolo>("coldwake::holo::GlitchHolo");
+
+/** An item as the store lists it. */
+export type Good = {
+  readonly item: Item;
+  readonly name: string;
+  readonly kind: ItemKind;
+  readonly price: number;
+  /** What the store pays for one. */
+  readonly sellsFor: number;
+  /** How many fit in a slot. */
+  readonly stack: number;
+  readonly text: string;
+  /** What using or holding it does. */
+  readonly effect: string;
+  /** The `<portal>` target of its icon. */
+  readonly icon: string;
+};
+
+/** A weapon's ammunition. The weapons he hasn't bought are there too. */
+export type Gun = {
+  /** What the store sells it as. */
+  readonly item: Item;
+  readonly owned: boolean;
+  /** Rounds in the clip, and how many it holds. */
+  readonly rounds: number;
+  readonly size: number;
+  /** Rounds in the pack. */
+  readonly spare: number;
+};
+export const Gun = component<Gun>("coldwake::game::Gun");
+
+/** A lock attempt failed; the panel shocks. */
+export type HackShock = true;
+export const HackShock = event<HackShock>("coldwake::doors::HackShock");
+
+/** What the prompt beside his arm can say. */
+export type Hint =
+  /** A click takes the mouse. */
+  | { readonly kind: "takeMouse" }
+  /** F would lock the camera on this panel. */
+  | { readonly kind: "use"; readonly value: Surface }
+  /** The basic keys. */
+  | { readonly kind: "intro" };
+
+/**
+ * Which holograms are unfolded, which of those are live (a panel only while
+ * he stands within reach of it), and the one the camera is locked on.
+ */
+export type Holograms = { readonly open: readonly Surface[]; readonly live: readonly Surface[]; readonly held: Surface | null };
+export const Holograms = resource<Holograms>("coldwake::holo::Holograms");
+
+/** The weapon in his hands. */
+export type InHand = Entity;
+export const InHand = resource<InHand>("coldwake::game::InHand");
+
+/** Power a node of a circuit with a power cell. */
+export type Install = { readonly entity: Entity; readonly node: number };
+export const Install = event<Install>("coldwake::game::Install");
+
+export type Item = "smallMedpack" | "mediumMedpack" | "largeMedpack" | "stasisPack" | "airCanister" | "cutterCells" | "pulseRounds" | "railSpikes" | "powerCell" | "semiconductor" | "arcCutter" | "pulseDriver" | "railSpike";
+
+export type ItemKind = "health" | "stasis" | "air" | "ammo" | "upgrade" | "valuable" | "weapon";
+
+/** The freight elevator: where the car is, and where it was called to. */
+export type Lift = { readonly floor: number; readonly target: number | null };
+export const Lift = resource<Lift>("coldwake::doors::Lift");
+
+export type LoadGame = Entity;
+export const LoadGame = event<LoadGame>("coldwake::game::story::LoadGame");
+
+/** Where the locator line leads. */
+export type Locator = Destination;
+export const Locator = resource<Locator>("coldwake::game::Locator");
+
+/** A log found on the deck. */
+export type Log = {
+  readonly title: string;
+  readonly from: string;
+  /** Audio logs play a garbled transmission; the text is its transcript. */
+  readonly audio: boolean;
+  readonly text: string;
+  readonly read: boolean;
+};
+export const Log = component<Log>("coldwake::game::story::Log");
+
+/**
+ * Component used to identify an entity. Stores a hash for faster comparisons.
+ *
+ * The hash is eagerly re-computed upon each update to the name.
+ *
+ * [`Name`] should not be treated as a globally unique identifier for entities,
+ * as multiple entities can have the same name.  [`Entity`] should be
+ * used instead as the default unique identifier.
+ */
+export type Name = string;
+export const Name = component<Name>("bevy_ecs::name::Name");
+
+export type Node = {
+  readonly id: string;
+  /** Its cell on the board (6 × 3). */
+  readonly cell: Vec2;
+  readonly kind: NodeKind;
+  /** The nodes it is wired to, by index. */
+  readonly links: readonly number[];
+  readonly powered: boolean;
+  /**
+   * What the stats would be with this one powered too, if power can
+   * reach it.
+   */
+  readonly gives: Stats | null;
+};
+
+/**
+ * What a node adds. On the RIG damage is armor, capacity is air and reload
+ * is stasis.
+ */
+export type NodeKind = "start" | "damage" | "capacity" | "reload" | "special" | "empty";
+
+/**
+ * Which step of the story he is at, and where it leads. It follows from the
+ * first thing he hasn't done yet, in whatever order he gets to them.
+ */
+export type Objective = { readonly step: number; readonly to: Destination };
+export const Objective = resource<Objective>("coldwake::game::story::Objective");
+
+/** Turn the map by a drag (logical px). */
+export type OrbitMap = Vec2;
+export const OrbitMap = event<OrbitMap>("coldwake::preview::OrbitMap");
+
+/**
+ * The suit's inventory, a fixed grid of slots, his credits, and what he
+ * left in the station's safe.
+ */
+export type Pack = { readonly slots: readonly (Stack | null)[]; readonly credits: number; readonly safe: readonly Stack[] };
+export const Pack = resource<Pack>("coldwake::game::items::Pack");
+
+/** Play a cue. */
+export type Play = Cue;
+export const Play = event<Play>("coldwake::sound::Play");
+
+/** What it says now, if anything. */
+export type Prompt = Hint | null;
+export const Prompt = resource<Prompt>("coldwake::player::Prompt");
+
+export type ReadLog = Entity;
+export const ReadLog = event<ReadLog>("coldwake::game::story::ReadLog");
+
+/** Take a stack back out of the safe. */
+export type Retrieve = number;
+export const Retrieve = event<Retrieve>("coldwake::game::Retrieve");
+
+/** A record at the save station. */
+export type Save = {
+  readonly id: number;
+  /** Station time, "04:12:33". */
+  readonly time: string;
+  /** The [`Objective::step`] he was at. */
+  readonly step: number;
+};
+export const Save = component<Save>("coldwake::game::story::Save");
+
+/** Write a record, at this station time. */
+export type SaveGame = string;
+export const SaveGame = event<SaveGame>("coldwake::game::story::SaveGame");
+
+/** Sell one of what is in a slot. */
+export type Sell = number;
+export const Sell = event<Sell>("coldwake::game::Sell");
+
+/** Put an item on the preview turntable. */
+export type ShowItem = Item;
+export const ShowItem = event<ShowItem>("coldwake::preview::ShowItem");
+
+/** Some of one item. */
+export type Stack = { readonly item: Item; readonly count: number };
+
+export type Stats = { readonly damage: number; readonly capacity: number; readonly reload: number; readonly special: boolean };
+
+/** Put a slot in the safe. */
+export type Stow = number;
+export const Stow = event<Stow>("coldwake::game::Stow");
+
+export type Suit = {
+  /** 0..1, the spine's segments. */
+  readonly health: number;
+  /** The stasis module's charge, 0..1. */
+  readonly stasis: number;
+  /** The room has no air. */
+  readonly vacuum: boolean;
+  /** Seconds of air left, and what full tanks hold. */
+  readonly air: number;
+  readonly tanks: number;
+};
+export const Suit = resource<Suit>("coldwake::game::Suit");
+
+/** The holograms' surfaces. */
+export type Surface = "spine" | "stasis" | "air" | "ammo" | "prompt" | "menu" | "store" | "bench" | "lock" | "save" | "elevator" | "floor" | "hack" | "controls";
+
+/** The bulkhead's lock was hacked open; open the door. */
+export type UnlockDoor = true;
+export const UnlockDoor = event<UnlockDoor>("coldwake::doors::UnlockDoor");
+
+/** Use what is in a slot of the pack. */
+export type UseSlot = number;
+export const UseSlot = event<UseSlot>("coldwake::game::UseSlot");
+
+/** Zoom the map (wheel lines; + = closer). */
+export type ZoomMap = number;
+export const ZoomMap = event<ZoomMap>("coldwake::preview::ZoomMap");

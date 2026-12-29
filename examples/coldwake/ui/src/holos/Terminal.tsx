@@ -1,32 +1,11 @@
-import { useEffect } from "react";
 import type { BevyStyle } from "bevy-react";
-import { glitch } from "../game/act";
 import { CONTROLS } from "../keys";
 import { C, F } from "../theme";
-import { Holo, useLive } from "./Holo";
+import { Holo } from "./Holo";
 
 /** The terminal in the alcove where he starts (960 × 540): the wordmark,
  *  now and then breaking up, and every control. */
 export function Terminal() {
-  const live = useLive("controls");
-
-  // The wordmark breaks up every few seconds while someone reads it.
-  useEffect(() => {
-    if (!live) return;
-    let t: ReturnType<typeof setTimeout>;
-    const next = () => {
-      t = setTimeout(
-        () => {
-          glitch("controls");
-          next();
-        },
-        3000 + Math.random() * 4000,
-      );
-    };
-    next();
-    return () => clearTimeout(t);
-  }, [live]);
-
   return (
     <Holo name="controls" seed={31} style={screen}>
       <node

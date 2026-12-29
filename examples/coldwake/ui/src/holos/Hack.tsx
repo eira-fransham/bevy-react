@@ -1,8 +1,13 @@
 import { useEffect, useRef } from "react";
-import type { BevyStyle } from "bevy-react";
-import { useGame } from "../game/store";
-import { useDebug, useKeys } from "../hooks";
-import { cue } from "../sound";
+import {
+  type BevyStyle,
+  KeyDown,
+  trigger,
+  useMessage,
+  useResource,
+} from "bevy-react";
+import { Door, Play } from "../bevy";
+import { useDebug } from "../hooks";
 import { C, F } from "../theme";
 import { Holo, useHeld } from "./Holo";
 import { DIAL, Dial } from "./hack/Dial";
@@ -14,12 +19,12 @@ import { TUMBLERS, useBypass } from "./hack/useBypass";
  *  the panel. */
 export function Hack() {
   const held = useHeld("hack");
-  const unlocked = useGame((g) => g.fixtures.door !== "locked");
+  const unlocked = useResource(Door) !== "locked";
   const bypass = useBypass(held, unlocked);
   const { angle, solved, time, near, done } = bypass;
 
-  useKeys(held, (e) => {
-    if (e.code === "KeyE") bypass.attempt();
+  useMessage(KeyDown, (e) => {
+    if (held && !e.repeat && e.code === "KeyE") bypass.attempt();
   });
   useDebug("hack", (arg) => {
     const [verb, value] = arg.split(" ");
@@ -31,7 +36,7 @@ export function Hack() {
   const step = Math.floor(near * 6);
   const last = useRef(step);
   useEffect(() => {
-    if (step > last.current && step >= 3) cue("hackTick");
+    if (step > last.current && step >= 3) trigger(Play, "hackTick");
     last.current = step;
   }, [step]);
 

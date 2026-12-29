@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
-import { read } from "../game/act";
-import { countItem, credits } from "../game/items";
-import { LOGS, OBJECTIVES } from "../game/lore";
-import { objective } from "../game/reduce";
-import { getGame, useGame } from "../game/store";
+import { Entity, trigger, useQuery, useResource, world } from "bevy-react";
+import { Log, Objective, Pack, Play, ReadLog, Suit } from "../bevy";
 import { useDebug } from "../hooks";
-import { cue } from "../sound";
+import { credits, useCarried } from "../items";
+import { OBJECTIVES } from "../objectives";
 import { C, F, T } from "../theme";
 import { Holo, useLive } from "./Holo";
 import { Inventory } from "./menu/Inventory";
@@ -33,24 +31,24 @@ export function Menu() {
   const active = useLive("menu");
   const [tab, setTab] = useState<Tab>("inventory");
   const [slot, setSlot] = useState(0);
-  const [log, setLog] = useState(LOGS[0].id);
+  const logs = useQuery([Entity, Log]);
+  const [log, setLog] = useState(() => logs.all()[0][0]);
   const [playing, setPlaying] = useState(false);
 
   const pick = (next: Tab) => {
     if (next === tab) return;
     setTab(next);
-    cue("tab");
+    trigger(Play, "tab");
   };
-  const openLog = (id: string, play = false) => {
-    setLog(id);
+  const openLog = (entity: Entity) => {
+    setLog(entity);
     setPlaying(false);
-    read(id);
-    cue("tick");
-    if (play && LOGS.find((l) => l.id === id)?.audio) startPlaying();
+    trigger(ReadLog, entity);
+    trigger(Play, "tick");
   };
   const startPlaying = () => {
     setPlaying(true);
-    cue("log");
+    trigger(Play, "log");
   };
 
   useEffect(() => {
@@ -63,16 +61,19 @@ export function Menu() {
     if (TABS.some((t) => t.id === id)) setTab(id as Tab);
   });
   useDebug("select", (item) => {
-    const at = getGame().pack.slots.findIndex((s) => s?.item === item);
+    const at = world.resource(Pack).slots.findIndex((s) => s?.item === item);
     if (at >= 0) {
       setTab("inventory");
       setSlot(at);
     }
   });
-  useDebug("log", (id) => {
-    if (!LOGS.some((l) => l.id === id)) return;
+  useDebug("log", (n) => {
+    const found = logs.all()[Number(n)];
+    if (!found) return;
+    const [entity, { audio }] = found;
     setTab("logs");
-    openLog(id, true);
+    openLog(entity);
+    if (audio) startPlaying();
   });
 
   return (
@@ -101,7 +102,7 @@ export function Menu() {
             <Logs
               selected={log}
               playing={playing}
-              onSelect={(id) => openLog(id)}
+              onSelect={openLog}
               onPlay={startPlaying}
             />
           )}
@@ -115,8 +116,9 @@ export function Menu() {
 
 /** Who and how: the suit, its vitals and stasis, credits, power cells. */
 function Header() {
-  const suit = useGame((g) => g.suit);
-  const pack = useGame((g) => g.pack);
+  const suit = useResource(Suit);
+  const pack = useResource(Pack);
+  const cells = useCarried("powerCell");
   const vitals =
     suit.health > 0.4 ? C.cyan : suit.health > 0.2 ? C.amber : C.red;
   return (
@@ -133,7 +135,7 @@ function Header() {
       <node style={{ flexDirection: "column", alignItems: "end", gap: 1 }}>
         <text style={{ ...T.small, letterSpacing: 2 }}>POWER CELLS</text>
         <text style={{ ...T.number, fontSize: 24, color: C.green }}>
-          {String(countItem(pack, "power-cell"))}
+          {String(cells)}
         </text>
       </node>
       <node style={{ flexDirection: "column", alignItems: "end", gap: 1 }}>
@@ -170,7 +172,7 @@ function Gauge({
 
 /** The current objective, always in view. */
 function Footer() {
-  const current = OBJECTIVES[useGame(objective)];
+  const current = OBJECTIVES[useResource(Objective).step];
   return (
     <node
       style={{

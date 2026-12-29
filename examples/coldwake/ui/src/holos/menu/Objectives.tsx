@@ -1,6 +1,6 @@
-import { OBJECTIVES } from "../../game/lore";
-import { objective } from "../../game/reduce";
-import { useGame } from "../../game/store";
+import { useResource } from "bevy-react";
+import { Objective } from "../../bevy";
+import { OBJECTIVES } from "../../objectives";
 import { C, F, T } from "../../theme";
 import { Corners, Rule, Tick } from "../shared/kit";
 
@@ -10,7 +10,7 @@ const FAINT = "rgba(127, 227, 255, 0.3)";
 /** The objective chain: what's done (ticked), the current one lit, what's
  *  ahead still classified — and the current one in full. */
 export function Objectives() {
-  const current = useGame(objective);
+  const { step: current } = useResource(Objective);
   const now = OBJECTIVES[current];
   return (
     <node style={{ flexDirection: "row", gap: 34, flexGrow: 1 }}>

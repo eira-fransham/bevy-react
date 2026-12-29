@@ -1,13 +1,12 @@
 //! The holograms. Every readout in the game is a React `<surface>` (see
 //! `ui/src/holos/`) on a quad in the world, drawn by one material
 //! (`hologram.wesl`): premultiplied UI, scanlines, flicker, an edge glow,
-//! pushed past 1.0 so it blooms. React owns what is on them and which are
-//! open (`holo.open`); this module owns where they hang, how they unfold,
-//! and which are live.
+//! pushed past 1.0 so it blooms. React owns what is on them; this module
+//! owns where they hang, how they unfold, and which are open and live
+//! ([`Holograms`], which React reads).
 //!
 //! The fixtures' panels (those with a `reach`) stay projected but dead —
-//! grey and dim — until he comes within reach; then they take their color
-//! and React hears `holo.active`. Nearer still, facing one, F locks the
+//! grey and dim — until he comes within reach; then they take their color. Nearer still, facing one, F locks the
 //! camera on it (`player/lock.rs`) and the material draws the cursor's
 //! reticle where it points.
 //!
@@ -20,19 +19,47 @@ mod material;
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use bevy_react::ReactEcsAppExt;
 use bevy_react::surface::{SurfacePointer, SurfaceSpec, Surfaces};
-use bevy_react::{ReactAppExt, ReactEvents, react_event, react_message};
 
 pub use material::HologramMaterial;
 
+use crate::doors::Door;
+use crate::game::Suit;
 use crate::layout::{self, facing};
-use crate::player::{Player, PlayerSet, Sync};
+use crate::player::{MenuUp, Player, PlayerSet, Prompt};
 
-/// One hologram: its surface's name and logical size (React lays it out in
+/// The holograms' surfaces.
+#[derive(Reflect, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Surface {
+    Spine,
+    Stasis,
+    Air,
+    Ammo,
+    Prompt,
+    Menu,
+    Store,
+    Bench,
+    Lock,
+    Save,
+    Elevator,
+    Floor,
+    Hack,
+    Controls,
+}
+
+impl Surface {
+    /// The `<surface target>`.
+    fn target(self) -> String {
+        format!("{self:?}").to_lowercase()
+    }
+}
+
+/// One hologram: its surface and logical size (React lays it out in
 /// these px), its size in the world, and where it hangs.
 pub struct Holo {
-    pub name: &'static str,
-    /// Logical px (must match `SURFACES` in `ui/src/holos/surfaces.ts`).
+    pub surface: Surface,
+    /// Logical px.
     pub px: Vec2,
     /// Width in meters (the height follows the aspect).
     pub width_m: f32,
@@ -46,9 +73,9 @@ pub struct Holo {
 }
 
 impl Holo {
-    const fn new(name: &'static str, px: Vec2, width_m: f32, density: f32, place: Place) -> Self {
+    const fn new(surface: Surface, px: Vec2, width_m: f32, density: f32, place: Place) -> Self {
         Self {
-            name,
+            surface,
             px,
             width_m,
             density,
@@ -76,15 +103,51 @@ pub enum Place {
 }
 
 pub const HOLOS: [Holo; 14] = [
-    Holo::new("spine", Vec2::new(48.0, 360.0), 0.075, 1.5, Place::Anchor),
-    Holo::new("stasis", Vec2::new(160.0, 160.0), 0.2, 1.5, Place::Anchor),
-    Holo::new("air", Vec2::new(220.0, 110.0), 0.36, 1.5, Place::Anchor),
-    Holo::new("ammo", Vec2::new(220.0, 130.0), 0.2, 1.5, Place::Anchor),
-    Holo::new("prompt", Vec2::new(460.0, 48.0), 0.72, 1.5, Place::Anchor),
-    // Projected ahead of him and to his right; the camera locks on it.
-    Holo::new("menu", Vec2::new(1280.0, 720.0), 2.4, 1.0, Place::Anchor),
     Holo::new(
-        "store",
+        Surface::Spine,
+        Vec2::new(48.0, 360.0),
+        0.075,
+        1.5,
+        Place::Anchor,
+    ),
+    Holo::new(
+        Surface::Stasis,
+        Vec2::new(160.0, 160.0),
+        0.2,
+        1.5,
+        Place::Anchor,
+    ),
+    Holo::new(
+        Surface::Air,
+        Vec2::new(220.0, 110.0),
+        0.36,
+        1.5,
+        Place::Anchor,
+    ),
+    Holo::new(
+        Surface::Ammo,
+        Vec2::new(220.0, 130.0),
+        0.2,
+        1.5,
+        Place::Anchor,
+    ),
+    Holo::new(
+        Surface::Prompt,
+        Vec2::new(460.0, 48.0),
+        0.72,
+        1.5,
+        Place::Anchor,
+    ),
+    // Projected ahead of him and to his right; the camera locks on it.
+    Holo::new(
+        Surface::Menu,
+        Vec2::new(1280.0, 720.0),
+        2.4,
+        1.0,
+        Place::Anchor,
+    ),
+    Holo::new(
+        Surface::Store,
         Vec2::new(1280.0, 760.0),
         2.4,
         1.0,
@@ -92,7 +155,7 @@ pub const HOLOS: [Holo; 14] = [
     )
     .panel(3.6),
     Holo::new(
-        "bench",
+        Surface::Bench,
         Vec2::new(1280.0, 760.0),
         2.4,
         1.0,
@@ -100,14 +163,14 @@ pub const HOLOS: [Holo; 14] = [
     )
     .panel(3.6),
     Holo::new(
-        "lock",
+        Surface::Lock,
         Vec2::new(200.0, 200.0),
         0.7,
         1.0,
         Place::World(Vec3::new(0.0, 1.65, -4.8), Vec3::Z),
     ),
     Holo::new(
-        "save",
+        Surface::Save,
         Vec2::new(480.0, 320.0),
         1.1,
         1.0,
@@ -115,7 +178,7 @@ pub const HOLOS: [Holo; 14] = [
     )
     .panel(2.8),
     Holo::new(
-        "elevator",
+        Surface::Elevator,
         Vec2::new(240.0, 360.0),
         0.5,
         1.0,
@@ -123,14 +186,14 @@ pub const HOLOS: [Holo; 14] = [
     )
     .panel(2.8),
     Holo::new(
-        "floor",
+        Surface::Floor,
         Vec2::new(240.0, 80.0),
         0.9,
         1.0,
         Place::World(Vec3::new(3.7, 3.15, -4.86), Vec3::Z),
     ),
     Holo::new(
-        "hack",
+        Surface::Hack,
         Vec2::new(420.0, 420.0),
         0.8,
         1.5,
@@ -139,7 +202,7 @@ pub const HOLOS: [Holo; 14] = [
     .panel(2.8),
     // The terminal in the alcove: the controls, where he starts.
     Holo::new(
-        "controls",
+        Surface::Controls,
         Vec2::new(960.0, 540.0),
         1.6,
         1.0,
@@ -152,49 +215,28 @@ pub const HOLOS: [Holo; 14] = [
 /// per worn hologram, as a child of the part it rides on, facing the way
 /// the hologram should face (+Z of the anchor = the hologram's front).
 #[derive(Component)]
-pub struct HoloAnchor(pub &'static str);
+pub struct HoloAnchor(pub Surface);
 
-/// React → Bevy: unfold (`open`) or fold away a hologram.
-#[react_message(name = "holo.open")]
-pub struct OpenHolo {
-    pub surface: String,
-    pub open: bool,
+/// Which holograms are unfolded, which of those are live (a panel only while
+/// he stands within reach of it), and the one the camera is locked on.
+#[derive(Resource, Reflect, Clone, Default, PartialEq, Debug)]
+pub struct Holograms {
+    pub open: Vec<Surface>,
+    pub live: Vec<Surface>,
+    pub held: Option<Surface>,
 }
 
-/// Bevy → React: he came within reach of a fixture's panel, or left it.
-#[react_event(name = "holo.active")]
-pub struct HoloActive {
-    pub surface: String,
-    pub active: bool,
-}
+/// Glitches a hologram for a moment: a hit, a refused action.
+#[derive(Message, Reflect, Clone, Debug)]
+pub struct GlitchHolo(pub Surface);
 
-/// A hologram's quad. `presence` eases toward whether React wants it open
-/// ([`Requested`]); at 0 the quad hides (and its surface stops rendering).
-/// `power` eases toward whether it is live ([`Live`]): 0 is the dead grey.
+/// A hologram's quad. `presence` eases toward whether it is open; at 0 the quad hides (and its surface stops rendering).
+/// `power` eases toward whether it is live: 0 is the dead grey.
 #[derive(Component)]
 pub struct HoloQuad {
     holo: &'static Holo,
     presence: f32,
     power: f32,
-}
-
-/// The holograms React asked to be open. Kept apart from the quads: a worn
-/// hologram's quad only exists once its anchor does, after React's first
-/// `holo.open`s have landed.
-#[derive(Resource, Default)]
-pub struct Requested(Vec<String>);
-
-impl Requested {
-    pub fn is_open(&self, name: &str) -> bool {
-        self.0.iter().any(|open| open == name)
-    }
-}
-
-/// The panels he stands within reach of, and the ones React was told of.
-#[derive(Resource, Default)]
-struct Live {
-    on: Vec<&'static str>,
-    told: Vec<&'static str>,
 }
 
 /// Unfolding and folding take this long; so does waking.
@@ -208,12 +250,11 @@ impl Plugin for HoloPlugin {
     fn build(&self, app: &mut App) {
         register_bindings(app);
         app.add_plugins(MaterialPlugin::<HologramMaterial>::default())
-            .init_resource::<Requested>()
-            .init_resource::<Live>()
+            .init_resource::<Holograms>()
             .add_systems(Startup, create_surfaces)
             .add_systems(
                 Update,
-                (hang_worn_holos, wake, unfold, point)
+                (hang_worn_holos, wake, stutter, unfold, point)
                     .chain()
                     .after(PlayerSet),
             );
@@ -221,17 +262,8 @@ impl Plugin for HoloPlugin {
 }
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(on_open)
-        .add_react_handler(on_sync)
-        .add_react_event::<HoloActive>();
-}
-
-/// React starts over: it will say again what is open (a menu left open by
-/// the tree it replaced would hold him still for good), and wants to hear
-/// again what is live.
-fn on_sync(_: On<Sync>, mut requested: ResMut<Requested>, mut live: ResMut<Live>) {
-    requested.0.clear();
-    live.told.clear();
+    app.register_react_resource::<Holograms>()
+        .register_react_message::<GlitchHolo>();
 }
 
 /// The quad mesh and material of each hologram, made at startup.
@@ -254,7 +286,7 @@ fn create_surfaces(
         let scale = screen * holo.density;
         let texture = surfaces.create(
             &mut images,
-            holo.name,
+            holo.surface.target(),
             SurfaceSpec {
                 size: (holo.px * scale).round().as_uvec2(),
                 clear_color: Color::NONE,
@@ -289,7 +321,7 @@ fn quad(
         },
         Mesh3d(mesh),
         MeshMaterial3d(material),
-        SurfacePointer::new(holo.name),
+        SurfacePointer::new(holo.surface.target()),
         Visibility::Hidden,
         bevy::light::NotShadowCaster,
     )
@@ -305,7 +337,7 @@ fn hang_worn_holos(
         return;
     };
     for (entity, anchor) in &anchors {
-        let Some(i) = HOLOS.iter().position(|h| h.name == anchor.0) else {
+        let Some(i) = HOLOS.iter().position(|h| h.surface == anchor.0) else {
             warn!("no hologram named {:?}", anchor.0);
             continue;
         };
@@ -316,41 +348,65 @@ fn hang_worn_holos(
     }
 }
 
-fn on_open(open: On<OpenHolo>, mut requested: ResMut<Requested>) {
-    requested.0.retain(|name| *name != open.surface);
-    if open.open {
-        requested.0.push(open.surface.clone());
-    }
+/// Which holograms are unfolded: the suit's vitals, the fixtures' panels and
+/// the floor indicator always; the rest while there is a reason. And which
+/// are live.
+fn wake(
+    player: Res<Player>,
+    suit: Res<Suit>,
+    door: Res<Door>,
+    menu: Res<MenuUp>,
+    prompt: Res<Prompt>,
+    mut holograms: ResMut<Holograms>,
+) {
+    let open = |surface| match surface {
+        Surface::Lock => *door != Door::Open,
+        Surface::Air => suit.vacuum,
+        Surface::Ammo => player.aiming,
+        Surface::Menu => menu.0,
+        Surface::Prompt => prompt.0.is_some(),
+        _ => true,
+    };
+    let live = |holo: &Holo| {
+        let Place::World(at, _) = holo.place else {
+            return true;
+        };
+        let linger = if holograms.live.contains(&holo.surface) {
+            LINGER
+        } else {
+            0.0
+        };
+        holo.reach == 0.0 || at.xz().distance(player.at.xz()) < holo.reach + linger
+    };
+    let unfolded = HOLOS.iter().filter(|holo| open(holo.surface));
+    let now = Holograms {
+        open: unfolded.clone().map(|holo| holo.surface).collect(),
+        live: unfolded
+            .filter(|holo| live(holo))
+            .map(|holo| holo.surface)
+            .collect(),
+        held: player.held,
+    };
+    holograms.set_if_neq(now);
 }
 
-/// Which panels he stands within reach of; React hears each change.
-fn wake(player: Res<Player>, mut live: ResMut<Live>, events: ReactEvents) {
-    let on: Vec<&'static str> = HOLOS
-        .iter()
-        .filter(|holo| {
-            let Place::World(at, _) = holo.place else {
-                return false;
-            };
-            let linger = if live.on.contains(&holo.name) {
-                LINGER
-            } else {
-                0.0
-            };
-            holo.reach > 0.0 && at.xz().distance(player.at.xz()) < holo.reach + linger
-        })
-        .map(|holo| holo.name)
-        .collect();
-    for holo in &HOLOS {
-        let (now, was) = (on.contains(&holo.name), live.told.contains(&holo.name));
-        if now != was {
-            events.send(&HoloActive {
-                surface: holo.name.into(),
-                active: now,
-            });
-        }
+/// The terminal's wordmark breaks up every few seconds while someone is
+/// there to read it.
+fn stutter(
+    time: Res<Time>,
+    holograms: Res<Holograms>,
+    mut wait: Local<f32>,
+    mut glitches: MessageWriter<GlitchHolo>,
+) {
+    if !holograms.live.contains(&Surface::Controls) {
+        return;
     }
-    live.told.clone_from(&on);
-    live.on = on;
+    *wait -= time.delta_secs();
+    if *wait <= 0.0 {
+        // Three to seven seconds, never the same twice running.
+        *wait = 5.0 + 2.0 * (time.elapsed_secs() * 12.9898).sin();
+        glitches.write(GlitchHolo(Surface::Controls));
+    }
 }
 
 /// Ease each hologram's presence toward its open state and its power
@@ -358,8 +414,7 @@ fn wake(player: Res<Player>, mut live: ResMut<Live>, events: ReactEvents) {
 /// the material both.
 fn unfold(
     time: Res<Time>,
-    requested: Res<Requested>,
-    live: Res<Live>,
+    holograms: Res<Holograms>,
     mut quads: Query<(
         &mut HoloQuad,
         &mut Visibility,
@@ -373,9 +428,9 @@ fn unfold(
     };
     for (mut quad, mut visibility, material) in &mut quads {
         let holo = quad.holo;
-        let open = requested.is_open(holo.name);
+        let open = holograms.open.contains(&holo.surface);
         let presence = if open { 1.0 } else { 0.0 };
-        let power = if holo.reach == 0.0 || live.on.contains(&holo.name) {
+        let power = if holo.reach == 0.0 || holograms.live.contains(&holo.surface) {
             1.0
         } else {
             0.0
@@ -411,7 +466,7 @@ fn point(
             continue;
         };
         let holo = quad.holo;
-        let cursor = if player.mouse && player.held == Some(holo.name) {
+        let cursor = if player.mouse && player.held == Some(holo.surface) {
             // Meters from the center → 0..1 from the top left.
             let size = Vec2::new(holo.width_m, holo.width_m * holo.px.y / holo.px.x);
             let uv = Vec2::new(0.5, 0.5) + player.cursor * Vec2::new(1.0, -1.0) / size;
@@ -424,46 +479,5 @@ fn point(
         {
             look.cursor = cursor;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every hologram's name and logical size must match React's table:
-    /// the `<surface target>` names and the px each one lays out in.
-    #[test]
-    fn holos_match_the_react_table() {
-        let ts = include_str!("../ui/src/holos/surfaces.ts");
-        for holo in &HOLOS {
-            let row = format!(
-                "{}: {{ width: {}, height: {} }}",
-                holo.name, holo.px.x, holo.px.y
-            );
-            assert!(ts.contains(&row), "surfaces.ts lacks `{row}`");
-        }
-        assert_eq!(ts.matches(": { width:").count(), HOLOS.len());
-    }
-
-    /// React greys the same panels out (`PANELS` in `ui/src/holos/open.ts`).
-    #[test]
-    fn panels_match_react() {
-        let ts = include_str!("../ui/src/holos/open.ts");
-        let list = ts.split("PANELS: SurfaceName[] = [").nth(1).unwrap();
-        let react: Vec<&str> = list
-            .split(']')
-            .next()
-            .unwrap()
-            .split(',')
-            .map(|name| name.trim().trim_matches('"'))
-            .filter(|name| !name.is_empty())
-            .collect();
-        let panels: Vec<&str> = HOLOS
-            .iter()
-            .filter(|holo| holo.reach > 0.0)
-            .map(|holo| holo.name)
-            .collect();
-        assert_eq!(react, panels);
     }
 }

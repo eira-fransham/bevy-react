@@ -24,6 +24,6 @@ bevy = { workspace = true, features = ["default"] }
 bevy-react = { workspace = true, features = [
     "svg", "anchor", "canvas", "portal", "surface", "devtools", "custom_cursor",
 ] }
-# For the nested payload types the macros don't derive themselves.
+# The filter macros derive with these.
 serde = { workspace = true }
 ts-rs = { workspace = true }

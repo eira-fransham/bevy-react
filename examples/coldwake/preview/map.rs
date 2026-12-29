@@ -10,7 +10,8 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy_react::{RenderTargetSpec, RenderTargets};
 
-use super::{MAP_AT, MAP_LAYER, MarkMap, OrbitMap, ZoomMap, portal_camera};
+use super::{MAP_AT, MAP_LAYER, OrbitMap, ZoomMap, portal_camera};
+use crate::game::story::Objective;
 use crate::layout;
 
 /// The map's orbit: around the room's middle.
@@ -230,25 +231,23 @@ fn orbit(cam: &MapCamera) -> (Vec3, Vec3) {
 }
 
 pub(super) fn on_orbit(drag: On<OrbitMap>, mut cam: Single<&mut MapCamera>) {
-    cam.yaw -= drag.dx * 0.008;
-    cam.pitch = (cam.pitch + drag.dy * 0.006).clamp(0.2, 1.45);
+    cam.yaw -= drag.0.x * 0.008;
+    cam.pitch = (cam.pitch + drag.0.y * 0.006).clamp(0.2, 1.45);
 }
 
 pub(super) fn on_zoom(zoom: On<ZoomMap>, mut cam: Single<&mut MapCamera>) {
-    cam.distance = (cam.distance * 0.9f32.powf(zoom.delta)).clamp(9.0, 40.0);
+    cam.distance = (cam.distance * 0.9f32.powf(zoom.0)).clamp(9.0, 40.0);
 }
 
-pub(super) fn on_mark(
-    mark: On<MarkMap>,
+/// Hang the marker over where the objective leads.
+pub(super) fn mark_objective(
+    objective: Res<Objective>,
     mut marker: Single<(&mut Transform, &mut Visibility), With<Marker>>,
 ) {
-    let (transform, visibility) = &mut *marker;
-    match layout::destination(&mark.to) {
-        Some(at) => {
-            transform.translation = MAP_AT + at + Vec3::Y * 3.0;
-            **visibility = Visibility::Inherited;
-        }
-        None => **visibility = Visibility::Hidden,
+    if objective.is_changed() {
+        let (transform, visibility) = &mut *marker;
+        transform.translation = MAP_AT + objective.to.at() + Vec3::Y * 3.0;
+        **visibility = Visibility::Inherited;
     }
 }
 

@@ -4,17 +4,18 @@
 //!
 //! `--size` is the capture's size in pixels (default 1920×1080).
 //!
-//! Six actions are Bevy's own, since the player is: `go <spot>` stands him
+//! Most actions are Bevy's own: `go <spot>` stands him
 //! somewhere (`layout::spot`: `start`, `center`, `store`, `bench`, `save`,
 //! `hack`, `doors`, `lift`), `look <yaw> <pitch>` turns the free camera by
 //! degrees from where the spot faces, `use` presses F (locks the camera on
 //! the screen he stands before, or lets go), `point <u> <v>` puts the
 //! cursor on the screen that holds the camera (0..1 from its top left),
 //! `aim on|off` raises the gun, `walk <right> <ahead>` holds the walk keys
-//! (`walk 0 1` = W, `walk 0 0` lets go). The rest are strings the React app
-//! interprets (`debug.act` — see `useDebug` in `ui/src/hooks.ts`):
-//! `menu on`, `tab <name>`, `select <item>`, `hit`, `fire`, `buy <item>`…
-//! (the verbs are listed in the README). The clock starts when React's
+//! (`walk 0 1` = W, `walk 0 0` lets go). `menu on|off`, `hit`, `heal`,
+//! `stasis`, `vacuum on|off`, `fire`, `reload`, `swap` and `locator` do what
+//! his keys do, `elevator <floor>` calls the lift. The rest are strings the
+//! React app interprets ([`Act`], see `useDebug` in `ui/src/hooks.ts`): `tab
+//! <name>`, `select <item>`, `buy <item>`… The clock starts when React's
 //! first commit lands, so a slow isolate boot never swallows an early step.
 //!
 //! The real mouse and keys are dead here.
@@ -26,19 +27,19 @@ use bevy::input::mouse::{MouseButtonInput, MouseWheel};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
-use bevy_react::{ReactAppExt, ReactEvents, ReactNode, react_event};
+use bevy_react::{ReactEcsAppExt, ReactNode};
 
+use crate::doors::CallElevator;
+use crate::game::Game;
 use crate::layout;
 use crate::player::{MainCamera, Player, Scripted};
 
-/// Bevy → React: perform a scripted step (see the module docs).
-#[react_event(name = "debug.act")]
-pub struct Act {
-    pub action: String,
-}
+/// A step for the UI to perform (see the module docs).
+#[derive(Message, Reflect, Clone, Debug)]
+struct Act(String);
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_event::<Act>();
+    app.register_react_message::<Act>();
 }
 
 pub struct ShootConfig {
@@ -165,7 +166,13 @@ fn redirect_camera(
 }
 
 /// One of Bevy's own steps (see the module docs); `false` = React's.
-fn act(action: &str, player: &mut Player, scripted: &mut Scripted) -> bool {
+fn act(
+    action: &str,
+    player: &mut Player,
+    scripted: &mut Scripted,
+    game: &mut Game,
+    commands: &mut Commands,
+) -> bool {
     let mut words = action.split(' ');
     let (verb, a, b) = (words.next(), words.next(), words.next());
     let number = |word: Option<&str>| word.and_then(|w| w.parse::<f32>().ok());
@@ -192,6 +199,18 @@ fn act(action: &str, player: &mut Player, scripted: &mut Scripted) -> bool {
         (Some("walk"), Some(_)) => {
             scripted.wish = Vec2::new(number(a).unwrap_or(0.0), number(b).unwrap_or(0.0));
         }
+        (Some("menu"), _) => game.open_menu(a != Some("off")),
+        (Some("vacuum"), _) => game.vent(a != Some("off")),
+        (Some("elevator"), Some(_)) => {
+            commands.trigger(CallElevator(number(a).unwrap_or(0.0) as u32));
+        }
+        (Some("hit"), None) => game.hit(),
+        (Some("heal"), None) => game.heal(),
+        (Some("stasis"), None) => game.stasis(),
+        (Some("fire"), None) => game.fire(),
+        (Some("reload"), None) => game.reload(),
+        (Some("swap"), None) => game.swap(),
+        (Some("locator"), None) => game.locate(None),
         _ => return false,
     }
     true
@@ -204,7 +223,8 @@ fn drive(
     mut player: ResMut<Player>,
     mut scripted: ResMut<Scripted>,
     mounted: Query<(), With<ReactNode>>,
-    events: ReactEvents,
+    mut game: Game,
+    mut acts: MessageWriter<Act>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -232,8 +252,14 @@ fn drive(
             break;
         }
         info!("shoot: {action} at {t:.2}s");
-        if !act(&action, &mut player, &mut scripted) {
-            events.send(&Act { action });
+        if !act(
+            &action,
+            &mut player,
+            &mut scripted,
+            &mut game,
+            &mut commands,
+        ) {
+            acts.write(Act(action));
         }
         shoot.next_step += 1;
     }

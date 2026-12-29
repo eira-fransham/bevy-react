@@ -81,15 +81,10 @@ pub(super) fn build(
         half.spawn(&mut commands, &mut meshes, Some(root), ());
     }
 
-    commands.insert_resource(Bulkhead {
-        since: None,
-        opened: false,
-        lock,
-    });
+    commands.insert_resource(Bulkhead { since: None, lock });
     commands.insert_resource(Elevator {
         phase: Phase::Idle,
         doors: 0.0,
-        floor: 2,
         car_light,
     });
 }

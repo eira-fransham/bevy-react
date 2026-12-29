@@ -11,31 +11,23 @@ pub use models::spawn_weapon_model;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
-use bevy_react::{ReactAppExt, react_message};
 
 use crate::doors::Bulkhead;
 use crate::engineer::{GunKick, Rig};
-use crate::holo::HoloAnchor;
+use crate::game::InHand;
+use crate::game::bench::{Gear, WEAPONS};
+use crate::holo::{HoloAnchor, Surface};
 use crate::layout;
 use crate::player::Player;
 use crate::station::kit::additive;
 use crate::station::{Burst, BurstKind, Flash, Noise};
 
-/// React → Bevy: put this weapon in his hands (`cutter`, `pulse`, `rail`).
-#[react_message(name = "weapon.equip")]
-pub struct Equip {
-    pub weapon: String,
-}
-
-/// React → Bevy: one shot (React already took the round off the clip).
-#[react_message(name = "weapon.fire")]
+/// One shot (the round is already off the clip).
+#[derive(Event)]
 pub struct Fire;
 
-/// React → Bevy: reload.
-#[react_message(name = "weapon.reload")]
+#[derive(Event)]
 pub struct Reload;
-
-pub const WEAPONS: [&str; 3] = ["cutter", "pulse", "rail"];
 
 /// The models in his hands (in `WEAPONS` order), their lasers and muzzle
 /// flashes, which one is equipped.
@@ -72,18 +64,13 @@ pub struct WeaponsPlugin;
 
 impl Plugin for WeaponsPlugin {
     fn build(&self, app: &mut App) {
-        register_bindings(app);
         app.add_systems(
             Update,
-            (arm, (show, fly).run_if(resource_exists::<Arsenal>)),
-        );
+            (arm, (hold, show, fly).run_if(resource_exists::<Arsenal>)),
+        )
+        .add_observer(on_fire)
+        .add_observer(on_reload);
     }
-}
-
-pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(on_equip)
-        .add_react_handler(on_fire)
-        .add_react_handler(on_reload);
 }
 
 /// Hang the three models, their lasers and the ammo anchor on the gun
@@ -104,7 +91,7 @@ fn arm(
     let mut models = [Entity::PLACEHOLDER; 3];
     let mut lasers = [Entity::PLACEHOLDER; 3];
     let mut flashes = [Entity::PLACEHOLDER; 3];
-    for (i, weapon) in WEAPONS.iter().enumerate() {
+    for (i, weapon) in WEAPONS.into_iter().enumerate() {
         let model = spawn_weapon_model(
             &mut commands,
             &mut meshes,
@@ -149,7 +136,7 @@ fn arm(
     }
     let anchor = commands
         .spawn((
-            HoloAnchor("ammo"),
+            HoloAnchor(Surface::Ammo),
             Transform::from_translation(models::CUTTER.ammo),
             Visibility::default(),
             ChildOf(rig.gun),
@@ -172,16 +159,21 @@ fn arm(
     });
 }
 
-fn on_equip(
-    equip: On<Equip>,
-    arsenal: Option<ResMut<Arsenal>>,
+/// Show the weapon that is in his hands.
+fn hold(
+    hand: Res<InHand>,
+    gear: Query<&Gear>,
+    mut arsenal: ResMut<Arsenal>,
     mut visibility: Query<&mut Visibility>,
     mut transforms: Query<&mut Transform>,
 ) {
-    let (Some(mut arsenal), Some(i)) = (arsenal, WEAPONS.iter().position(|w| *w == equip.weapon))
-    else {
+    let held = gear.get(hand.0).ok();
+    let Some(i) = WEAPONS.iter().position(|gear| Some(gear) == held) else {
         return;
     };
+    if arsenal.equipped == i {
+        return;
+    }
     arsenal.equipped = i;
     for (j, model) in arsenal.models.iter().enumerate() {
         if let Ok(mut v) = visibility.get_mut(*model) {

@@ -1,5 +1,5 @@
 //! The locator: a ribbon of light traced along the floor from where the
-//! engineer stands to a destination (`layout::destination`), the way the
+//! engineer stands to a destination (`layout::Destination`), the way the
 //! suit's navigation would draw it — out along the deck in straight runs
 //! with rounded corners, a bright head racing ahead, chevrons flowing
 //! toward the goal, then a hold and a fade. `locator_ribbon.wesl` draws it.
@@ -9,17 +9,13 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
-use bevy_react::{ReactAppExt, react_message};
 
-use crate::layout::destination;
+use crate::layout::Destination;
 use crate::player::Player;
 
-/// React → Bevy: trace the line to `to` (`store`, `bench`, `save`,
-/// `elevator`, `bulkhead`).
-#[react_message(name = "locator.show")]
-pub struct ShowLocator {
-    pub to: String,
-}
+/// Trace the line there.
+#[derive(Event)]
+pub struct ShowLocator(pub Destination);
 
 /// The ribbon's look. `trace` = (head m, length m, strength 0..1, -).
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
@@ -65,15 +61,11 @@ pub struct LocatorPlugin;
 
 impl Plugin for LocatorPlugin {
     fn build(&self, app: &mut App) {
-        register_bindings(app);
         app.add_plugins(MaterialPlugin::<RibbonMaterial>::default())
             .add_systems(Startup, spawn)
-            .add_systems(Update, run);
+            .add_systems(Update, run)
+            .add_observer(show);
     }
-}
-
-pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(on_show);
 }
 
 fn spawn(mut commands: Commands, mut materials: ResMut<Assets<RibbonMaterial>>) {
@@ -97,22 +89,19 @@ fn spawn(mut commands: Commands, mut materials: ResMut<Assets<RibbonMaterial>>) 
     });
 }
 
-fn on_show(
+fn show(
     show: On<ShowLocator>,
     player: Res<Player>,
     mut trace: ResMut<Trace>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut ribbons: Query<(&mut Mesh3d, &mut Visibility)>,
 ) {
-    let Some(to) = destination(&show.to) else {
-        return;
-    };
     let Ok((mut mesh, mut visibility)) = ribbons.get_mut(trace.entity) else {
         return;
     };
     // From half a step ahead of his feet. The last trace's mesh goes.
     let ahead = player.frame().rotation * Vec3::NEG_Z * 0.3;
-    let (ribbon, length) = ribbon(&route(player.at + ahead, to));
+    let (ribbon, length) = ribbon(&route(player.at + ahead, show.0.at()));
     meshes.remove(&mesh.0);
     mesh.0 = meshes.add(ribbon);
     *visibility = Visibility::Inherited;
@@ -243,12 +232,17 @@ mod tests {
     fn routes_are_continuous() {
         for from in ["start", "center", "store", "bench", "hack", "lift"] {
             let (from, _) = crate::layout::spot(from).unwrap();
-            for to in ["store", "bench", "save", "elevator", "bulkhead"] {
-                let goal = destination(to).unwrap();
+            let mut to = Destination::Store;
+            for _ in 0..5 {
+                to = to.next();
+                let goal = to.at();
                 let points = route(from, goal);
-                assert!(points[0].distance(from.xz()) < 1e-4, "{to}");
-                assert!(points.last().unwrap().distance(goal.xz()) < 1e-3, "{to}");
-                assert!(points.windows(2).all(|w| w[0].distance(w[1]) < 0.2), "{to}");
+                assert!(points[0].distance(from.xz()) < 1e-4, "{to:?}");
+                assert!(points.last().unwrap().distance(goal.xz()) < 1e-3, "{to:?}");
+                assert!(
+                    points.windows(2).all(|w| w[0].distance(w[1]) < 0.2),
+                    "{to:?}"
+                );
             }
         }
     }

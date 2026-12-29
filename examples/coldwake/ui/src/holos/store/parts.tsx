@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ITEMS, type ItemId } from "../../game/items";
+import type { Good } from "../../bevy";
 import { C, F, T } from "../../theme";
 import { ItemIcon, KIND_LABEL } from "../shared/items";
 import { Rule } from "../shared/kit";
@@ -8,14 +8,14 @@ import { Rule } from "../shared/kit";
 
 /** One item row: icon, name and kind, and a value on the right. */
 export function ItemRow({
-  item,
+  good,
   count,
   on,
   value,
   valueColor = C.amber,
   onClick,
 }: {
-  item: ItemId;
+  good: Good;
   count?: number;
   on: boolean;
   value: string;
@@ -41,7 +41,7 @@ export function ItemRow({
       }}
       hoverStyle={{ backgroundColor: "rgba(127, 227, 255, 0.1)" }}
     >
-      <ItemIcon item={item} size={60} count={count} lit={on} />
+      <ItemIcon good={good} size={60} count={count} lit={on} />
       <node
         style={{ flexDirection: "column", gap: 2, flexGrow: 1, flexShrink: 1 }}
       >
@@ -54,10 +54,10 @@ export function ItemRow({
             lineBreak: "noWrap",
           }}
         >
-          {ITEMS[item].name.toUpperCase()}
+          {good.name.toUpperCase()}
         </text>
         <text style={{ ...T.small, letterSpacing: 2 }}>
-          {KIND_LABEL[ITEMS[item].kind]}
+          {KIND_LABEL[good.kind]}
         </text>
       </node>
       <text style={{ fontFamily: F.display, fontSize: 19, color: valueColor }}>
@@ -97,15 +97,15 @@ export function List({
  *  `preview` camera renders only while a portal shows it), its name and
  *  text, then the page's own lines and button. */
 export function Detail({
-  item,
+  good,
   live,
   children,
 }: {
-  item: ItemId | undefined;
+  good: Good | undefined;
   live: boolean;
   children?: ReactNode;
 }) {
-  if (!item) {
+  if (!good) {
     return (
       <node
         style={{ flexGrow: 1, alignItems: "center", justifyContent: "center" }}
@@ -136,10 +136,10 @@ export function Detail({
         )}
       </node>
       <text style={{ ...T.header, fontSize: 25, color: C.white }}>
-        {ITEMS[item].name.toUpperCase()}
+        {good.name.toUpperCase()}
       </text>
       <Rule />
-      <text style={{ ...T.body, fontSize: 19 }}>{ITEMS[item].text}</text>
+      <text style={{ ...T.body, fontSize: 19 }}>{good.text}</text>
       {children}
     </node>
   );

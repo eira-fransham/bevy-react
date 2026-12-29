@@ -11,7 +11,7 @@
 use bevy::prelude::*;
 
 use super::camera::WIDE;
-use crate::holo::{HOLOS, Holo, Place};
+use crate::holo::{HOLOS, Holo, Place, Surface};
 use crate::layout;
 
 /// Where the suit menu hangs from his feet, and the way it faces, in his
@@ -69,7 +69,10 @@ impl Screen {
     /// The suit menu, hanging on him where he stands, facing `yaw`.
     pub fn menu(at: Vec3, yaw: f32) -> Self {
         let turn = Quat::from_rotation_y(yaw);
-        let menu = HOLOS.iter().find(|holo| holo.name == "menu").unwrap();
+        let menu = HOLOS
+            .iter()
+            .find(|holo| holo.surface == Surface::Menu)
+            .unwrap();
         Self {
             center: at + turn * MENU_AT,
             normal: turn * MENU_FACING.normalize(),
@@ -143,11 +146,11 @@ impl Shot {
     }
 }
 
-/// A fixture's panel by name, as a screen.
-pub fn panel(name: &str) -> Option<Screen> {
+/// A fixture's panel, as a screen.
+pub fn panel(surface: Surface) -> Option<Screen> {
     HOLOS
         .iter()
-        .find(|holo| holo.name == name)
+        .find(|holo| holo.surface == surface)
         .and_then(Screen::of)
 }
 
@@ -162,7 +165,7 @@ fn before(holo: &Holo, screen: &Screen, at: Vec3, slack: f32) -> bool {
 
 /// The panel F would lock the camera on: of those he stands before, looking
 /// `ahead` at them, the one whose post is nearest.
-pub fn offer(at: Vec3, ahead: Vec3) -> Option<&'static str> {
+pub fn offer(at: Vec3, ahead: Vec3) -> Option<Surface> {
     HOLOS
         .iter()
         .filter_map(|holo| Some((holo, Screen::of(holo)?)))
@@ -171,18 +174,18 @@ pub fn offer(at: Vec3, ahead: Vec3) -> Option<&'static str> {
         })
         .map(|(holo, screen)| {
             let post = screen.shot(STAND, 16.0 / 9.0, WIDE).post;
-            (holo.name, post.distance(at))
+            (holo.surface, post.distance(at))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(name, _)| name)
+        .map(|(surface, _)| surface)
 }
 
-/// Whether the panel `name` can keep the camera on someone standing `at`
+/// Whether the panel `surface` can keep the camera on someone standing `at`
 /// (not once he is somewhere else altogether).
-pub fn holds(name: &str, at: Vec3) -> bool {
+pub fn holds(surface: Surface, at: Vec3) -> bool {
     HOLOS
         .iter()
-        .filter(|holo| holo.name == name)
+        .filter(|holo| holo.surface == surface)
         .filter_map(|holo| Some((holo, Screen::of(holo)?)))
         .any(|(holo, screen)| before(holo, &screen, at, SLACK))
 }
@@ -210,10 +213,10 @@ mod tests {
 
     const ASPECT: f32 = 16.0 / 9.0;
 
-    fn panels() -> impl Iterator<Item = (&'static str, Screen)> {
+    fn panels() -> impl Iterator<Item = (Surface, Screen)> {
         HOLOS
             .iter()
-            .filter_map(|holo| Some((holo.name, Screen::of(holo)?)))
+            .filter_map(|holo| Some((holo.surface, Screen::of(holo)?)))
     }
 
     /// Every panel's post is somewhere he can stand and within the lock's
@@ -223,22 +226,22 @@ mod tests {
     fn every_panel_frames() {
         for (name, screen) in panels() {
             let shot = screen.shot(STAND, ASPECT, WIDE);
-            assert_eq!(layout::confine(shot.post, false), shot.post, "{name}");
-            assert!(holds(name, shot.post), "{name}");
+            assert_eq!(layout::confine(shot.post, false), shot.post, "{name:?}");
+            assert!(holds(name, shot.post), "{name:?}");
             let eye = shot.eye(shot.distance);
-            assert!(layout::inside(eye, 0.2, false), "{name}: camera at {eye}");
+            assert!(layout::inside(eye, 0.2, false), "{name:?}: camera at {eye}");
             let fov = shot.fov(shot.distance, ASPECT);
-            assert!(fov <= WIDE + 1e-4, "{name}");
+            assert!(fov <= WIDE + 1e-4, "{name:?}");
             // The screen's edges and his post, across the view (-1..1).
             let across = |p: Vec3| {
                 let from = p - eye;
                 from.dot(screen.right()) / (-from.dot(screen.normal) * (fov * 0.5).tan() * ASPECT)
             };
             let half = Vec2::new(screen.size.x * 0.5, 0.0);
-            assert!(across(screen.point(half)) < 0.95, "{name}");
+            assert!(across(screen.point(half)) < 0.95, "{name:?}");
             let left = across(screen.point(-half));
-            assert!(left > -1.0, "{name}");
-            assert!(across(shot.post) < left, "{name}");
+            assert!(left > -1.0, "{name:?}");
+            assert!(across(shot.post) < left, "{name:?}");
         }
     }
 
@@ -246,23 +249,23 @@ mod tests {
     /// to someone walking past, and lets go of someone who is elsewhere.
     #[test]
     fn a_panel_offers_itself_to_whoever_faces_it() {
-        let store = panel("store").unwrap();
+        let store = panel(Surface::Store).unwrap();
         let before = store.center.with_y(0.0) + store.normal * 2.0;
-        assert_eq!(offer(before, -store.normal), Some("store"));
+        assert_eq!(offer(before, -store.normal), Some(Surface::Store));
         // Along the wall, looking down the room.
         assert_eq!(offer(before, Vec3::NEG_Z), None);
-        assert!(holds("store", before));
+        assert!(holds(Surface::Store, before));
         let away = store.center.with_y(0.0) + store.normal * 3.5;
         assert_eq!(offer(away, -store.normal), None);
-        assert!(!holds("store", away));
+        assert!(!holds(Surface::Store, away));
     }
 
     /// Between two panels of the far wall, the one whose post is nearer.
     #[test]
     fn the_nearer_post_wins() {
         let post = |name| panel(name).unwrap().shot(STAND, ASPECT, WIDE).post;
-        assert_eq!(offer(post("hack"), Vec3::NEG_Z), Some("hack"));
-        assert_eq!(offer(post("save"), Vec3::NEG_Z), Some("save"));
+        assert_eq!(offer(post(Surface::Hack), Vec3::NEG_Z), Some(Surface::Hack));
+        assert_eq!(offer(post(Surface::Save), Vec3::NEG_Z), Some(Surface::Save));
     }
 
     /// He turns his back to a wall to open the menu into the room.

@@ -1,6 +1,5 @@
-import { ITEMS } from "../game/items";
-import { clipSize, reserve } from "../game/reduce";
-import { useGame } from "../game/store";
+import { useQuery, useResource } from "bevy-react";
+import { Gun, InHand, Name } from "../bevy";
 import { C, F } from "../theme";
 import { Holo } from "./Holo";
 import { useBlink } from "./suit/loops";
@@ -18,11 +17,10 @@ export function Ammo() {
 }
 
 function AmmoCount() {
-  const weapon = useGame((g) => g.arms.weapon);
-  const clip = useGame((g) => g.arms.clip[g.arms.weapon]);
-  const size = useGame((g) => clipSize(g, g.arms.weapon));
-  const spare = useGame((g) => reserve(g, g.arms.weapon));
-  const empty = clip === 0;
+  const guns = useQuery([Name, Gun]);
+  const [name, gun] = guns.get(useResource(InHand))!;
+  const { rounds, size, spare } = gun;
+  const empty = rounds === 0;
   const blink = useBlink(empty, 300, 0.15);
 
   return (
@@ -51,7 +49,7 @@ function AmmoCount() {
             lineBreak: "noWrap",
           }}
         >
-          {ITEMS[weapon].name.toUpperCase()}
+          {name.toUpperCase()}
         </text>
         <TriDot />
       </node>
@@ -64,7 +62,7 @@ function AmmoCount() {
             lineBreak: "noWrap",
           }}
         >
-          {String(clip).padStart(2, "0")}
+          {String(rounds).padStart(2, "0")}
         </text>
         <node style={{ flexDirection: "column", padding: { bottom: 8 } }}>
           {empty ? (
@@ -93,7 +91,7 @@ function AmmoCount() {
           </text>
         </node>
       </node>
-      <Rounds clip={clip} size={size} />
+      <Rounds clip={rounds} size={size} />
     </node>
   );
 }

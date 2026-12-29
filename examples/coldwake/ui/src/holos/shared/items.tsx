@@ -1,4 +1,4 @@
-import { ITEMS, type ItemId, type ItemKind } from "../../game/items";
+import type { Good, ItemKind } from "../../bevy";
 import { C, F } from "../../theme";
 
 /** How the menus name each kind of item. */
@@ -14,8 +14,8 @@ export const KIND_LABEL: Record<ItemKind, string> = {
 
 /** "Arc Cutter Cells" → "ACC": what an icon shows until its snapshot
  *  lands. */
-function initials(item: ItemId): string {
-  return ITEMS[item].name
+function initials(good: Good): string {
+  return good.name
     .split(" ")
     .map((w) => w[0])
     .join("")
@@ -23,15 +23,15 @@ function initials(item: ItemId): string {
     .toUpperCase();
 }
 
-/** An item's icon: its `icon-<id>` snapshot (filmed by `preview/`) over
+/** An item's icon: its snapshot (filmed by `preview/`) over
  *  its initials, in a frame; an optional count in the corner. */
 export function ItemIcon({
-  item,
+  good,
   size = 88,
   count,
   lit = false,
 }: {
-  item: ItemId;
+  good: Good;
   size?: number;
   count?: number;
   lit?: boolean;
@@ -56,10 +56,10 @@ export function ItemIcon({
           color: "rgba(127, 227, 255, 0.3)",
         }}
       >
-        {initials(item)}
+        {initials(good)}
       </text>
       <portal
-        target={`icon-${item}`}
+        target={good.icon}
         style={{
           positionType: "absolute",
           left: 0,

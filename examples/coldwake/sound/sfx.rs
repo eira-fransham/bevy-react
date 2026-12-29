@@ -1,45 +1,42 @@
-//! Every cue React plays (`sound.cue`, see `ui/src/sound.ts`) by name, and
-//! the interface's own, rendered sample by sample with the kit: holograms
+//! Every cue, rendered sample by sample with the kit: holograms
 //! chirp bright and electric, the menus tick. The suit's, the weapons' and
 //! the fixtures' cues render in `gear.rs`.
 
 use std::f32::consts::TAU;
 
-use super::gear;
 use super::kit::*;
+use super::{Cue, gear};
 
 /// Renders one cue: mono samples at `RATE`.
 type Render = fn() -> Vec<f32>;
 
-/// Every cue by name. `fire` is played as `fire-<weapon>` (the sound module
-/// tracks the equipped weapon).
-pub const SFX: [(&str, Render); 26] = [
-    ("holoOpen", holo_open),
-    ("holoClose", holo_close),
-    ("tick", tick),
-    ("select", select),
-    ("deny", deny),
-    ("tab", tab),
-    ("buy", buy),
-    ("install", install),
-    ("hit", gear::hit),
-    ("heal", gear::heal),
-    ("stasis", gear::stasis),
-    ("lowAir", gear::low_air),
-    ("fire-cutter", gear::fire_cutter),
-    ("fire-pulse", gear::fire_pulse),
-    ("fire-rail", gear::fire_rail),
-    ("dryFire", gear::dry_fire),
-    ("reload", gear::reload),
-    ("equip", gear::equip),
-    ("unlock", gear::unlock),
-    ("hackTick", gear::hack_tick),
-    ("hackLock", gear::hack_lock),
-    ("shock", gear::shock),
-    ("save", save),
-    ("elevator", gear::elevator),
-    ("locator", locator),
-    ("log", log),
+pub const SFX: [(Cue, Render); 26] = [
+    (Cue::HoloOpen, holo_open),
+    (Cue::HoloClose, holo_close),
+    (Cue::Tick, tick),
+    (Cue::Select, select),
+    (Cue::Deny, deny),
+    (Cue::Tab, tab),
+    (Cue::Buy, buy),
+    (Cue::Install, install),
+    (Cue::Hit, gear::hit),
+    (Cue::Heal, gear::heal),
+    (Cue::Stasis, gear::stasis),
+    (Cue::LowAir, gear::low_air),
+    (Cue::FireCutter, gear::fire_cutter),
+    (Cue::FirePulse, gear::fire_pulse),
+    (Cue::FireRail, gear::fire_rail),
+    (Cue::DryFire, gear::dry_fire),
+    (Cue::Reload, gear::reload),
+    (Cue::Equip, gear::equip),
+    (Cue::Unlock, gear::unlock),
+    (Cue::HackTick, gear::hack_tick),
+    (Cue::HackLock, gear::hack_lock),
+    (Cue::Shock, gear::shock),
+    (Cue::Save, save),
+    (Cue::Elevator, gear::elevator),
+    (Cue::Locator, locator),
+    (Cue::Log, log),
 ];
 
 /// Noise shaped by an envelope and a lowpass (`hz`), added to `buf`.
@@ -287,29 +284,22 @@ fn log() -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
+    use bevy::reflect::Typed;
+
     use super::*;
 
-    /// Every cue renders non-empty, finite and unclipped, and the React
-    /// list names nothing that isn't here.
     #[test]
-    fn cues_render_clean_and_match_react() {
-        for &(name, render) in &SFX {
+    fn every_cue_renders_clean() {
+        for &(cue, render) in &SFX {
             let buf = render();
-            assert!(!buf.is_empty(), "{name} is empty");
+            assert!(!buf.is_empty(), "{cue:?} is empty");
             assert!(
                 buf.iter().all(|s| s.is_finite() && s.abs() <= 1.0),
-                "{name} clips or isn't finite"
+                "{cue:?} clips or isn't finite"
             );
         }
-        let ts = include_str!("../ui/src/sound.ts");
-        let cues = ts
-            .split("export type Cue =")
-            .nth(1)
-            .and_then(|r| r.split(';').next())
-            .unwrap();
-        for cue in cues.split('"').skip(1).step_by(2) {
-            let known = cue == "fire" || SFX.iter().any(|(name, _)| *name == cue);
-            assert!(known, "sound.ts names {cue:?}, which has no sound");
-        }
+        let cues: std::collections::HashSet<_> = SFX.iter().map(|(cue, _)| *cue).collect();
+        let variants = Cue::type_info().as_enum().unwrap().variant_len();
+        assert_eq!(cues.len(), variants);
     }
 }
