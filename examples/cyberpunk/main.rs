@@ -103,6 +103,7 @@ fn build_app(window: Window, hot_reload: bool) -> App {
     ))
     .add_systems(Update, fit_ui_to_1080p);
     filters::register_bindings(&mut app);
+    shoot::register_bindings(&mut app);
     register_app_bindings(&mut app);
     app
 }

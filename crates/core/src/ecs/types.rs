@@ -246,6 +246,9 @@ impl Types<'_> {
     /// What a type with its own name stands for.
     fn shape(&mut self, info: &'static TypeInfo, name: &str) -> String {
         match info {
+            _ if Scalar::of(info.type_id()).is_some() => {
+                self.expression(Some(info), info.type_path(), name).text
+            }
             TypeInfo::Struct(fields) if fields.field_len() == 0 => "true".into(),
             TypeInfo::Struct(fields) => self.object(None, fields.iter(), name, ""),
             TypeInfo::TupleStruct(fields) => match fields.field_len() {
@@ -565,6 +568,15 @@ export type Slot = number;
                 .register_react_component::<ItemSpan>();
         });
         assert_eq!(one, other);
+    }
+
+    #[test]
+    fn a_component_of_text_is_a_string() {
+        let types = rendered(|app| {
+            app.register_react_component::<Name>();
+        })
+        .unwrap();
+        assert!(types.body.contains("export type Name = string;\n"));
     }
 
     #[test]
