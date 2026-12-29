@@ -1,0 +1,111 @@
+//! Direct access to the ECS from React: registered components and resources
+//! are read straight from the [`World`], and registered events and messages
+//! are sent by their own types.
+//!
+//! What TypeScript may use is chosen by registering it ([`ReactEcsAppExt`]).
+//! Values cross as JSON made from Bevy's reflection ([`value`]).
+
+use bevy::prelude::*;
+use bevy::reflect::{FromReflect, Typed};
+
+mod value;
+
+pub(crate) use value::TypeScriptRegistry;
+use value::Use;
+
+/// A type that TypeScript sees as another, and that may refuse a value from
+/// TypeScript. Register it with
+/// [`register_typescript_value`](ReactEcsAppExt::register_typescript_value).
+pub trait TypeScriptValue: Reflect + Typed + Sized {
+    /// What TypeScript sees instead, such as `f64`.
+    type As: FromReflect + Typed;
+
+    fn to_typescript(&self) -> Self::As;
+
+    /// The error says what is wrong with the value (`-1 is not a beat`): the
+    /// log puts where it was in front.
+    fn from_typescript(value: Self::As) -> Result<Self, String>;
+}
+
+/// Lets TypeScript use components, resources, events and messages. They need
+/// `#[derive(Reflect)]`, and nothing else.
+///
+/// Registering a type again does nothing. Registering it as something else
+/// panics.
+pub trait ReactEcsAppExt {
+    /// Lets TypeScript read `C`.
+    fn register_typescript_component<C: Component + Reflect + Typed>(&mut self) -> &mut Self;
+
+    /// Lets TypeScript read `R`.
+    fn register_typescript_resource<R: Resource + Reflect + Typed>(&mut self) -> &mut Self;
+
+    /// Lets TypeScript trigger `E`, which may be an [`EntityEvent`].
+    fn register_typescript_event<E>(&mut self) -> &mut Self
+    where
+        E: FromReflect + Typed + for<'a> Event<Trigger<'a>: Default>;
+
+    /// Adds `M` to the app, and lets TypeScript write it.
+    fn register_typescript_message<M: Message + FromReflect + Typed>(&mut self) -> &mut Self;
+
+    /// Makes `T` cross as [`TypeScriptValue::As`], wherever it is used.
+    fn register_typescript_value<T: TypeScriptValue>(&mut self) -> &mut Self;
+}
+
+impl ReactEcsAppExt for App {
+    fn register_typescript_component<C: Component + Reflect + Typed>(&mut self) -> &mut Self {
+        let id = self.world_mut().register_component::<C>();
+        add(self, C::type_info(), Use::Component(id, read::<C>))
+    }
+
+    fn register_typescript_resource<R: Resource + Reflect + Typed>(&mut self) -> &mut Self {
+        let id = self.world_mut().register_component::<R>();
+        add(self, R::type_info(), Use::Resource(id, read::<R>))
+    }
+
+    fn register_typescript_event<E>(&mut self) -> &mut Self
+    where
+        E: FromReflect + Typed + for<'a> Event<Trigger<'a>: Default>,
+    {
+        let trigger = |world: &mut World, event: Box<dyn PartialReflect>| {
+            world.trigger(take::<E>(event)?);
+            Ok(())
+        };
+        add(self, E::type_info(), Use::Event(trigger))
+    }
+
+    fn register_typescript_message<M: Message + FromReflect + Typed>(&mut self) -> &mut Self {
+        self.add_message::<M>();
+        let write = |world: &mut World, message: Box<dyn PartialReflect>| {
+            world.write_message(take::<M>(message)?);
+            Ok(())
+        };
+        add(self, M::type_info(), Use::Message(write))
+    }
+
+    fn register_typescript_value<T: TypeScriptValue>(&mut self) -> &mut Self {
+        self.world_mut()
+            .get_resource_or_init::<TypeScriptRegistry>()
+            .add_value::<T>();
+        self
+    }
+}
+
+fn add<'a>(app: &'a mut App, info: &'static bevy::reflect::TypeInfo, used: Use) -> &'a mut App {
+    app.world_mut()
+        .get_resource_or_init::<TypeScriptRegistry>()
+        .add(info, used);
+    app
+}
+
+fn read<C: Component + Reflect>(entity: EntityRef<'_>) -> Option<&dyn PartialReflect> {
+    entity.get::<C>().map(|value| value.as_partial_reflect())
+}
+
+fn take<T: FromReflect + Typed>(value: Box<dyn PartialReflect>) -> Result<T, String> {
+    T::take_from_reflect(value).map_err(|_| {
+        format!(
+            "{} has a field that TypeScript can't give, and no default for it",
+            T::type_path()
+        )
+    })
+}

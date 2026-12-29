@@ -103,6 +103,7 @@ pub mod prelude {
     pub use crate::svg::SvgPlugin;
     pub use bevy_react_core::{
         ReactAppExt, ReactEvents, ReactInteraction, ReactNode, ReactNodes, ReactUiPlugin, Request,
-        react_event, react_filter, react_message, react_morph_filter, react_request,
+        ecs::ReactEcsAppExt, react_event, react_filter, react_message, react_morph_filter,
+        react_request,
     };
 }
