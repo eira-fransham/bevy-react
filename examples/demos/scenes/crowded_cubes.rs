@@ -4,12 +4,8 @@ use bevy::camera::ScalingMode;
 use bevy::camera::visibility::RenderLayers;
 use bevy::image::Image;
 use bevy::prelude::*;
-use bevy_react::{
-    PortalCamera, ReactAppExt, RenderMode, RenderTargetSpec, RenderTargets, Request, Resolution,
-    Responder, react_message, react_request,
-};
-use serde::Serialize;
-use ts_rs::TS;
+use bevy_react::prelude::*;
+use bevy_react::{PortalCamera, RenderMode, RenderTargetSpec, RenderTargets, Resolution};
 
 use super::cubes::PALETTE;
 use crate::scene::Scene;
@@ -38,58 +34,81 @@ impl Plugin for CrowdedCubesScenePlugin {
     fn build(&self, app: &mut App) {
         register_bindings(app);
         app.init_resource::<FollowTarget>()
-            .init_resource::<Cubes>()
-            .init_resource::<SelectedCube>()
-            .init_resource::<WaitingForCubes>()
             .add_systems(Startup, setup_cube_assets)
             .add_systems(OnEnter(Scene::CrowdedCubes), spawn_cubes)
+            .add_systems(OnExit(Scene::CrowdedCubes), forget_cubes)
             .add_systems(
                 Update,
-                (wander, follow_camera, sync_minimap_markers).run_if(in_state(Scene::CrowdedCubes)),
+                (
+                    wander,
+                    follow_camera,
+                    sync_minimap_markers,
+                    highlight_selected.run_if(resource_changed::<SelectedCube>),
+                    set_follow_mode.run_if(resource_changed::<FollowLive>),
+                )
+                    .run_if(in_state(Scene::CrowdedCubes)),
             );
     }
 }
 
 /// Register this demo's React bindings (shared with the `--export-bindings` path).
 pub fn register_bindings(app: &mut App) {
-    // React -> Bevy request: every cube's entity, so React can anchor a badge.
-    app.add_react_request_handler(on_get_cubes);
-    // React -> Bevy controls for the follow portal.
-    app.add_react_handler(on_follow_random);
-    app.add_react_handler(on_set_follow_mode);
-    // React -> Bevy: badge click selects a cube (emissive highlight).
-    app.add_react_handler(on_select_cube);
+    app.init_resource::<Cubes>()
+        .init_resource::<SelectedCube>()
+        .insert_resource(FollowLive(true))
+        .register_react_resource::<Cubes>()
+        .register_react_resource::<SelectedCube>()
+        .register_react_resource::<FollowLive>()
+        .register_react_event::<SelectCube>()
+        .register_react_event::<FollowAnother>()
+        .register_react_event::<SetFollowLive>()
+        .add_observer(
+            |select: On<SelectCube>, mut selected: ResMut<SelectedCube>| {
+                selected.0 = select.0;
+            },
+        )
+        .add_observer(|set: On<SetFollowLive>, mut live: ResMut<FollowLive>| live.0 = set.0)
+        .add_observer(follow_another);
 }
 
-/// React asks the follow portal to track a different (pseudo-random) cube.
-#[react_message(name = "crowdedCubes.followRandom")]
-struct FollowRandom;
+/// Selects a cube, or none.
+#[derive(Event, Reflect)]
+struct SelectCube(Option<Entity>);
 
-/// React toggles the follow portal between continuous (`true` → [`RenderMode::Live`])
-/// and static (`false` → [`RenderMode::Snapshot`]) rendering.
-#[react_message(name = "crowdedCubes.setFollowMode")]
-struct SetFollowMode(bool);
+/// Makes the follow portal track a different (pseudo-random) cube.
+#[derive(Event, Reflect)]
+struct FollowAnother;
 
-/// React selected (or cleared) a cube from its anchored badge: the entity as
-/// bits, `null` to clear. The selected cube swaps to its emissive material.
-/// The bits cross as an `f64` like `Anchor.entity` does — the wire carries a
-/// plain JS number, not a `BigInt`, and `Entity::to_bits()` values are lossless
-/// in an `f64` for realistic generations (well under 2^53).
-#[react_message(name = "crowdedCubes.select")]
-struct SelectCube(Option<f64>);
+/// Starts or stops the follow portal's continuous rendering.
+#[derive(Event, Reflect)]
+struct SetFollowLive(bool);
+
+/// Whether the follow portal renders continuously ([`RenderMode::Live`]) or
+/// shows a still ([`RenderMode::Snapshot`]).
+#[derive(Resource, Reflect)]
+struct FollowLive(bool);
+
+impl FollowLive {
+    fn mode(&self) -> RenderMode {
+        if self.0 {
+            RenderMode::Live
+        } else {
+            RenderMode::Snapshot
+        }
+    }
+}
 
 /// The cube the follow portal currently tracks.
 #[derive(Resource, Default)]
 struct FollowTarget(Option<Entity>);
 
-/// The cube currently highlighted from a badge click, wearing its emissive
-/// palette variant until deselected.
-#[derive(Resource, Default)]
+/// The selected cube, which glows.
+#[derive(Resource, Reflect, Default)]
 struct SelectedCube(Option<Entity>);
 
-/// Every wandering cube, in spawn order — the pool `followRandom` picks from.
-#[derive(Resource, Default)]
-struct Cubes(Vec<Entity>);
+/// Every wandering cube, in spawn order. Empty while the scene isn't showing.
+#[derive(Resource, Reflect, Default)]
+pub struct Cubes(pub Vec<Entity>);
 
 /// Marks the follow portal's camera so [`follow_camera`] moves only it (not the
 /// minimap camera or the shared main camera).
@@ -99,8 +118,8 @@ struct FollowCam;
 /// Point the follow portal at a different cube and re-snapshot it. Picks a
 /// pseudo-random index via the same cheap [`hash01`] the cubes are seeded with,
 /// advancing a counter so repeated clicks keep moving.
-fn on_follow_random(
-    _: On<FollowRandom>,
+fn follow_another(
+    _: On<FollowAnother>,
     cubes: Res<Cubes>,
     mut follow: ResMut<FollowTarget>,
     mut targets: ResMut<RenderTargets>,
@@ -115,95 +134,34 @@ fn on_follow_random(
     targets.invalidate(FOLLOW); // re-render the (possibly frozen) snapshot
 }
 
-/// Swap the selected cube onto its emissive palette variant and restore the
-/// previously selected one to the shared base material. A cube's palette index
-/// is its position in the [`Cubes`] spawn-order pool (`i % palette.len()`, the
-/// same indexing `spawn_cubes` uses); despawned/unknown entities are ignored.
-fn on_select_cube(
-    ev: On<SelectCube>,
-    assets: Res<CubeAssets>,
+/// Put the selected cube in its emissive palette color, and every other cube
+/// in the shared base material. Cube `i` wears palette color `i % 8`.
+fn highlight_selected(
+    selected: Res<SelectedCube>,
     cubes: Res<Cubes>,
-    mut selected: ResMut<SelectedCube>,
-    mut cube_materials: Query<&mut MeshMaterial3d<StandardMaterial>>,
+    assets: Res<CubeAssets>,
+    mut worn: Query<&mut MeshMaterial3d<StandardMaterial>>,
 ) {
-    let mut wear = |entity: Entity, set: &Vec<Handle<StandardMaterial>>| {
-        if let Some(i) = cubes.0.iter().position(|&e| e == entity)
-            && let Ok(mut material) = cube_materials.get_mut(entity)
-        {
-            material.0 = set[i % set.len()].clone();
+    for (i, &cube) in cubes.0.iter().enumerate() {
+        let palette = if selected.0 == Some(cube) {
+            &assets.emissive
+        } else {
+            &assets.materials
+        };
+        if let Ok(mut material) = worn.get_mut(cube) {
+            material.set_if_neq(MeshMaterial3d(palette[i % palette.len()].clone()));
         }
-    };
-    if let Some(prev) = selected.0.take() {
-        wear(prev, &assets.materials);
-    }
-    let next = ev
-        .event()
-        .0
-        .and_then(|bits| Entity::try_from_bits(bits as u64));
-    if let Some(entity) = next {
-        wear(entity, &assets.emissive);
-        selected.0 = Some(entity);
     }
 }
 
-/// Switch the follow portal between live and snapshot rendering.
-fn on_set_follow_mode(ev: On<SetFollowMode>, mut targets: ResMut<RenderTargets>) {
-    let mode = if ev.event().0 {
-        RenderMode::Live
-    } else {
-        RenderMode::Snapshot
-    };
-    targets.set_mode(FOLLOW, mode);
+fn set_follow_mode(live: Res<FollowLive>, mut targets: ResMut<RenderTargets>) {
+    targets.set_mode(FOLLOW, live.mode());
 }
 
-/// React asks for the live cube field: `await bevy.crowdedCubes.cubes()`.
-/// Answered at once while the scene is live; asked while a scene switch is
-/// still bringing it in (a page mounts before the dip's midpoint), the reply
-/// waits for [`spawn_cubes`] — so it doubles as "the scene's targets exist".
-#[react_request(name = "crowdedCubes.cubes", response = CubeField)]
-struct GetCubes;
-
-/// The reply to [`GetCubes`].
-#[derive(Serialize, TS)]
-struct CubeField {
-    cubes: Vec<CubeInfo>,
-}
-
-/// One cube in [`CubeField`]: its `Entity` (as bits, for `<anchor>`) and a
-/// short label to show in the badge.
-#[derive(Serialize, TS)]
-struct CubeInfo {
-    entity: u64,
-    label: String,
-}
-
-/// [`GetCubes`] replies held until the scene spawns.
-#[derive(Resource, Default)]
-struct WaitingForCubes(Vec<Responder<CubeField>>);
-
-fn cube_field(pool: &[Entity]) -> CubeField {
-    let cubes = pool
-        .iter()
-        .enumerate()
-        .map(|(i, entity)| CubeInfo {
-            entity: entity.to_bits(),
-            label: format!("#{i}"),
-        })
-        .collect();
-    CubeField { cubes }
-}
-
-fn on_get_cubes(
-    req: On<Request<GetCubes>>,
-    state: Res<State<Scene>>,
-    pool: Res<Cubes>,
-    mut waiting: ResMut<WaitingForCubes>,
-) {
-    if *state.get() == Scene::CrowdedCubes {
-        req.respond(cube_field(&pool.0));
-    } else {
-        waiting.0.push(req.responder());
-    }
+/// The cubes went with the scene.
+fn forget_cubes(mut cubes: ResMut<Cubes>, mut selected: ResMut<SelectedCube>) {
+    cubes.0.clear();
+    selected.0 = None;
 }
 
 /// Per-cube random-walk state: a heading that gently wobbles over time.
@@ -283,11 +241,8 @@ fn spawn_cubes(
     mut images: ResMut<Assets<Image>>,
     mut follow: ResMut<FollowTarget>,
     mut cube_pool: ResMut<Cubes>,
-    mut selected: ResMut<SelectedCube>,
-    mut waiting: ResMut<WaitingForCubes>,
+    live: Res<FollowLive>,
 ) {
-    // Fresh cubes, fresh (empty) selection — the old entities are gone.
-    selected.0 = None;
     commands.spawn((
         Mesh3d(assets.ground.clone()),
         MeshMaterial3d(assets.ground_material.clone()),
@@ -339,28 +294,25 @@ fn spawn_cubes(
     follow.0 = entities.first().copied();
     cube_pool.0 = entities;
 
-    spawn_portal_cameras(&mut commands, &mut render_targets, &mut images);
-
-    for reply in waiting.0.drain(..) {
-        reply.respond(cube_field(&cube_pool.0));
-    }
+    spawn_portal_cameras(&mut commands, &mut render_targets, &mut images, live.mode());
 }
 
 /// Create the two render targets and the cameras that draw into them. Both
 /// cameras see the same cube field (no render layers); only their target image,
-/// projection, and viewpoint differ. The follow camera is a [`RenderMode::Snapshot`]
-/// chase cam (React drives its target + mode); the minimap is a [`RenderMode::Live`]
+/// projection, and viewpoint differ. The follow camera is a chase
+/// cam (React picks its cube and mode); the minimap is a [`RenderMode::Live`]
 /// orthographic top-down view.
 fn spawn_portal_cameras(
     commands: &mut Commands,
     render_targets: &mut RenderTargets,
     images: &mut Assets<Image>,
+    follow_mode: RenderMode,
 ) {
     let follow = render_targets.create(
         images,
         FOLLOW,
         RenderTargetSpec {
-            mode: RenderMode::Snapshot,
+            mode: follow_mode,
             ..default()
         },
     );

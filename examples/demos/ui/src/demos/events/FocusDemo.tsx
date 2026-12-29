@@ -9,7 +9,7 @@ import { useDemoPage, type ExplanationData } from "@/explanationStore";
 // Keyboard focus: `tabIndex` makes any element focusable, `onFocus`/`onBlur`
 // report it, `focusStyle` shows it and `focusVisibleStyle` rings it under
 // keyboard navigation. The gallery adds Bevy's
-// `TabNavigationPlugin` (examples/demos/main.rs), so Tab walks the page.
+// `TabNavigationPlugin` (examples/demos/lib.rs), so Tab walks the page.
 
 const USAGE = `<button
   tabIndex={0}

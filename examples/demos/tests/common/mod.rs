@@ -1,7 +1,7 @@
 //! The harness the headless tests drive the real demos bundle with: the JS
-//! thread over channels (no GPU/window), with this side playing Bevy — op
-//! batches in, clicks/events/settlements out — plus enough of the op tree to
-//! find a button by its label.
+//! thread over the gallery's real resources and observers, but with no window.
+//! This side plays the rest of Bevy — op batches in, clicks/events/settlements
+//! out — and keeps enough of the op tree to find a button by its label.
 
 #![allow(dead_code)] // each test binary links this module; not all use all of it
 
@@ -9,12 +9,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bevy_react::RawRequest;
-use bevy_react::ReactMessage;
+use bevy::app::{App, Update};
 use bevy_react::animations::AnimationCommand;
+use bevy_react::ecs::{Loan, lend_world};
 use bevy_react::js_thread::{FlushInfo, HostSenders, JsEngine, spawn_js_thread};
 use bevy_react::protocol::op::Op;
 use bevy_react::protocol::outbound::{Outbound, ResponseResult, UiEvent};
+use bevy_react::{RawRequest, ReactMessage, RedrawWaker};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -116,8 +117,14 @@ impl Tree {
     }
 }
 
+/// How long a frame waits for React. Long, so that a busy machine can't split
+/// one frame's work over two.
+const FRAME_WAIT: Duration = Duration::from_secs(1);
+
 /// The JS thread running the demos bundle, seen from Bevy's side.
 pub struct Harness {
+    /// The gallery's state. Receiving runs its frames.
+    pub app: App,
     pub ops: Receiver<Vec<Op>>,
     pub emits: Receiver<ReactMessage>,
     pub anims: Receiver<AnimationCommand>,
@@ -149,14 +156,19 @@ impl Harness {
         let (outbound, outbound_rx) = tokio::sync::mpsc::unbounded_channel();
         let (reload, reload_rx) = tokio::sync::mpsc::unbounded_channel();
         answer_requests(request_rx, outbound.clone());
+        let waker = RedrawWaker::default();
+        let loan = Loan::new(FRAME_WAIT, waker.clone());
+        let mut app = demos::headless();
+        app.insert_resource(loan.clone())
+            .add_systems(Update, lend_world);
         let senders = HostSenders {
             ops: ops_tx,
             flush: flush_tx,
             emit: emit_tx,
             request: request_tx,
             anim: anim_tx,
-            loan: None,
-            waker: Default::default(),
+            loan: Some(loan),
+            waker,
         };
         spawn_js_thread(
             engine,
@@ -168,6 +180,7 @@ impl Harness {
             reload_rx,
         );
         Some(Self {
+            app,
             ops,
             emits,
             anims,
@@ -211,18 +224,23 @@ impl Harness {
         });
     }
 
-    /// One op batch, recorded into [`Self::tree`]; `None` on timeout. Panics
-    /// if the JS thread died — see the `[js]` error logged above it.
+    /// Runs frames until there is an op batch, which is recorded into
+    /// [`Self::tree`]; `None` on timeout. Panics if the JS thread died — see the
+    /// `[js]` error logged above it.
     pub fn recv(&mut self, timeout: Duration) -> Option<Vec<Op>> {
-        match self.ops.recv_timeout(timeout) {
-            Ok(batch) => {
-                for op in &batch {
-                    self.tree.record(op);
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.ops.recv_timeout(Duration::from_millis(1)) {
+                Ok(batch) => {
+                    for op in &batch {
+                        self.tree.record(op);
+                    }
+                    return Some(batch);
                 }
-                Some(batch)
+                Err(RecvTimeoutError::Disconnected) => panic!("JS thread died (runtime crashed)"),
+                Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => return None,
+                Err(RecvTimeoutError::Timeout) => self.app.update(),
             }
-            Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => panic!("JS thread died (runtime crashed)"),
         }
     }
 
@@ -277,11 +295,10 @@ impl Harness {
     }
 }
 
-/// Answer the requests the bundle can't run without: the demos shell's
+/// Answer the request the bundle can't run without: the demos shell's
 /// `window.size` bootstrap with [`WINDOW`] (the shell renders nothing until
 /// it knows the viewport, so a harness that dropped it would never see the
-/// nav), and `crowdedCubes.cubes` with three fake cubes (the `<anchor>`
-/// page's badges). Every other request is dropped. Runs until the JS thread
+/// nav). Every other request is dropped. Runs until the JS thread
 /// drops its sender.
 fn answer_requests(request_rx: Receiver<RawRequest>, outbound_tx: UnboundedSender<Outbound>) {
     std::thread::spawn(move || {
@@ -290,13 +307,6 @@ fn answer_requests(request_rx: Receiver<RawRequest>, outbound_tx: UnboundedSende
                 "window.size" | "devtools.windowSize" => {
                     serde_json::json!({ "width": WINDOW.0, "height": WINDOW.1 })
                 }
-                "crowdedCubes.cubes" => serde_json::json!({
-                    "cubes": [
-                        { "entity": 4_294_967_297u64, "label": "#0" },
-                        { "entity": 4_294_967_298u64, "label": "#1" },
-                        { "entity": 4_294_967_299u64, "label": "#2" },
-                    ]
-                }),
                 _ => continue,
             };
             if outbound_tx

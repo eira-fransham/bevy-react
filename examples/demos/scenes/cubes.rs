@@ -1,10 +1,10 @@
 use bevy::prelude::*;
-use bevy_react::{ReactAppExt, react_message};
+use bevy_react::prelude::*;
 
 use crate::scene::Scene;
 
-/// Upper bound on the cube count (the React UI clamps to the same range).
-const MAX_CUBES: usize = 8;
+/// Upper bound on the cube count.
+const MAX_CUBES: u32 = 8;
 const CUBE_SPACING: f32 = 2.25;
 
 /// The cube hues every cube scene shares, so the gallery reads as one family:
@@ -26,28 +26,26 @@ pub struct CubesScenePlugin;
 impl Plugin for CubesScenePlugin {
     fn build(&self, app: &mut App) {
         register_bindings(app);
-        app.insert_resource(DesiredCubes(3))
-            .add_systems(Startup, setup_cube_assets)
+        app.add_systems(Startup, setup_cube_assets)
             .add_systems(Update, (sync_cubes, spin).run_if(in_state(Scene::Cubes)));
     }
 }
 
 /// Register this demo's React bindings (shared with the `--export-bindings` path).
 pub fn register_bindings(app: &mut App) {
-    // React -> Bevy notify: `bevy.basicDemo.setCount(n)` → typed `SetCount`,
-    // handled by `apply_set_count`.
-    app.add_react_handler(apply_set_count);
+    app.insert_resource(CubeCount(3))
+        .register_react_resource::<CubeCount>()
+        .register_react_event::<SetCubeCount>()
+        .add_observer(set_cube_count);
 }
 
-/// The React counter value, sent as `bevy.basicDemo.setCount(n)`. A newtype
-/// because the payload is a bare JSON number; the dotted name nests the method
-/// under `bevy.basicDemo` in the generated proxy.
-#[react_message(name = "basicDemo.setCount")]
-struct SetCount(usize);
+/// How many cubes there should be.
+#[derive(Resource, Reflect)]
+struct CubeCount(u32);
 
-/// How many cubes should currently exist, driven by the React count.
-#[derive(Resource)]
-struct DesiredCubes(usize);
+/// Asks for another number of cubes, up to 8.
+#[derive(Event, Reflect)]
+struct SetCubeCount(u32);
 
 /// Shared cube mesh + a color palette, created once.
 #[derive(Resource)]
@@ -64,10 +62,8 @@ pub(crate) struct Spinner {
     pub(crate) y_speed: f32,
 }
 
-/// Update the desired cube count when a typed `SetCount` is triggered.
-fn apply_set_count(count: On<SetCount>, mut desired: ResMut<DesiredCubes>) {
-    desired.0 = count.event().0.min(MAX_CUBES);
-    debug!("react count -> desired cubes {}", desired.0);
+fn set_cube_count(set: On<SetCubeCount>, mut count: ResMut<CubeCount>) {
+    count.0 = set.0.min(MAX_CUBES);
 }
 
 /// Create the shared cube mesh + color palette once at startup.
@@ -94,24 +90,22 @@ fn setup_cube_assets(
     });
 }
 
-/// Rebuild the row of cubes whenever the live count differs from the desired
-/// count, spreading them evenly along X and centered on the origin. Cubes are
+/// Rebuild the row of cubes whenever there aren't [`CubeCount`] of them,
+/// spreading them evenly along X and centered on the origin. Cubes are
 /// scoped to `Scene::Cubes` so they despawn when another scene is selected.
 fn sync_cubes(
     mut commands: Commands,
-    desired: Res<DesiredCubes>,
+    count: Res<CubeCount>,
     assets: Res<CubeAssets>,
     cubes: Query<Entity, With<Spinner>>,
 ) {
-    let current = cubes.iter().count();
-    if current == desired.0 {
+    let n = count.0 as usize;
+    if cubes.iter().count() == n {
         return;
     }
-    debug!("syncing cubes {} -> {}", current, desired.0);
     for entity in &cubes {
         commands.entity(entity).despawn();
     }
-    let n = desired.0;
     for i in 0..n {
         let x = (i as f32 - (n as f32 - 1.0) / 2.0) * CUBE_SPACING;
         commands.spawn((

@@ -3,26 +3,23 @@
 //!
 //! A switch can **dip**: the old scene dissolves into the ambient backdrop (it
 //! keeps running — its state is still active), the state flips under full
-//! cover at the midpoint, and the new scene condenses back out. The timing is
-//! whatever React passes — the page morph's own spec — so the scene and the
-//! page sweep start, cross the middle, and land together.
+//! cover at the midpoint, and the new scene condenses back out. React passes
+//! the page morph's own duration, so the scene and the page sweep start, cross
+//! the middle, and land together.
 
 use bevy::prelude::*;
+use bevy_react::animations::Easing;
+use bevy_react::prelude::*;
+use bevy_react::protocol::units::Time as WireTime;
 use bevy_react::transition::{Channel, ChannelTransition};
-use bevy_react::{ReactAppExt, react_message};
-use serde::Deserialize;
-use ts_rs::TS;
 
-/// Which 3D scene is live — React picks it with `bevy.selectScene({ scene })`.
+/// Which 3D scene is live — React picks it with [`SelectScene`].
 /// Only one runs at a time so cubes and balls never share the screen; each
 /// scene's plugin gates its systems on this state and tags its entities with
 /// `DespawnOnExit(Scene::…)` so they vanish on switch. `None` (the startup
-/// state, and what `scene: null` selects) runs no scene: the permanent
-/// studio backdrop (`scenes::ambient`) shows alone. A fieldless enum
-/// serializes as a plain string, so the generated TS is a `"None" | "Cubes" |
-/// …` union.
-#[derive(States, Default, Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, TS)]
-#[ts(rename = "SceneId")]
+/// state) runs no scene: the permanent studio backdrop (`scenes::ambient`)
+/// shows alone.
+#[derive(States, Reflect, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Scene {
     #[default]
     None,
@@ -34,16 +31,14 @@ pub enum Scene {
     NamedNodes,
 }
 
-/// React picks the active scene from the left-nav; `scene: null` selects none.
-/// With a `transition` the switch dips through the backdrop on that timing;
-/// without one it is instant (the first selection — nothing to dip from).
+/// Shows a scene. With `dip_ms` the switch dips through the backdrop for that
+/// long; without it, it is instant (the first selection — nothing to dip from).
 /// Selecting the scene already showing (or already on its way in) does
 /// nothing: pages sharing a scene share its live world.
-#[react_message(name = "selectScene")]
+#[derive(Event, Reflect)]
 pub struct SelectScene {
-    scene: Option<Scene>,
-    #[ts(optional, type = "import(\"bevy-react\").BevyTransitionSpec")]
-    transition: Option<ChannelTransition>,
+    pub scene: Scene,
+    pub dip_ms: Option<f32>,
 }
 
 pub struct ScenePlugin;
@@ -60,10 +55,11 @@ impl Plugin for ScenePlugin {
     }
 }
 
-/// Register the global scene-selection handler (shared by the live app and the
+/// Register the scene-selection event (shared by the live app and the
 /// `--export-bindings` exporter).
 pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(apply_select_scene);
+    app.register_react_event::<SelectScene>()
+        .add_observer(select_scene);
 }
 
 /// The scene switch in flight, if any. `scenes::ambient` fades its overlay
@@ -117,14 +113,13 @@ fn cover(from: f32, swap: bool, p: f32) -> f32 {
     c.clamp(0.0, 1.0)
 }
 
-/// Switch the active scene when React emits a selection.
-fn apply_select_scene(
+fn select_scene(
     on: On<SelectScene>,
     state: Res<State<Scene>>,
     mut next: ResMut<NextState<Scene>>,
     mut dip: ResMut<SceneDip>,
 ) {
-    let to = on.event().scene.unwrap_or_default();
+    let to = on.scene;
     if to == dip.target {
         return;
     }
@@ -133,8 +128,8 @@ fn apply_select_scene(
         NextState::Pending(s) | NextState::PendingIfDifferent(s) => *s,
         NextState::Unchanged => *state.get(),
     };
-    match &on.event().transition {
-        Some(spec) => dip.restart(showing, to, spec.clone()),
+    match on.dip_ms {
+        Some(ms) => dip.restart(showing, to, timing(ms)),
         None => {
             *dip = SceneDip {
                 target: to,
@@ -144,6 +139,18 @@ fn apply_select_scene(
                 next.set(to);
             }
         }
+    }
+}
+
+/// The page morph's easing (`PageSwitch` in `ui/src/theme.ts`).
+fn timing(ms: f32) -> ChannelTransition {
+    ChannelTransition {
+        duration: Some(WireTime::from_secs(ms / 1000.0)),
+        easing: Easing::EaseInOut,
+        delay: WireTime::default(),
+        stiffness: None,
+        damping: None,
+        mass: 1.0,
     }
 }
 
@@ -178,15 +185,8 @@ mod tests {
         app
     }
 
-    fn select(app: &mut App, scene: Scene, ms: Option<u32>) {
-        let transition = ms.map(|ms| {
-            serde_json::from_value(serde_json::json!({ "duration": ms, "easing": "linear" }))
-                .unwrap()
-        });
-        app.world_mut().trigger(SelectScene {
-            scene: Some(scene),
-            transition,
-        });
+    fn select(app: &mut App, scene: Scene, dip_ms: Option<f32>) {
+        app.world_mut().trigger(SelectScene { scene, dip_ms });
     }
 
     /// Step `ms` of virtual time in 10ms frames (virtual time clamps a
@@ -224,14 +224,14 @@ mod tests {
     #[test]
     fn swap_flips_at_the_midpoint() {
         let mut app = app();
-        select(&mut app, Scene::Cubes, Some(1000));
+        select(&mut app, Scene::Cubes, Some(1000.0));
         step(&mut app, 400);
         assert_eq!(
             state(&app),
             Scene::None,
             "old scene runs until the midpoint"
         );
-        assert!((cover_now(&app) - 0.8).abs() < 1e-3);
+        assert!((cover_now(&app) - 0.512).abs() < 1e-3);
         step(&mut app, 200);
         assert_eq!(state(&app), Scene::Cubes, "flipped under full cover");
         step(&mut app, 500);
@@ -246,7 +246,7 @@ mod tests {
         step(&mut app, 16);
         assert_eq!(state(&app), Scene::Cubes);
         // Reselecting the live scene (a same-scene page switch) arms nothing.
-        select(&mut app, Scene::Cubes, Some(1000));
+        select(&mut app, Scene::Cubes, Some(1000.0));
         step(&mut app, 16);
         assert!(app.world().resource::<SceneDip>().spec.is_none());
     }
@@ -254,12 +254,12 @@ mod tests {
     #[test]
     fn going_back_mid_dip_reverses_without_a_flip() {
         let mut app = app();
-        select(&mut app, Scene::Cubes, Some(1000));
-        step(&mut app, 250); // cover 0.5, still showing None
-        select(&mut app, Scene::None, Some(1000));
+        select(&mut app, Scene::Cubes, Some(1000.0));
+        step(&mut app, 250); // cover 0.125, still showing None
+        select(&mut app, Scene::None, Some(1000.0));
         step(&mut app, 500);
         assert_eq!(state(&app), Scene::None);
-        assert!((cover_now(&app) - 0.25).abs() < 1e-3, "falls from 0.5");
+        assert!((cover_now(&app) - 0.0625).abs() < 1e-3, "falls from 0.125");
         step(&mut app, 600);
         assert_eq!(cover_now(&app), 0.0);
         assert_eq!(state(&app), Scene::None, "never flipped");
@@ -268,12 +268,12 @@ mod tests {
     #[test]
     fn retarget_after_the_flip_dips_again() {
         let mut app = app();
-        select(&mut app, Scene::Cubes, Some(1000));
-        step(&mut app, 750); // flipped; cover falling at 0.5
+        select(&mut app, Scene::Cubes, Some(1000.0));
+        step(&mut app, 750); // flipped; cover falling at 0.125
         assert_eq!(state(&app), Scene::Cubes);
-        select(&mut app, Scene::Surface, Some(1000));
+        select(&mut app, Scene::Surface, Some(1000.0));
         step(&mut app, 250);
-        assert!((cover_now(&app) - 0.75).abs() < 1e-3, "rises from 0.5");
+        assert!((cover_now(&app) - 0.234).abs() < 1e-3, "rises from 0.125");
         assert_eq!(state(&app), Scene::Cubes);
         step(&mut app, 260); // past the midpoint (float steps land just shy of it)
         assert_eq!(state(&app), Scene::Surface);

@@ -172,8 +172,8 @@ bundles with `buildVendor` and `buildApp` from `bevy-react/build-lib`,
 compiles the Bevy app to wasm, runs `wasm-bindgen`, copies the example's
 page (for the demos,
 [`examples/demos/ui/index.html`](../../../examples/demos/ui/index.html)) and
-its assets into `dist/`, and serves it. The demos' `main` and window setup are in
-[`examples/demos/main.rs`](../../../examples/demos/main.rs). Run it from the
+its assets into `dist/`, and serves it. The demos' window setup is in
+[`examples/demos/lib.rs`](../../../examples/demos/lib.rs). Run it from the
 repository root:
 
 ```sh

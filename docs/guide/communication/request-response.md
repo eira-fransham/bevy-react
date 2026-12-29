@@ -1,6 +1,5 @@
 ---
 description: Call Bevy from React and await a typed reply with #[react_request], Request<T> observers, deferred Responders and the nested bevy proxy.
-demo: Request / response
 ---
 
 # Request / response

@@ -40,7 +40,6 @@ fn demo_switch_anchored_survives_on(engine: JsEngine) {
     // disconnects).
     for round in 0..3 {
         eprintln!("--- round {round}: -> <anchor>");
-        // The page's `crowdedCubes.cubes` request is answered by the harness.
         h.click(anchored_btn);
         h.pump(Duration::from_millis(200));
 

@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[lib]
+path = "lib.rs"
+
 [[bin]]
 name = "demos"
 path = "main.rs"

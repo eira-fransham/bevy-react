@@ -1,21 +1,21 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { InlineCode, Paragraph } from "@/components/typography";
 import { AnchorScaling } from "bevy-react";
 import { BevyStyle } from "bevy-react/jsx";
-import { bevy } from "@/bevy";
-import type { CubeInfo } from "@/bevy";
+import { trigger, useResource, type Entity } from "bevy-react";
+import { Cubes, SelectCube, SelectedCube } from "@/bevy";
 import { Checkbox, ControlColumn, Example, Slider } from "@/components";
 import { Code } from "@/components/docs";
 import { Colors, Fonts, FontSizes } from "@/theme";
 import { useDemoPage, type ExplanationData } from "@/explanationStore";
 
 const TYPESCRIPT = `<anchor
-  entity={cube.entity}
+  entity={cube}
   offset={[0, 0.8, 0]}
-  onClick={() => select(cube)}
+  onClick={() => trigger(SelectCube, cube)}
 >
   <node style={dot} />
-  <text>{cube.label}</text>
+  <text>{label}</text>
 </anchor>`;
 
 const PAGE: ExplanationData = {
@@ -32,18 +32,17 @@ const PAGE: ExplanationData = {
       </Paragraph>
       <Code lang="tsx">{TYPESCRIPT}</Code>
       <Paragraph>
-        The entity id comes from the Bevy side — here the page asks the
-        CrowdedCubes scene for its cubes with a typed{" "}
-        <InlineCode>bevy.crowdedCubes.cubes()</InlineCode> request, and maps
+        The entities are the ones in the ECS: here the page reads the{" "}
+        <InlineCode>Cubes</InlineCode> resource, a list of entities, and maps
         each one to a badge whose accent dot matches the cube's palette color.
         Orbit the camera and watch the badges track their cubes.
       </Paragraph>
       <Paragraph>
         Anchored subtrees are ordinary, interactive UI: every badge here has a
-        hover style and an <InlineCode>onClick</InlineCode>. Clicking one sends
-        a typed <InlineCode>crowdedCubes.select</InlineCode> message back to
-        Bevy, which swaps that cube onto an emissive material so it glows in its
-        own color. Click the same badge again to clear the selection.
+        hover style and an <InlineCode>onClick</InlineCode>. Clicking one
+        triggers a <InlineCode>SelectCube</InlineCode> event with that entity,
+        and Bevy swaps the cube onto an emissive material so it glows in its own
+        color. Click the same badge again to clear the selection.
       </Paragraph>
     </>
   ),
@@ -52,31 +51,11 @@ const PAGE: ExplanationData = {
 export function AnchorDemo() {
   useDemoPage(PAGE);
 
-  const [cubes, setCubes] = useState<CubeInfo[]>([]);
-  const [selected, setSelected] = useState<bigint | null>(null);
+  const cubes = useResource(Cubes);
+  const selected = useResource(SelectedCube);
   const [scalingEnabled, setScalingEnabled] = useState(true);
   const [baseDistance, setBaseDistance] = useState(24);
   const [scaleFactor, setScaleFactor] = useState(1);
-
-  // Answered once the scene is live: at once, or when a scene switch
-  // spawns it (this page mounts before the switch's midpoint).
-  useEffect(() => {
-    let mounted = true;
-    void bevy.crowdedCubes.cubes().then((field) => {
-      if (mounted) setCubes(field.cubes);
-    });
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const toggleSelect = (entity: bigint) => {
-    const next = selected === entity ? null : entity;
-    setSelected(next);
-    // Entity bits cross as a plain number (the wire rejects BigInt payloads;
-    // lossless under 2^53 — the same convention as `<anchor entity>`).
-    bevy.crowdedCubes.select(next === null ? null : Number(next));
-  };
 
   const scaling: AnchorScaling | undefined = scalingEnabled
     ? {
@@ -105,11 +84,11 @@ export function AnchorDemo() {
               renders at its natural size regardless of depth.
             </Paragraph>
             <Code lang="tsx">{`<anchor
-  entity={cube.entity}
+  entity={cube}
   offset={[0, 0.8, 0]}
   scale={{ min: 0.4, max: 3, factor, baseDistance }}
 >
-  <text>{cube.label}</text>
+  <text>{label}</text>
 </anchor>`}</Code>
           </>
         }
@@ -144,13 +123,13 @@ export function AnchorDemo() {
         </ControlColumn>
       </Example>
 
-      {cubes.map((cube) => (
+      {cubes?.map((cube, i) => (
         <Badge
-          key={String(cube.entity)}
+          key={cube}
           cube={cube}
+          index={i}
           scaling={scaling}
-          selected={cube.entity === selected}
-          onSelect={() => toggleSelect(cube.entity)}
+          selected={cube === selected}
         />
       ))}
     </>
@@ -158,9 +137,7 @@ export function AnchorDemo() {
 }
 
 // Mirror of the cube palette in `scenes/crowded_cubes.rs` (`setup_cube_assets`):
-// cube `i` is labeled `#i` and wears `palette[i % 8]`, so a badge can derive
-// its cube's color from the label index with no extra wire data. Keep the two
-// lists in sync.
+// cube `i` wears `palette[i % 8]`. Keep the two lists in sync.
 const CUBE_PALETTE = [
   "#7aa3f7",
   "#f7758f",
@@ -172,23 +149,19 @@ const CUBE_PALETTE = [
   "#ccccd9",
 ] as const;
 
-function cubeAccent(label: string): string {
-  const index = Number.parseInt(label.slice(1), 10);
-  return CUBE_PALETTE[(Number.isNaN(index) ? 0 : index) % CUBE_PALETTE.length];
-}
-
 type BadgeProps = {
-  cube: CubeInfo;
+  cube: Entity;
+  /** Its place in `Cubes`. */
+  index: number;
   scaling: AnchorScaling | undefined;
   selected: boolean;
-  onSelect: () => void;
 };
 
-function Badge({ cube, scaling, selected, onSelect }: BadgeProps) {
-  const accent = cubeAccent(cube.label);
+function Badge({ cube, index, scaling, selected }: BadgeProps) {
+  const accent = CUBE_PALETTE[index % CUBE_PALETTE.length];
   return (
     <anchor
-      entity={cube.entity}
+      entity={cube}
       offset={[0, 0.8, 0]}
       scale={scaling}
       style={
@@ -197,10 +170,10 @@ function Badge({ cube, scaling, selected, onSelect }: BadgeProps) {
           : badgeStyle
       }
       hoverStyle={badgeHover}
-      onClick={onSelect}
+      onClick={() => trigger(SelectCube, selected ? null : cube)}
     >
       <node style={{ ...dotStyle, backgroundColor: accent }} />
-      <text style={badgeText}>{cube.label}</text>
+      <text style={badgeText}>{`#${index}`}</text>
     </anchor>
   );
 }

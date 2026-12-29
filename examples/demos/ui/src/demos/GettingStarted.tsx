@@ -79,14 +79,14 @@ npx bevy-react build --prod`}</Code>
         <InlineCode>watchApp</InlineCode>) directly.
       </Paragraph>
 
-      <H2>5 · Typed messaging (optional)</H2>
+      <H2>5 · Read and change the ECS</H2>
       <Paragraph>
-        Rust structs tagged <InlineCode>#[react_message]</InlineCode>,{" "}
-        <InlineCode>#[react_request]</InlineCode>, or{" "}
-        <InlineCode>#[react_event]</InlineCode> define the app-level channels.
-        Export them once and your React code gets a fully typed{" "}
-        <InlineCode>bevy</InlineCode> API — see the Communication demos and the
-        How it works? page.
+        Register components, resources and events with{" "}
+        <InlineCode>register_react_component</InlineCode>,{" "}
+        <InlineCode>register_react_resource</InlineCode> and{" "}
+        <InlineCode>register_react_event</InlineCode>. Export the bindings once
+        and your React code can use them by name, fully typed — see the
+        Communication demos and the How it works? page.
       </Paragraph>
       <Code lang="rust">{`// e.g. behind a CLI flag in main():
 app.export_react_typescript("ui/src/bevy.ts")?;`}</Code>

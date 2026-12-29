@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { Colors, DocsFold, Fonts, FontSizes } from "@/theme";
 import { useExplanationStore, type ExplanationData } from "./explanationStore";
-import { useDemosStore } from "./demosStore";
+import { useSelectedDemo } from "./hooks/useSelectedDemo";
 import { sectionOf } from "./demos";
 import { Card, ChevronDownIcon } from "./components";
 import { useContentWidth, useIsMobile } from "./hooks";
@@ -21,7 +21,7 @@ export function HeaderCard() {
 }
 
 function PageHeader({ page }: { page: ExplanationData }) {
-  const section = useDemosStore((s) => sectionOf(s.selectedDemo));
+  const section = sectionOf(useSelectedDemo());
   const isMobile = useIsMobile();
   const width = Math.min(useContentWidth(), PROSE_WIDTH);
   const [collapsed, setCollapsed] = useState(page.startCollapsed ?? false);

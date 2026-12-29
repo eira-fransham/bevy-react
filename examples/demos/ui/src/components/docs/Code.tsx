@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
-import { bevy } from "@/bevy";
+import { trigger } from "bevy-react";
+import { CopyToClipboard } from "@/bevy";
 import { Colors, Fonts, FontSizes } from "@/theme";
 import { CodeLang, HighlightedCode } from "./highlight";
 
@@ -117,7 +118,7 @@ function CopyButton({ text }: { text: string }) {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const copy = () => {
-    bevy.clipboard.copy({ text });
+    trigger(CopyToClipboard, text);
     setCopied(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), 1500);

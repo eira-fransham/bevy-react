@@ -17,7 +17,7 @@ import {
 } from "@/components";
 import { Title } from "./Title";
 import { DEMOS, type DemoItem } from "./demos";
-import { useDemosStore } from "./demosStore";
+import { openDemo, useSelectedDemo } from "./hooks/useSelectedDemo";
 import { useIsMobile } from "./hooks";
 
 type NavigationProps = {
@@ -43,7 +43,7 @@ export const Navigation = memo(function Navigation({
   open,
   onClose,
 }: NavigationProps) {
-  const { selectedDemo, setSelectedDemo } = useDemosStore();
+  const selectedDemo = useSelectedDemo();
   const entered = useSlideIn();
   const isMobile = useIsMobile();
   const shown = isMobile ? open : entered;
@@ -59,7 +59,7 @@ export const Navigation = memo(function Navigation({
   }, [isMobile]);
 
   const select = (demo: DemoItem) => {
-    setSelectedDemo(demo);
+    openDemo(demo);
     if (isMobile) onClose();
   };
 

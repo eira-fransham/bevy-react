@@ -8,8 +8,6 @@
 
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::RecvTimeoutError;
-
 use bevy_react::animations::AnimationCommand;
 use bevy_react::protocol::{op::Op, outbound::Outbound, outbound::UiEvent};
 
@@ -30,7 +28,7 @@ fn bridge_round_trip_on(engine: JsEngine) {
 
     // Phase 0: the gallery starts on another demo, so navigate the left-nav to the
     // counter demo — expand the "Communication" submenu, then select "React to Bevy"
-    // (the `bevy.basicDemo.setCount` counter) — before asserting the round trip.
+    // (the `CubeCount` counter) — before asserting the round trip.
     h.click_label("Communication");
     h.click_label("React to Bevy");
 
@@ -88,7 +86,7 @@ fn bridge_round_trip_on(engine: JsEngine) {
     assert!(saw_initial, "initial count '3' not rendered");
     eprintln!("OK   counter render: '+' button id={button_id}, count '3' present");
 
-    // Phase 2: report a click on the button.
+    // Phase 2: report a click on the button, which triggers `SetCubeCount`.
     h.click(button_id);
 
     // Phase 3: clicking `+` from the default 3 should update the count run to '4'.
@@ -134,14 +132,13 @@ fn animation_callback_round_trip_on(engine: JsEngine) {
     let deadline = Instant::now() + Duration::from_secs(10);
     let (value_id, token) = loop {
         assert!(Instant::now() < deadline, "no tokened animate after Play");
-        match h.anims.recv_timeout(Duration::from_millis(500)) {
-            Ok(AnimationCommand::Animate {
-                id,
-                token: Some(token),
-                ..
-            }) => break (id, token),
-            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => panic!("JS thread died before animate"),
+        h.recv(Duration::from_millis(10));
+        let started = h.anims.try_iter().find_map(|command| match command {
+            AnimationCommand::Animate { id, token, .. } => Some((id, token?)),
+            _ => None,
+        });
+        if let Some(started) = started {
+            break started;
         }
     };
     eprintln!("OK   Play assigned driver: shared value {value_id}, token {token}");

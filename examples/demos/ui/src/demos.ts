@@ -1,11 +1,11 @@
 import { ComponentType } from "react";
-import type { SceneId } from "@/bevy";
+import type { Scene } from "@/bevy";
 import { Home } from "./demos/home";
 import { GettingStarted } from "./demos/GettingStarted";
 import { HowItWorks } from "./demos/HowItWorks";
 import { ReactToBevyDemo } from "./demos/communication/ReactToBevyDemo";
 import { BevyToReactDemo } from "./demos/communication/BevyToReactDemo";
-import { BidirectionCommunicationDemo } from "./demos/communication/BidirectionCommunicationDemo";
+import { LiveComponentsDemo } from "./demos/communication/LiveComponentsDemo";
 import { NamedNodesDemo } from "./demos/communication/NamedNodesDemo";
 import { AnchorDemo } from "./demos/AnchorDemo";
 import { MouseDemo } from "./demos/events/MouseDemo";
@@ -55,7 +55,7 @@ import { FocusPolicyDemo } from "./demos/styling/FocusPolicyDemo";
 import { CursorDemo } from "./demos/styling/CursorDemo";
 import { LayersDemo } from "./demos/LayersDemo";
 
-type BaseDemoItem = { label: string; scene?: SceneId };
+type BaseDemoItem = { label: string; scene?: Scene };
 export type DemoItem = BaseDemoItem &
   (
     | {
@@ -85,10 +85,10 @@ export const DEMOS: DemoItem[] = [
       { label: "<image>", component: ImageDemo },
       { label: "<canvas>", component: CanvasDemo },
       { label: "<svg>", component: SvgDemo },
-      { label: "<portal>", scene: "CrowdedCubes", component: PortalDemo },
-      { label: "<surface>", scene: "Surface", component: SurfaceDemo },
+      { label: "<portal>", scene: "crowdedCubes", component: PortalDemo },
+      { label: "<surface>", scene: "surface", component: SurfaceDemo },
       { label: "<root>", component: RootDemo },
-      { label: "<anchor>", scene: "CrowdedCubes", component: AnchorDemo },
+      { label: "<anchor>", scene: "crowdedCubes", component: AnchorDemo },
     ],
   },
   {
@@ -115,7 +115,7 @@ export const DEMOS: DemoItem[] = [
       { label: "Filters", component: FilterDemo },
       {
         label: "Backdrop filters",
-        scene: "SpaceCubes",
+        scene: "spaceCubes",
         component: BackdropFilterDemo,
       },
       { label: "Morph filters", component: MorphFilterDemo },
@@ -140,18 +140,18 @@ export const DEMOS: DemoItem[] = [
   {
     label: "Communication",
     children: [
-      { label: "React to Bevy", scene: "Cubes", component: ReactToBevyDemo },
+      { label: "React to Bevy", scene: "cubes", component: ReactToBevyDemo },
       {
         label: "Bevy to React",
-        scene: "BouncingBall",
+        scene: "bouncingBall",
         component: BevyToReactDemo,
       },
       {
-        label: "Request / response",
-        scene: "BouncingBall",
-        component: BidirectionCommunicationDemo,
+        label: "Live components",
+        scene: "bouncingBall",
+        component: LiveComponentsDemo,
       },
-      { label: "Named nodes", scene: "NamedNodes", component: NamedNodesDemo },
+      { label: "Named nodes", scene: "namedNodes", component: NamedNodesDemo },
     ],
   },
   {
@@ -172,7 +172,7 @@ export const DEMOS: DemoItem[] = [
       { label: "Custom filters", component: CustomFiltersDemo },
     ],
   },
-  { label: "Layers", scene: "CrowdedCubes", component: LayersDemo },
+  { label: "Layers", scene: "crowdedCubes", component: LayersDemo },
 ];
 
 /** Find the first selectable demo (a leaf with a `component`) matching `test`. */

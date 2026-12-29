@@ -3,6 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
+import { component, event, resource, type Entity } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -10,18 +11,8 @@ import {
   removeEventListener as rawRemoveEventListener,
 } from "bevy-react";
 import type { ReactNode, Ref } from "react";
-import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, Color, DrawCmd, Vec3 } from "bevy-react";
+import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, CssColor, DrawCmd } from "bevy-react";
 
-export type BallBounced = { 
-/**
- * Which wall it hit.
- */
-wall: Wall, 
-/**
- * Impact speed (world units/sec), for flavor in the toast.
- */
-speed: number, };
-export type BallState = { x: number, y: number, vx: number, vy: number, };
 export type BloomParams = { radius: number | string, threshold: number, intensity: number, };
 export type BlurParams = { radius: number | string, };
 export type BookFlip = Record<string, never>;
@@ -48,7 +39,6 @@ export type CircleCrop = {
  */
 color: string, };
 export type ContrastParams = { amount: number, };
-export type CopyToClipboard = { text: string, };
 export type CrossfadeParams = { 
 /**
  * 0..1 stagger amount; 0 is the plain uniform crossfade.
@@ -66,8 +56,6 @@ softness: number,
  * Re-rolls the noise pattern (domain offset).
  */
 seed: number, };
-export type CubeField = { cubes: Array<CubeInfo>, };
-export type CubeInfo = { entity: bigint, label: string, };
 export type CurtainOpen = { 
 /**
  * 0 = horizontal split (band grows along y), 1 = vertical.
@@ -144,7 +132,6 @@ export type FilmBurn = {
  * Flare pattern seed (upstream `Seed`).
  */
 seed: number, };
-export type FollowRandom = null;
 export type GamepadAxisChange = { gamepad: number, axis: GamepadAxisName, value: number, };
 export type GamepadAxisName = "leftStickX" | "leftStickY" | "leftZ" | "rightStickX" | "rightStickY" | "rightZ" | { "other": number };
 export type GamepadButtonChange = { gamepad: number, button: GamepadButtonName, 
@@ -257,7 +244,12 @@ repeat: boolean, ctrlKey: boolean, shiftKey: boolean, altKey: boolean,
 /**
  * The "Meta"/"Super" key (Windows/Command).
  */
-metaKey: boolean, };
+metaKey: boolean, 
+/**
+ * Whether a Bevy widget used the key: a text field typed it, or it is
+ * Enter or Space on a focused button.
+ */
+handled: boolean, };
 export type LightSweep = { 
 /**
  * Travel direction, the gradient convention: `0` toward the top,
@@ -281,11 +273,6 @@ intensity: number,
  */
 color: string, };
 export type LinearWipeParams = { angle: number | string, softness: number | string, };
-export type NebulaBurst = { 
-/**
- * Where on the color wheel the shockwave lands, 0..1.
- */
-hue: number, };
 export type OutlineParams = { width: number | string, color: string, softness: number | string, };
 export type PinchParams = { 
 /**
@@ -390,15 +377,7 @@ frequency: number,
  */
 speed: number, };
 export type SaturateParams = { amount: number, };
-export type SceneId = "None" | "Cubes" | "BouncingBall" | "CrowdedCubes" | "SpaceCubes" | "Surface" | "NamedNodes";
-export type SelectCube = number | null;
-export type SelectDemo = { label: string, };
-export type SelectScene = { scene: SceneId | null, transition?: import("bevy-react").BevyTransitionSpec, };
 export type SepiaParams = { amount: number, };
-export type SetCount = number;
-export type SetCrt = boolean;
-export type SetFollowMode = boolean;
-export type SetRemSize = number;
 export type ShadowParams = { color: string, offsetX: number | string, offsetY: number | string, spread: number | string, };
 export type Sparkle = { 
 /**
@@ -483,7 +462,6 @@ flipx: number,
  * 1 = fold along y (upstream bool `flipY`).
  */
 flipy: number, };
-export type Wall = "Left" | "Right" | "Top" | "Bottom" | "Front" | "Back";
 export type WindowSize = { width: number, height: number, };
 export type Windowslice = { 
 /**
@@ -497,31 +475,18 @@ smoothness: number, };
 
 /** Every `emit` name and the payload type it carries. */
 export interface ReactMessages {
-  "basicDemo.setCount": SetCount;
-  "clipboard.copy": CopyToClipboard;
-  "crowdedCubes.followRandom": FollowRandom;
-  "crowdedCubes.select": SelectCube;
-  "crowdedCubes.setFollowMode": SetFollowMode;
   "gamepad.rumble": GamepadRumble;
   "gamepad.stopRumble": GamepadStopRumble;
-  "nebula.burst": NebulaBurst;
-  selectScene: SelectScene;
-  "surfaceDemo.setCrt": SetCrt;
-  "units.setRemSize": SetRemSize;
 }
 
 /** Every `request` name and its request/response types. */
 export interface ReactRequests {
-  "crowdedCubes.cubes": { request: null; response: CubeField };
   "gamepad.getAll": { request: null; response: Array<GamepadConnectedData> };
-  "pollingDemo.getBall": { request: null; response: BallState };
   "window.size": { request: null; response: WindowSize };
 }
 
 /** Every Bevy → React event name and the payload it carries. */
 export interface ReactEvents {
-  "bevyEventsDemo.ballBounced": BallBounced;
-  "debug.selectDemo": SelectDemo;
   gamepadConnected: GamepadConnected;
   gamepadDisconnected: GamepadDisconnected;
   gamepadInput: GamepadInputEvent;
@@ -628,7 +593,7 @@ export interface BevyCubeProps extends BevyAttributes, BevyPointerProps {
   y?: Animatable<number>;
   z?: Animatable<number>;
   rotateY?: Animatable<number>;
-  color?: Animatable<Color>;
+  color?: Animatable<CssColor>;
   children?: ReactNode;
 }
 
@@ -811,37 +776,198 @@ export const bevy = {
   on,
   addEventListener: on,
   removeEventListener,
-  basicDemo: {
-    setCount(value: SetCount): void { emit("basicDemo.setCount", value); },
-  },
-  clipboard: {
-    copy(value: CopyToClipboard): void { emit("clipboard.copy", value); },
-  },
-  crowdedCubes: {
-    cubes(): Promise<CubeField> { return request("crowdedCubes.cubes", null); },
-    followRandom(value: FollowRandom): void { emit("crowdedCubes.followRandom", value); },
-    select(value: SelectCube): void { emit("crowdedCubes.select", value); },
-    setFollowMode(value: SetFollowMode): void { emit("crowdedCubes.setFollowMode", value); },
-  },
   gamepad: {
     getAll(): Promise<Array<GamepadConnectedData>> { return request("gamepad.getAll", null); },
     rumble(value: GamepadRumble): void { emit("gamepad.rumble", value); },
     stopRumble(value: GamepadStopRumble): void { emit("gamepad.stopRumble", value); },
   },
-  nebula: {
-    burst(value: NebulaBurst): void { emit("nebula.burst", value); },
-  },
-  pollingDemo: {
-    getBall(): Promise<BallState> { return request("pollingDemo.getBall", null); },
-  },
-  selectScene(value: SelectScene): void { emit("selectScene", value); },
-  surfaceDemo: {
-    setCrt(value: SetCrt): void { emit("surfaceDemo.setCrt", value); },
-  },
-  units: {
-    setRemSize(value: SetRemSize): void { emit("units.setRemSize", value); },
-  },
   window: {
     size(): Promise<WindowSize> { return request("window.size", null); },
   },
 } as const;
+
+/** How often a ball has hit a wall. */
+export type Bounces = number;
+export const Bounces = component<Bounces>("demos::scenes::bouncing_ball::Bounces");
+
+/** Puts text on the system clipboard. */
+export type CopyToClipboard = string;
+export const CopyToClipboard = event<CopyToClipboard>("demos::clipboard::CopyToClipboard");
+
+/** Whether the screen shows scanlines and a phosphor mask. */
+export type Crt = boolean;
+export const Crt = resource<Crt>("demos::scenes::monitor::Crt");
+
+/** How many cubes there should be. */
+export type CubeCount = number;
+export const CubeCount = resource<CubeCount>("demos::scenes::cubes::CubeCount");
+
+/** Every wandering cube, in spawn order. Empty while the scene isn't showing. */
+export type Cubes = readonly Entity[];
+export const Cubes = resource<Cubes>("demos::scenes::crowded_cubes::Cubes");
+
+/** Makes the follow portal track a different (pseudo-random) cube. */
+export type FollowAnother = true;
+export const FollowAnother = event<FollowAnother>("demos::scenes::crowded_cubes::FollowAnother");
+
+/**
+ * Whether the follow portal renders continuously ([`RenderMode::Live`]) or
+ * shows a still ([`RenderMode::Snapshot`]).
+ */
+export type FollowLive = boolean;
+export const FollowLive = resource<FollowLive>("demos::scenes::crowded_cubes::FollowLive");
+
+export type IVec2 = readonly [number, number];
+
+export type IVec3 = readonly [number, number, number];
+
+export type IVec4 = readonly [number, number, number, number];
+
+/** Sends a shockwave across the backdrop. The home page triggers it on a click. */
+export type NebulaBurst = {
+  /** Where on the color wheel the shockwave lands, 0..1. */
+  readonly hue: number;
+};
+export const NebulaBurst = event<NebulaBurst>("demos::scenes::ambient::NebulaBurst");
+
+/** Opens the page with this label. */
+export type OpenPage = string;
+export const OpenPage = event<OpenPage>("demos::page::OpenPage");
+
+/**
+ * The open page, by its label in the nav (`ui/src/demos.ts`). `None` until one
+ * is opened: the UI then shows the one in the URL, or else the first.
+ */
+export type Page = string | null;
+export const Page = resource<Page>("demos::page::Page");
+
+export type Quat = readonly [number, number, number, number];
+
+/**
+ * The root font size, in logical pixels.
+ *
+ * `Rem` units always resolve against this one global resource, including
+ * `FontSize::Rem`, `LetterSpacing::Rem` and `Val::Rem`.
+ */
+export type RemSize = number;
+export const RemSize = resource<RemSize>("bevy_text::text::RemSize");
+
+/**
+ * Which 3D scene is live — React picks it with [`SelectScene`].
+ * Only one runs at a time so cubes and balls never share the screen; each
+ * scene's plugin gates its systems on this state and tags its entities with
+ * `DespawnOnExit(Scene::…)` so they vanish on switch. `None` (the startup
+ * state) runs no scene: the permanent studio backdrop (`scenes::ambient`)
+ * shows alone.
+ */
+export type Scene = "none" | "cubes" | "bouncingBall" | "crowdedCubes" | "spaceCubes" | "surface" | "namedNodes";
+
+/** Selects a cube, or none. */
+export type SelectCube = Entity | null;
+export const SelectCube = event<SelectCube>("demos::scenes::crowded_cubes::SelectCube");
+
+/**
+ * Shows a scene. With `dip_ms` the switch dips through the backdrop for that
+ * long; without it, it is instant (the first selection — nothing to dip from).
+ * Selecting the scene already showing (or already on its way in) does
+ * nothing: pages sharing a scene share its live world.
+ */
+export type SelectScene = { readonly scene: Scene; readonly dipMs: number | null };
+export const SelectScene = event<SelectScene>("demos::scene::SelectScene");
+
+/** The selected cube, which glows. */
+export type SelectedCube = Entity | null;
+export const SelectedCube = resource<SelectedCube>("demos::scenes::crowded_cubes::SelectedCube");
+
+export type SetCrt = boolean;
+export const SetCrt = event<SetCrt>("demos::scenes::monitor::SetCrt");
+
+/** Asks for another number of cubes, up to 8. */
+export type SetCubeCount = number;
+export const SetCubeCount = event<SetCubeCount>("demos::scenes::cubes::SetCubeCount");
+
+/** Starts or stops the follow portal's continuous rendering. */
+export type SetFollowLive = boolean;
+export const SetFollowLive = event<SetFollowLive>("demos::scenes::crowded_cubes::SetFollowLive");
+
+/** Sets the root font size, in logical px. */
+export type SetRemSize = number;
+export const SetRemSize = event<SetRemSize>("demos::units::SetRemSize");
+
+/**
+ * Describe the position of an entity. If the entity has a parent, the position is relative
+ * to its parent position.
+ *
+ * * To place or move an entity, you should set its [`Transform`].
+ * * To get the global transform of an entity, you should get its [`GlobalTransform`].
+ * * To be displayed, an entity must have both a [`Transform`] and a [`GlobalTransform`].
+ * [`GlobalTransform`] is automatically inserted whenever [`Transform`] is inserted.
+ *
+ * Transforms compose from right to left: if `t1` and `t2` are transforms, then `t1 * t2`
+ * corresponds to applying `t2` *first*, *then* applying `t1`.
+ *
+ * ## [`Transform`] and [`GlobalTransform`]
+ *
+ * [`Transform`] is the position of an entity relative to its parent position, or the reference
+ * frame if it doesn't have a [`ChildOf`](bevy_ecs::hierarchy::ChildOf) component.
+ *
+ * [`GlobalTransform`] is the position of an entity relative to the reference frame.
+ *
+ * [`GlobalTransform`] is updated from [`Transform`] in the [`TransformSystems::Propagate`]
+ * system set.
+ *
+ * This system runs during [`PostUpdate`](bevy_app::PostUpdate). If you
+ * update the [`Transform`] of an entity during this set or after, you will notice a 1 frame lag
+ * before the [`GlobalTransform`] is updated.
+ *
+ * [`TransformSystems::Propagate`]: crate::TransformSystems::Propagate
+ *
+ * # Examples
+ *
+ * - [`transform`][transform_example]
+ *
+ * [transform_example]: https://github.com/bevyengine/bevy/blob/latest/examples/transforms/transform.rs
+ */
+export type Transform = {
+  /**
+   * Position of the entity. In 2d, the last value of the `Vec3` is used for z-ordering.
+   *
+   * See the [`translations`] example for usage.
+   *
+   * [`translations`]: https://github.com/bevyengine/bevy/blob/latest/examples/transforms/translation.rs
+   */
+  readonly translation: Vec3;
+  /**
+   * Rotation of the entity.
+   *
+   * See the [`3d_rotation`] example for usage.
+   *
+   * [`3d_rotation`]: https://github.com/bevyengine/bevy/blob/latest/examples/transforms/3d_rotation.rs
+   */
+  readonly rotation: Quat;
+  /**
+   * Scale of the entity.
+   *
+   * See the [`scale`] example for usage.
+   *
+   * [`scale`]: https://github.com/bevyengine/bevy/blob/latest/examples/transforms/scale.rs
+   */
+  readonly scale: Vec3;
+};
+export const Transform = component<Transform>("bevy_transform::components::transform::Transform");
+
+export type UVec2 = readonly [number, number];
+
+export type UVec3 = readonly [number, number, number];
+
+export type UVec4 = readonly [number, number, number, number];
+
+export type Vec2 = readonly [number, number];
+
+export type Vec3 = readonly [number, number, number];
+
+export type Vec4 = readonly [number, number, number, number];
+
+/** A ball's velocity in world units per second (3D — it bounces off every face). */
+export type Velocity = Vec3;
+export const Velocity = component<Velocity>("demos::scenes::bouncing_ball::Velocity");

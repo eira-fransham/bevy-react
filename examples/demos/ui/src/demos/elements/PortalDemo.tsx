@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
 import { InlineCode, Paragraph } from "@/components/typography";
 import { BevyStyle } from "bevy-react/jsx";
-import { bevy } from "@/bevy";
+import { trigger, useResource } from "bevy-react";
+import { FollowAnother, FollowLive, SetFollowLive } from "@/bevy";
 import { Button, Checkbox, DemoRow, Example } from "@/components";
 import { CodeTabs } from "@/components/docs";
 import { Colors } from "@/theme";
@@ -69,21 +69,24 @@ function FollowCamDemo() {
           <Paragraph>
             A 3D chase camera renders the tracked cube into the "follow" target.
             The checkbox switches the target between continuous rendering and a
-            frozen snapshot — a React message the Rust side maps to{" "}
+            frozen snapshot: it shows a resource, which a Bevy system maps to{" "}
             <InlineCode>RenderMode::Live</InlineCode> /{" "}
-            <InlineCode>Snapshot</InlineCode>; picking another cube
+            <InlineCode>Snapshot</InlineCode>. Picking another cube
             re-snapshots.
           </Paragraph>
           <CodeTabs
             tsx={`<portal target="follow" style={{ width: 160, height: 160 }} />
 
-// switch the target's render mode from React:
-bevy.crowdedCubes.setFollowMode(continuous);`}
-            rust={`#[react_message(name = "crowdedCubes.setFollowMode")]
-struct SetFollowMode(bool);
+<Checkbox
+  label="Continuous"
+  enabled={useResource(FollowLive)}
+  onChange={(live) => trigger(SetFollowLive, live)}
+/>`}
+            rust={`#[derive(Resource, Reflect)]
+struct FollowLive(bool);
 
-fn on_set_follow_mode(ev: On<SetFollowMode>, mut targets: ResMut<RenderTargets>) {
-    let mode = if ev.event().0 {
+fn set_follow_mode(live: Res<FollowLive>, mut targets: ResMut<RenderTargets>) {
+    let mode = if live.0 {
         RenderMode::Live
     } else {
         RenderMode::Snapshot
@@ -99,34 +102,15 @@ fn on_set_follow_mode(ev: On<SetFollowMode>, mut targets: ResMut<RenderTargets>)
 }
 
 function FollowCamCard() {
-  const [continuous, setContinuous] = useState(true);
-
-  // Keep Bevy's "follow" render mode in sync with the checkbox, once the
-  // target exists: it is created (in Snapshot mode) only when the CrowdedCubes
-  // scene spawns — possibly *after* this component's first render (a scene
-  // switch flips at its midpoint), when an emit would hit a not-yet-registered
-  // target and be dropped. The cubes request answers once the scene is live.
-  useEffect(() => {
-    let mounted = true;
-    void bevy.crowdedCubes.cubes().then(() => {
-      if (mounted) bevy.crowdedCubes.setFollowMode(continuous);
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [continuous]);
-
   return (
     <node style={column}>
       <portal target="follow" style={portalView} />
       {/* Re-aims a camera in the 3D world: a Bevy-side action, so ember. */}
-      <Button onClick={() => bevy.crowdedCubes.followRandom(null)}>
-        Pick another cube
-      </Button>
+      <Button onClick={() => trigger(FollowAnother)}>Pick another cube</Button>
       <Checkbox
         label="Continuous"
-        enabled={continuous}
-        onChange={setContinuous}
+        enabled={useResource(FollowLive) ?? true}
+        onChange={(live) => trigger(SetFollowLive, live)}
       />
     </node>
   );

@@ -9,7 +9,8 @@ import {
   type SharedValue,
 } from "bevy-react";
 import { BevyStyle } from "bevy-react/jsx";
-import { bevy } from "@/bevy";
+import { trigger } from "bevy-react";
+import { NebulaBurst } from "@/bevy";
 import { Button } from "@/components";
 import { Colors } from "@/theme";
 import { growTransition } from "../beats";
@@ -75,8 +76,8 @@ function arrivalGlow(travel: SharedValue, at: 0 | 1): FilterUse {
 }
 
 /** Typed messages: the tile is a pulse running React → Bevy; the panel's
- * button emits `bevy.nebula.burst`, a `#[react_message]` a Bevy system answers
- * with a shockwave across the backdrop behind the app (it decays on its own,
+ * button triggers `NebulaBurst`, an event that a Bevy observer answers with
+ * a shockwave across the backdrop behind the app (it decays on its own,
  * ~2s). The button is a Bevy-side action, so it wears ember.
  *
  * The diagram grows by ONE `transform.scale` on the whole wire: the pulse's
@@ -143,7 +144,7 @@ export function TypedMessagesVignette({ grown }: VignetteProps) {
         <node style={controlsStyle}>
           <Button
             tone="ember"
-            onClick={() => bevy.nebula.burst({ hue: Math.random() })}
+            onClick={() => trigger(NebulaBurst, { hue: Math.random() })}
           >
             Light up the sky
           </Button>

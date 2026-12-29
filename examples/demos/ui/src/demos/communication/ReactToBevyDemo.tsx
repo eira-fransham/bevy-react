@@ -1,38 +1,39 @@
-import { useEffect, useState } from "react";
+import { trigger, useResource } from "bevy-react";
 import { InlineCode, Paragraph } from "@/components/typography";
-import { bevy } from "@/bevy";
+import { CubeCount, SetCubeCount } from "@/bevy";
 import { Button, Example, Readout, SecondaryButton } from "@/components";
 import { CodeTabs } from "@/components/docs";
 import { BevyStyle } from "bevy-react/jsx";
 import { Colors, FontSizes } from "@/theme";
 import { useDemoPage, type ExplanationData } from "@/explanationStore";
 
-const MAX = 8;
+const EVENT_TSX = `import { trigger, useResource } from "bevy-react";
+import { CubeCount, SetCubeCount } from "./bevy"; // generated
 
-const MESSAGE_TSX = `import { bevy } from "./bevy"; // generated
+const count = useResource(CubeCount) ?? 0;
 
-const [count, setCount] = useState(3);
+<button onClick={() => trigger(SetCubeCount, count + 1)}>
+  <text>{count}</text>
+</button>`;
 
-// Typed fire-and-forget notify — no reply to await. The dotted
-// name becomes a nested method on the generated bevy proxy.
-useEffect(() => {
-  bevy.basicDemo.setCount(count);
-}, [count]);`;
+const EVENT_RUST = `#[derive(Resource, Reflect)]
+struct CubeCount(u32);
 
-const MESSAGE_RUST = `#[react_message(name = "basicDemo.setCount")]
-struct SetCount(usize);
+#[derive(Event, Reflect)]
+struct SetCubeCount(u32);
 
-// An observer receives the typed payload and applies it to the ECS.
-fn apply_set_count(
-    count: On<SetCount>,
-    mut desired: ResMut<DesiredCubes>,
+fn set_cube_count(
+    set: On<SetCubeCount>,
+    mut count: ResMut<CubeCount>,
 ) {
-    desired.0 = count.event().0.min(MAX_CUBES);
+    count.0 = set.0.min(MAX_CUBES);
 }
 
-// Registration routes the name to the observer (and tells the
-// TypeScript exporter about the payload type):
-app.add_react_handler(apply_set_count);`;
+// Registration generates the TypeScript for both types:
+app.insert_resource(CubeCount(3))
+    .register_react_resource::<CubeCount>()
+    .register_react_event::<SetCubeCount>()
+    .add_observer(set_cube_count);`;
 
 const PAGE: ExplanationData = {
   title: "React to Bevy",
@@ -40,20 +41,17 @@ const PAGE: ExplanationData = {
   info: (
     <>
       <Paragraph>
-        React notifies Bevy with typed messages: a struct tagged{" "}
-        <InlineCode>#[react_message]</InlineCode> gets a generated wrapper —
-        here <InlineCode>bevy.basicDemo.setCount(n)</InlineCode> — whose payload
-        type mirrors the Rust struct. Calling it is fire-and-forget: the value
-        deserializes into <InlineCode>SetCount</InlineCode> and is triggered for
-        every observer registered with{" "}
-        <InlineCode>add_react_handler</InlineCode>.
+        React changes the ECS by triggering Bevy events: any{" "}
+        <InlineCode>Event</InlineCode> or <InlineCode>EntityEvent</InlineCode>{" "}
+        that derives <InlineCode>Reflect</InlineCode> and is registered with{" "}
+        <InlineCode>register_react_event</InlineCode>. The generated{" "}
+        <InlineCode>SetCubeCount</InlineCode> is both the event and its
+        TypeScript type, and ordinary observers handle it.
       </Paragraph>
-      <CodeTabs tsx={MESSAGE_TSX} rust={MESSAGE_RUST} />
+      <CodeTabs tsx={EVENT_TSX} rust={EVENT_RUST} />
       <Paragraph>
-        Here the observer writes the count into a resource and the Cubes scene
-        rebuilds to that many cubes. There is no reply on this channel — for
-        React pulling data back out of Bevy, see the request/response channel on
-        the Bevy {"<->"} React page.
+        The observers run as soon as the click handler returns, before React
+        renders again, so the answer shows in the same frame.
       </Paragraph>
     </>
   ),
@@ -71,14 +69,13 @@ function CubeCounterExample() {
       info={
         <>
           <Paragraph>
-            The buttons drive plain React state, and a{" "}
-            <InlineCode>useEffect</InlineCode> emits{" "}
-            <InlineCode>bevy.basicDemo.setCount(count)</InlineCode> on every
-            change. The Bevy observer clamps the value and updates the{" "}
-            <InlineCode>DesiredCubes</InlineCode> resource — watch the 3D scene
-            respawn the row of cubes to match.
+            The count is the <InlineCode>CubeCount</InlineCode> resource, not
+            React state. The buttons trigger{" "}
+            <InlineCode>SetCubeCount</InlineCode>, whose observer keeps the
+            count between 0 and 8. The readout and the row of cubes in the 3D
+            scene both follow the resource.
           </Paragraph>
-          <CodeTabs tsx={MESSAGE_TSX} rust={MESSAGE_RUST} />
+          <CodeTabs tsx={EVENT_TSX} rust={EVENT_RUST} />
         </>
       }
       demo={CubeCounterCard}
@@ -87,22 +84,17 @@ function CubeCounterExample() {
 }
 
 function CubeCounterCard() {
-  const [count, setCount] = useState(3);
-
-  useEffect(() => {
-    bevy.basicDemo.setCount(count);
-  }, [count]);
+  const count = useResource(CubeCount) ?? 0;
 
   return (
     <>
-      {/* The count is React state — the value React sends — so it carries
-          React's cyan. It stays its own `<text>` (the roundtrip test reads
-          it), and `+` stays the bare text child of its `<button>`. */}
-      <Readout label="Cubes" value={count} color={Colors.cyan} />
+      {/* It stays its own `<text>` (the roundtrip test reads it), and `+`
+          stays the bare text child of its `<button>`. */}
+      <Readout label="Cubes" value={count} color={Colors.ember} />
 
       <node style={{ flexDirection: "row", gap: 12 }}>
         <Button
-          onClick={() => setCount((c) => Math.min(MAX, c + 1))}
+          onClick={() => trigger(SetCubeCount, count + 1)}
           pinch={{ radius: 0.8 }}
           style={stepButtonStyle}
           labelStyle={stepLabelStyle}
@@ -110,7 +102,7 @@ function CubeCounterCard() {
           +
         </Button>
         <SecondaryButton
-          onClick={() => setCount((c) => Math.max(0, c - 1))}
+          onClick={() => trigger(SetCubeCount, Math.max(0, count - 1))}
           pinch={{ radius: 0.8 }}
           style={stepButtonStyle}
           labelStyle={stepLabelStyle}

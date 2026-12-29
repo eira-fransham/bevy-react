@@ -184,7 +184,7 @@ The `--export-bindings` flag is a convention. `export_react_typescript` works
 from any entry point with an `App`, such as a test or a build task, and
 creates missing parent directories. The demos app shares a
 `register_bindings` per scene between each plugin and its exporter in
-[`examples/demos/main.rs`](../../../examples/demos/main.rs).
+[`examples/demos/lib.rs`](../../../examples/demos/lib.rs).
 
 ## Keeping it in sync
 

@@ -22,7 +22,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 use bevy::ui::IsDefaultUiCamera;
-use bevy_react::{ReactAppExt, react_message};
+use bevy_react::prelude::*;
 
 use crate::scene::SceneDip;
 
@@ -49,10 +49,8 @@ pub const BACKDROP_LAYER: usize = 2;
 /// burst you trigger just before navigating finishes over the next page.
 const BURST_SECS: f32 = 2.0;
 
-/// React → Bevy: send a shockwave across the backdrop (`bevy.nebula.burst({ hue })`). The
-/// home page's "Typed messages" tile fires this on click — the sky changing
-/// **is** the message arriving. Fire-and-forget: there is no reply.
-#[react_message(name = "nebula.burst")]
+/// Sends a shockwave across the backdrop. The home page triggers it on a click.
+#[derive(Event, Reflect)]
 pub struct NebulaBurst {
     /// Where on the color wheel the shockwave lands, 0..1.
     pub hue: f32,
@@ -61,7 +59,8 @@ pub struct NebulaBurst {
 /// Register the burst handler (shared by the live app and the
 /// `--export-bindings` exporter).
 pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(start_burst);
+    app.register_react_event::<NebulaBurst>()
+        .add_observer(start_burst);
 }
 
 /// Where a burst's progress parks once it has played out: at (or past) 1.0

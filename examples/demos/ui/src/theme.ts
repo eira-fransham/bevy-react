@@ -66,7 +66,7 @@ export const Colors = {
   transparent: "#00000000",
 } as const;
 
-/** Font families (registered in `examples/demos/main.rs`). Body text is the
+/** Font families (registered in `examples/demos/lib.rs`). Body text is the
  *  app's default font, Inter, and needs no family. */
 export const Fonts = {
   display: "Space Grotesk",

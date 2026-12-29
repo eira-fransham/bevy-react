@@ -44,42 +44,47 @@ const PAGE: ExplanationData = {
 
       <H2>Talking to your app</H2>
       <Paragraph>
-        UI events cover widgets; app-level state uses three typed channels, each
-        defined by a Rust struct and mirrored to TypeScript by codegen:
+        Your components read the ECS directly, with hooks, and change it by
+        triggering Bevy events. A type needs{" "}
+        <InlineCode>#[derive(Reflect)]</InlineCode> and to be registered:
       </Paragraph>
       <List>
         <ListItem>
-          Fire-and-forget, React to Bevy:{" "}
-          <InlineCode>#[react_message]</InlineCode> +{" "}
-          <InlineCode>emit(name, value)</InlineCode>
+          State: <InlineCode>register_react_component</InlineCode> and{" "}
+          <InlineCode>register_react_resource</InlineCode>, read with{" "}
+          <InlineCode>useComponent</InlineCode>,{" "}
+          <InlineCode>useResource</InlineCode> and others. What reads a value
+          renders again when Bevy's change detection says it changed.
         </ListItem>
         <ListItem>
-          Request / response, React to Bevy:{" "}
-          <InlineCode>#[react_request]</InlineCode> +{" "}
-          <InlineCode>await bevy.some.request()</InlineCode>
-        </ListItem>
-        <ListItem>
-          Bevy to React events: <InlineCode>#[react_event]</InlineCode> +{" "}
-          <InlineCode>bevy.on(name, callback)</InlineCode>
+          Changes: <InlineCode>register_react_event</InlineCode>, sent with{" "}
+          <InlineCode>trigger</InlineCode> and handled by your observers.
         </ListItem>
       </List>
       <CodeTabs
-        tsx={`import { bevy } from "./bevy"; // generated
+        tsx={`import { trigger, useComponent } from "bevy-react";
+import { PlayerName, Rename } from "./bevy"; // generated
 
-bevy.player.setName("Ada");`}
-        rust={`#[react_message(name = "player.setName")]
-struct SetName(String);
+const name = useComponent(PlayerName, player);
 
-app.add_react_handler(
-    |on: On<SetName>| {
-        info!("name: {}", on.event().0);
-    },
-);`}
+trigger(Rename, { entity: player, name: "Ada" });`}
+        rust={`#[derive(Component, Reflect)]
+struct PlayerName(String);
+
+#[derive(EntityEvent, Reflect)]
+struct Rename {
+    entity: Entity,
+    name: String,
+}
+
+app.register_react_component::<PlayerName>()
+    .register_react_event::<Rename>()
+    .add_observer(rename);`}
       />
       <Paragraph>
         The generated <InlineCode>bevy.ts</InlineCode> is the contract: change a
-        Rust binding, regenerate, and the TypeScript compiler points at every
-        call site that needs updating.
+        Rust type, regenerate, and the TypeScript compiler points at every call
+        site that needs updating.
       </Paragraph>
 
       <H2>Hot reload</H2>

@@ -19,7 +19,8 @@ import {
   stage,
 } from "@/components";
 import { Code, CodeTabs } from "@/components/docs";
-import { bevy } from "@/bevy";
+import { trigger, useResource } from "bevy-react";
+import { RemSize, SetRemSize } from "@/bevy";
 import { useDemoPage, type ExplanationData } from "@/explanationStore";
 import { Colors } from "@/theme";
 
@@ -207,19 +208,19 @@ const big = { ...chip, fontSize: 28 };
     half
   </text>
 </text>`}
-            rust={`#[react_message(
-    name = "units.setRemSize"
-)]
-pub struct SetRemSize(pub f32);
+            rust={`#[derive(Event, Reflect)]
+struct SetRemSize(f32);
 
 fn set_rem_size(
-    on: On<SetRemSize>,
+    set: On<SetRemSize>,
     mut rem: ResMut<RemSize>,
 ) {
-    rem.0 = on.event().0;
+    rem.0 = set.0;
 }
 
-app.add_react_handler(set_rem_size);`}
+app.register_react_resource::<RemSize>()
+    .register_react_event::<SetRemSize>()
+    .add_observer(set_rem_size);`}
           />
         </>
       }
@@ -231,14 +232,9 @@ app.add_react_handler(set_rem_size);`}
 const DEFAULT_REM = 20;
 
 function RootSizeCard() {
-  const [rem, setRem] = useState(DEFAULT_REM);
+  const rem = useResource(RemSize) ?? DEFAULT_REM;
   // The root size belongs to the whole app: give it back with the page.
-  useEffect(() => () => bevy.units.setRemSize(DEFAULT_REM), []);
-  const change = (value: number) => {
-    const px = Math.round(value);
-    setRem(px);
-    bevy.units.setRemSize(px);
-  };
+  useEffect(() => () => trigger(SetRemSize, DEFAULT_REM), []);
 
   return (
     <ControlColumn>
@@ -260,7 +256,7 @@ function RootSizeCard() {
         value={rem}
         min={12}
         max={32}
-        onChange={change}
+        onChange={(px) => trigger(SetRemSize, Math.round(px))}
         name="RemSize"
         unit="px"
       />

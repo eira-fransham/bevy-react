@@ -496,6 +496,8 @@ fn wait_emit(h: &mut Harness, name: &str) -> serde_json::Value {
         h.recv(Duration::from_millis(50));
         while let Ok(msg) = h.emits.try_recv() {
             if msg.name == name {
+                // What was drawn in the same frame, for the tree.
+                while h.recv(Duration::ZERO).is_some() {}
                 return msg.value;
             }
         }

@@ -1,33 +1,33 @@
-import { useEffect, useState } from "react";
-import { Bold, InlineCode, Paragraph } from "@/components/typography";
-import { bevy } from "@/bevy";
+import { useComponent, useSingle, type Entity } from "bevy-react";
+import { InlineCode, Paragraph } from "@/components/typography";
+import { Bounces } from "@/bevy";
 import { Example, Readout } from "@/components";
 import { CodeTabs } from "@/components/docs";
 import { Colors } from "@/theme";
 import { useDemoPage, type ExplanationData } from "@/explanationStore";
 
-const EVENT_TSX = `import { bevy } from "./bevy"; // generated
+const READ_TSX = `import { useComponent, useSingle, type Entity } from "bevy-react";
+import { Bounces } from "./bevy"; // generated
 
-useEffect(() => {
-  const off = bevy.on("bevyEventsDemo.ballBounced", (e) => {
-    setBounces((n) => n + 1);
-  });
-  return off; // unsubscribe on unmount
-}, []);`;
-
-const EVENT_RUST = `#[react_event(name = "bevyEventsDemo.ballBounced")]
-struct BallBounced {
-    wall: Wall,
-    speed: f32,
+function BounceCard() {
+  const ball = useSingle(Bounces); // the one entity that has it
+  return ball && <BounceCount ball={ball} />;
 }
 
-// Send from any system via the ReactEvents system param.
-fn bounce(events: ReactEvents, /* … */) {
-    events.send(&BallBounced { wall, speed });
+function BounceCount({ ball }: { ball: Entity }) {
+  return <text>{useComponent(Bounces, ball)}</text>;
+}`;
+
+const READ_RUST = `/// How often a ball has hit a wall.
+#[derive(Component, Reflect, Default)]
+struct Bounces(u32);
+
+fn bounce(mut balls: Query<(&mut Transform, &mut Velocity, &mut Bounces)>) {
+    // …
+    bounces.0 += 1;
 }
 
-// Registration tells the exporter about the type:
-app.add_react_event::<BallBounced>();`;
+app.register_react_component::<Bounces>();`;
 
 const PAGE: ExplanationData = {
   title: "Bevy to React",
@@ -35,21 +35,15 @@ const PAGE: ExplanationData = {
   info: (
     <>
       <Paragraph>
-        Bevy pushes typed events to React: a struct tagged{" "}
-        <InlineCode>#[react_event]</InlineCode> can be sent from any system via
-        the <InlineCode>ReactEvents</InlineCode> system param, and every JS
-        listener subscribed with <InlineCode>bevy.on(name, cb)</InlineCode>{" "}
-        fires with the deserialized payload. The payload type is{" "}
-        <Bold>generated from the Rust struct</Bold>, so the callback is fully
-        typed.
+        React components read the ECS where it lives. Any component that derives{" "}
+        <InlineCode>Reflect</InlineCode> can be registered with{" "}
+        <InlineCode>register_react_component</InlineCode>, and{" "}
+        <InlineCode>useComponent</InlineCode> then returns its value for an
+        entity. A React component renders again when Bevy's change detection
+        says that something it read has changed. There is nothing to send, and
+        nothing to subscribe to.
       </Paragraph>
-      <CodeTabs tsx={EVENT_TSX} rust={EVENT_RUST} />
-      <Paragraph>
-        Here the bouncing-ball 3D scene sends{" "}
-        <InlineCode>bevyEventsDemo.ballBounced</InlineCode> on each wall hit.
-        This direction is fire-and-forget streaming — for React pulling data on
-        demand, see the request/response channel on the Bevy {"<->"} React page.
-      </Paragraph>
+      <CodeTabs tsx={READ_TSX} rust={READ_RUST} />
     </>
   ),
 };
@@ -66,14 +60,12 @@ function BounceExample() {
       info={
         <>
           <Paragraph>
-            One <InlineCode>bevy.on</InlineCode> subscription in a{" "}
-            <InlineCode>useEffect</InlineCode>: each{" "}
-            <InlineCode>ballBounced</InlineCode> event increments local React
-            state. <InlineCode>bevy.on</InlineCode> returns the unsubscribe
-            function, so returning it from the effect cleans up on unmount.
-            Watch the ball in the 3D scene — every wall hit ticks the counter.
+            The bouncing-ball scene counts every wall hit in the ball's{" "}
+            <InlineCode>Bounces</InlineCode> component. The card finds the ball
+            with <InlineCode>useSingle</InlineCode> and shows the count. Watch
+            the ball in the 3D scene — every wall hit ticks the counter.
           </Paragraph>
-          <CodeTabs tsx={EVENT_TSX} rust={EVENT_RUST} />
+          <CodeTabs tsx={READ_TSX} rust={READ_RUST} />
         </>
       }
       demo={BounceCard}
@@ -82,14 +74,12 @@ function BounceExample() {
 }
 
 function BounceCard() {
-  const [bounces, setBounces] = useState(0);
+  const ball = useSingle(Bounces);
+  return ball && <BounceCount ball={ball} />;
+}
 
-  useEffect(() => {
-    return bevy.on("bevyEventsDemo.ballBounced", () => {
-      setBounces((bounces) => bounces + 1);
-    });
-  }, []);
-
-  // The count arrives from Bevy, so it carries the engine's ember.
+function BounceCount({ ball }: { ball: Entity }) {
+  const bounces = useComponent(Bounces, ball) ?? 0;
+  // The count is Bevy's, so it carries the engine's ember.
   return <Readout label="Bounces" value={bounces} color={Colors.ember} />;
 }

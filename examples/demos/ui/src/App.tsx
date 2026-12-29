@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
-import { bevy } from "@/bevy";
+import { trigger } from "bevy-react";
+import { SelectScene } from "@/bevy";
 import { DocsFold, PageSwitch, Responsiveness, Scrollbar } from "@/theme";
-import { DEMO_ORDER, DEMOS, demoSlug, findDemo } from "./demos";
+import { DEMO_ORDER, DEMOS, demoSlug } from "./demos";
 import { Navigation } from "./Navigation";
 import { HeaderCard } from "./HeaderCard";
 import { ExampleModal } from "./ExampleModal";
 import { TopBar } from "./TopBar";
 import { useWindowSize } from "./hooks/useWindowSize";
-import { useDemosStore } from "./demosStore";
+import { useSelectedDemo } from "./hooks/useSelectedDemo";
 import { useExplanationStore } from "./explanationStore";
 import { useContentWidth, useIsMobile } from "./hooks";
 
@@ -26,7 +27,7 @@ export function App() {
 }
 
 function Shell() {
-  const { selectedDemo, setSelectedDemo } = useDemosStore();
+  const selectedDemo = useSelectedDemo();
   const columnWidth = useContentWidth();
   const headerTitle = useExplanationStore((s) => s.pageDefault?.title);
 
@@ -54,9 +55,9 @@ function Shell() {
   // morph's first mount: there is nothing to dip from.
   const sceneSelected = useRef(false);
   useEffect(() => {
-    bevy.selectScene({
-      scene: selectedDemo.scene ?? null,
-      transition: sceneSelected.current ? PageSwitch : undefined,
+    trigger(SelectScene, {
+      scene: selectedDemo.scene ?? "none",
+      dipMs: sceneSelected.current ? PageSwitch.duration : null,
     });
     sceneSelected.current = true;
   }, [selectedDemo]);
@@ -69,15 +70,6 @@ function Shell() {
       selectedDemo === DEMOS[0] ? "" : `?page=${demoSlug(selectedDemo.label)}`;
     history.replaceState(null, "", location.pathname + search);
   }, [selectedDemo]);
-
-  useEffect(
-    () =>
-      bevy.on("debug.selectDemo", ({ label }) => {
-        const demo = findDemo(DEMOS, (d) => d.label === label);
-        if (demo) setSelectedDemo(demo);
-      }),
-    [setSelectedDemo],
-  );
 
   return (
     <node style={isMobile ? rootCompactStyle : rootStyle}>

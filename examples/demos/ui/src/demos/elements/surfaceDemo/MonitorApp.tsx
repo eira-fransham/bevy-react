@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
-import { bevy } from "@/bevy";
+import { trigger, useResource } from "bevy-react";
+import { Crt, SetCrt } from "@/bevy";
 import { Colors } from "@/theme";
 import { Desktop } from "./Desktop";
 import { BootScreen } from "./BootScreen";
@@ -18,13 +19,7 @@ const TITLE_DELAY_MS = 1500;
 /** The little OS that lives on the monitor's screen. */
 export function MonitorApp() {
   const [phase, setPhase] = useState<Phase | null>(null);
-  const [crt, setCrt] = useState(true);
-
-  // Drive the Bevy-side CRT material toggle. An effect (not just the click handler)
-  // keeps the ECS in sync on first mount and on scene re-entry / hot reload.
-  useEffect(() => {
-    bevy.surfaceDemo.setCrt(crt);
-  }, [crt]);
+  const crt = useResource(Crt) ?? true;
 
   // Start the reboot: collapse to black (the wrapper animates because `powered` flips).
   function startReboot() {
@@ -64,7 +59,11 @@ export function MonitorApp() {
           onBootDone={() => setPhase(null)}
         />
       ) : (
-        <Desktop crt={crt} setCrt={setCrt} onReboot={startReboot} />
+        <Desktop
+          crt={crt}
+          setCrt={(on) => trigger(SetCrt, on)}
+          onReboot={startReboot}
+        />
       )}
     </node>
   );

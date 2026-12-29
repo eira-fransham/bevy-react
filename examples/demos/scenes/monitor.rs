@@ -14,8 +14,8 @@ use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
+use bevy_react::prelude::*;
 use bevy_react::surface::{SurfacePointer, SurfaceSpec, Surfaces, UvChannel};
-use bevy_react::{ReactAppExt, react_message};
 
 use crate::scene::Scene;
 
@@ -60,8 +60,7 @@ const SCREEN_PX: UVec2 = UVec2::new(760, 700);
 
 /// CRT params when the effect is ON, packed into the [`CrtExtension`] uniform:
 /// x = phosphor-mask column pitch (px), y = scanline count, z = scanline intensity,
-/// w = phosphor-mask intensity. Disabling the effect zeroes `z` & `w`, which makes the
-/// shader leave the emissive channel untouched (see `apply_set_crt` / `crt.wesl`).
+/// w = phosphor-mask intensity.
 const CRT_ON: Vec4 = Vec4::new(SCREEN_PX.x as f32, 200.0, 0.5, 0.85);
 
 pub struct MonitorScenePlugin;
@@ -73,38 +72,53 @@ impl Plugin for MonitorScenePlugin {
         app.add_systems(OnEnter(Scene::Surface), spawn_monitor)
             // The glTF spawns over a few frames; poll until the screen mesh + its
             // material asset exist, then skin it once.
-            .add_systems(Update, skin_monitor_screen.run_if(in_state(Scene::Surface)))
+            .add_systems(
+                Update,
+                (
+                    skin_monitor_screen,
+                    switch_crt.run_if(resource_changed::<Crt>),
+                )
+                    .run_if(in_state(Scene::Surface)),
+            )
             .add_systems(OnExit(Scene::Surface), teardown_monitor);
     }
 }
 
 /// Register this demo's React bindings (shared with the `--export-bindings` path).
 pub fn register_bindings(app: &mut App) {
-    // React -> Bevy notify: `bevy.surfaceDemo.setCrt(on)` → typed `SetCrt`,
-    // handled by `apply_set_crt`.
-    app.add_react_handler(apply_set_crt);
+    app.insert_resource(Crt(true))
+        .register_react_resource::<Crt>()
+        .register_react_event::<SetCrt>()
+        .add_observer(|set: On<SetCrt>, mut crt: ResMut<Crt>| crt.0 = set.0);
 }
 
-/// React → Bevy: toggle the CRT screen effect, sent as `bevy.surfaceDemo.setCrt(on)`.
-/// A newtype because the payload is a bare JSON boolean; the dotted name nests the
-/// method under `bevy.surfaceDemo` in the generated proxy.
-#[react_message(name = "surfaceDemo.setCrt")]
+/// Whether the screen shows scanlines and a phosphor mask.
+#[derive(Resource, Reflect)]
+struct Crt(bool);
+
+#[derive(Event, Reflect)]
 struct SetCrt(bool);
 
-/// Turn the CRT scanline + phosphor-mask treatment on or off by rewriting the `z`/`w`
-/// intensity params of the skinned screen material's [`CrtExtension`] uniform (zeroed =
-/// off; see `crt.wesl`). The query yields nothing when no monitor screen is skinned, so
-/// this is a safe no-op outside `Scene::Surface`.
-fn apply_set_crt(
-    msg: On<SetCrt>,
+impl Crt {
+    /// The [`CrtExtension`] uniform. Zeroed intensities switch the effect off
+    /// (see `crt.wesl`).
+    fn settings(&self) -> Vec4 {
+        if self.0 {
+            CRT_ON
+        } else {
+            Vec4::new(CRT_ON.x, CRT_ON.y, 0.0, 0.0)
+        }
+    }
+}
+
+fn switch_crt(
+    crt: Res<Crt>,
     screens: Query<&MeshMaterial3d<CrtMaterial>>,
     mut crt_materials: ResMut<Assets<CrtMaterial>>,
 ) {
-    let on = msg.event().0;
     for handle in &screens {
-        if let Some(mut mat) = crt_materials.get_mut(&handle.0) {
-            mat.extension.settings.z = if on { CRT_ON.z } else { 0.0 };
-            mat.extension.settings.w = if on { CRT_ON.w } else { 0.0 };
+        if let Some(mut material) = crt_materials.get_mut(&handle.0) {
+            material.extension.settings = crt.settings();
         }
     }
 }
@@ -163,6 +177,7 @@ fn spawn_monitor(
 /// operation is idempotent and survives hot reloads / scene re-entry without flipping.
 fn skin_monitor_screen(
     mut commands: Commands,
+    crt: Res<Crt>,
     surfaces: Res<Surfaces>,
     materials: Res<Assets<StandardMaterial>>,
     mut crt_materials: ResMut<Assets<CrtMaterial>>,
@@ -205,7 +220,9 @@ fn skin_monitor_screen(
         // Wrap the skinned material so the CRT shader styles the emissive UI image.
         let handle = crt_materials.add(ExtendedMaterial {
             base: skinned,
-            extension: CrtExtension { settings: CRT_ON },
+            extension: CrtExtension {
+                settings: crt.settings(),
+            },
         });
 
         // Replace the glTF's StandardMaterial component with the extended one (different

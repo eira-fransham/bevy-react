@@ -25,8 +25,7 @@
 //! swapchain — the reason the old screen-grabs and window captures failed). The
 //! main UI camera is simply re-pointed at the image for the run.
 //!
-//! Navigation reuses the typed event bridge: a `debug.selectDemo` event the React
-//! `App` subscribes to and applies (see `ui/src/App.tsx`).
+//! Navigation is a write to the [`Page`] resource, which the React `App` shows.
 
 use std::path::PathBuf;
 
@@ -39,23 +38,9 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_dis
 use bevy::tasks::{IoTaskPool, Task, block_on};
 use bevy::ui::IsDefaultUiCamera;
 use bevy_react::ext::VirtualPointers;
-use bevy_react::{ReactAppExt, ReactEvents, react_event};
 
+use crate::page::Page;
 use crate::spotlight::{DARK, SpotlightPointer};
-
-/// Bevy → React: navigate the gallery to the demo whose nav label is `label`
-/// (e.g. `"<portal>"`). The `App` looks it up in its demo tree and selects it.
-/// (`#[react_event]` derives `Serialize`/`TS` itself.)
-#[react_event(name = "debug.selectDemo")]
-pub struct SelectDemo {
-    pub label: String,
-}
-
-/// Register the debug navigation event (shared with the `--export-bindings` path so
-/// it lands in the generated `bevy.ts` and `App.tsx` can subscribe with types).
-pub fn register_bindings(app: &mut App) {
-    app.add_react_event::<SelectDemo>();
-}
 
 /// The `--size` default: the desktop shell at the size every existing shot used.
 pub const DEFAULT_SIZE: (u32, u32) = (1280, 832);
@@ -253,7 +238,7 @@ fn drive_shoot(
     time: Res<Time>,
     real: Res<Time<Real>>,
     mut shoot: ResMut<Shoot>,
-    events: ReactEvents,
+    mut page: ResMut<Page>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -274,17 +259,12 @@ fn drive_shoot(
             info!("hopping from {from:?} to {:?}", shoot.config.label);
             shoot.config.from = None;
         } else {
-            events.send(&SelectDemo { label: from });
+            page.set_if_neq(Page(Some(from)));
             return;
         }
     }
 
-    // Keep (idempotently) asking React to show the target demo every frame until we
-    // capture, so it lands even if the JS isolate mounts a few frames late on a cold
-    // start — selecting the already-selected demo is a no-op on the React side.
-    events.send(&SelectDemo {
-        label: shoot.config.label.clone(),
-    });
+    page.set_if_neq(Page(Some(shoot.config.label.clone())));
 
     if !shoot.settle.tick(time.delta()).just_finished() {
         return;

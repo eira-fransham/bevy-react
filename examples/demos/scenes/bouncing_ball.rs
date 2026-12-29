@@ -5,9 +5,7 @@ use bevy::render::render_resource::{
     AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
 };
 use bevy::shader::ShaderRef;
-use bevy_react::{ReactAppExt, ReactEvents, Request, react_event, react_request};
-use serde::Serialize;
-use ts_rs::TS;
+use bevy_react::prelude::*;
 
 use crate::scene::Scene;
 
@@ -30,10 +28,9 @@ impl Plugin for BouncingBallScenePlugin {
 
 /// Register this scene's React bindings (shared with the `--export-bindings` path).
 pub fn register_bindings(app: &mut App) {
-    // Bevy -> React event: `bevy.on("bevyEventsDemo.ballBounced", …)`.
-    app.add_react_event::<BallBounced>();
-    // React -> Bevy request: `await bevy.pollingDemo.getBall()` → typed `BallState`.
-    app.add_react_request_handler(report_ball);
+    app.register_react_component::<Transform>()
+        .register_react_component::<Velocity>()
+        .register_react_component::<Bounces>();
 }
 
 // --- Ball physics ---
@@ -63,12 +60,15 @@ const RIPPLE_STRENGTH: f32 = 1.6;
 const RIPPLE_LIFT: f32 = 0.02;
 
 /// A ball's velocity in world units per second (3D — it bounces off every face).
-#[derive(Component)]
+#[derive(Component, Reflect)]
 struct Velocity(Vec3);
 
-/// Which wall the ball just bounced off; forwarded to React as part of
-/// `bevyEventsDemo.ballBounced`.
-#[derive(Serialize, TS, Clone, Copy, Debug)]
+/// How often a ball has hit a wall.
+#[derive(Component, Reflect, Default)]
+struct Bounces(u32);
+
+/// Which wall the ball just bounced off.
+#[derive(Clone, Copy, Debug)]
 enum Wall {
     Left,
     Right,
@@ -264,31 +264,6 @@ fn advance_ripples(
     }
 }
 
-// --- Bridge bindings ---
-
-/// Bevy tells React the ball hit a wall: `bevy.on("bevyEventsDemo.ballBounced", …)`.
-#[react_event(name = "bevyEventsDemo.ballBounced")]
-struct BallBounced {
-    /// Which wall it hit.
-    wall: Wall,
-    /// Impact speed (world units/sec), for flavor in the toast.
-    speed: f32,
-}
-
-/// React asks for the ball's current state: `await bevy.pollingDemo.getBall()`. A
-/// unit payload, so the generated proxy method takes no argument.
-#[react_request(name = "pollingDemo.getBall", response = BallState)]
-struct GetBall;
-
-/// The reply to [`GetBall`] — the ball's position and velocity in world units.
-#[derive(Serialize, TS)]
-struct BallState {
-    x: f32,
-    y: f32,
-    vx: f32,
-    vy: f32,
-}
-
 /// Spawn a ball moving diagonally inside a translucent cube that shows the walls it
 /// bounces off, when the scene becomes active. Both are scoped to
 /// `Scene::BouncingBall` so they despawn when the scene is left.
@@ -324,27 +299,24 @@ fn spawn_ball(
         })),
         Transform::from_xyz(0.0, 0.0, 0.0),
         Velocity(Vec3::new(3.7, 2.9, 4.3)),
+        Bounces::default(),
         DespawnOnExit(Scene::BouncingBall),
     ));
 }
 
-/// Advance the ball and, on each wall hit, send a `bevyEventsDemo.ballBounced`
-/// event to React and paint a ripple on the wall it hit.
+/// Advance the ball and, on each wall hit, count the bounce and paint a ripple
+/// on the wall it hit.
 fn bounce(
     time: Res<Time>,
     mut commands: Commands,
-    mut balls: Query<(&mut Transform, &mut Velocity)>,
-    events: ReactEvents,
+    mut balls: Query<(&mut Transform, &mut Velocity, &mut Bounces)>,
     quad: Res<RippleQuad>,
     mut ripple_materials: ResMut<Assets<RippleMaterial>>,
 ) {
     let dt = time.delta_secs();
-    for (mut transform, mut velocity) in &mut balls {
+    for (mut transform, mut velocity, mut bounces) in &mut balls {
         if let Some(wall) = step_ball(&mut transform, &mut velocity, dt) {
-            events.send(&BallBounced {
-                wall,
-                speed: velocity.0.length(),
-            });
+            bounces.0 += 1;
             spawn_ripple(
                 &mut commands,
                 &quad,
@@ -353,20 +325,6 @@ fn bounce(
                 wall,
             );
         }
-    }
-}
-
-/// Answer `bevy.pollingDemo.getBall()` with the ball's live state. If the scene
-/// isn't active there's no ball, so reject rather than leave the React promise hanging.
-fn report_ball(req: On<Request<GetBall>>, balls: Query<(&Transform, &Velocity)>) {
-    match balls.single() {
-        Ok((transform, velocity)) => req.respond(BallState {
-            x: transform.translation.x,
-            y: transform.translation.y,
-            vx: velocity.0.x,
-            vy: velocity.0.y,
-        }),
-        Err(_) => req.respond_err("ball not active"),
     }
 }
 
