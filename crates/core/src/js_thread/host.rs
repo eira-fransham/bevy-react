@@ -80,24 +80,16 @@ async fn next_on_loan(handles: EventLoop, loan: &Loan) -> Option<Outbound> {
                 return handles.reloaded(signal.ok());
             }
         }
-        if loan.may_start_pass() {
-            let next = match loan.take_pause() {
-                Some(pause) => Some(Outbound::Pause {
-                    changed: pause.changed,
-                }),
-                None => events.try_next(),
-            };
-            if next.is_some() {
-                loan.pass_started();
-                return next;
-            }
-            if !yielded {
-                // Once, so that the microtasks the last pass left behind (a
-                // resolved request's `then`, say) can still ask for a pass.
-                yielded = true;
-                tokio::task::yield_now().await;
-                continue;
-            }
+        let next = loan.next_pass(|| events.try_next());
+        if next.is_some() {
+            return next;
+        }
+        if !yielded {
+            // Once, so that the microtasks the last pass left behind (a
+            // resolved request's `then`, say) can still ask for a pass.
+            yielded = true;
+            tokio::task::yield_now().await;
+            continue;
         }
         loan.give_back();
         // What is left over is announced again, for the next loan.

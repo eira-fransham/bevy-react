@@ -5,9 +5,9 @@
 //! What TypeScript may use is chosen by registering it ([`ReactEcsAppExt`]).
 //! Values cross as JSON made from Bevy's reflection (`value`).
 //!
-//! JS reads the world while Bevy waits, once a frame ([`lend_world`]), so
-//! nothing changes while a handler or a render runs. For how long is up to
-//! [`ReactUiPlugin::loan_limit`](crate::ReactUiPlugin::loan_limit).
+//! JS reads the world while Bevy waits, once a frame, so nothing changes while
+//! a handler or a render runs. For how long is up to
+//! [`ReactUiPlugin::frame_wait`](crate::ReactUiPlugin::frame_wait).
 
 use bevy::prelude::*;
 use bevy::reflect::{FromReflect, Typed};
@@ -20,9 +20,12 @@ mod value;
 mod watch;
 
 #[cfg(target_arch = "wasm32")]
+#[doc(hidden)]
 pub use crate::host::lend_world;
+#[doc(hidden)]
 pub use loan::Loan;
 #[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
 pub use loan::lend_world;
 pub use prop::PropEntity;
 pub(crate) use value::ReactTypeRegistry;

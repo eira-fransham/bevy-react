@@ -1081,7 +1081,7 @@ mod tests {
         use bevy::prelude::*;
 
         #[derive(Component, Reflect)]
-        struct Loudness(f32);
+        struct Health(f32);
 
         let path = std::env::temp_dir().join(format!("bevy-react-ecs-{}.ts", std::process::id()));
         let exported = |app: &App| {
@@ -1090,12 +1090,12 @@ mod tests {
         };
         let mut app = App::new();
         let before = exported(&app);
-        app.register_react_component::<Loudness>();
+        app.register_react_component::<Health>();
         let after = exported(&app);
         std::fs::remove_file(&path).unwrap();
 
         let import = "import { component } from \"bevy-react\";\n";
-        let body = "\nexport type Loudness = number;\nexport const Loudness = component<Loudness>(\"bevy_react_core::ts_codegen::tests::Loudness\");\n";
+        let body = "\nexport type Health = number;\nexport const Health = component<Health>(\"bevy_react_core::ts_codegen::tests::Health\");\n";
         assert!(after.contains(import) && after.ends_with(body), "{after}");
         assert_eq!(after.replacen(import, "", 1).replacen(body, "", 1), before);
     }

@@ -167,7 +167,7 @@ pub(crate) fn is_option(info: &TypeInfo) -> bool {
     path.module_path() == Some("core::option") && path.ident() == Some("Option")
 }
 
-/// `before_edge` or `BeforeEdge` as `beforeEdge`.
+/// `rope_length` or `RopeLength` as `ropeLength`.
 pub(crate) fn camel_case(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut upper = false;
@@ -673,11 +673,11 @@ mod tests {
     }
 
     #[derive(Reflect, Debug, PartialEq)]
-    enum EdgeFade {
+    enum Fixing {
         None,
-        Curve(f32),
+        Glued(f32),
         Pair(Edge, u8),
-        Cross { with: Entity, before_edge: f64 },
+        Tied { with: Entity, rope_length: f64 },
     }
 
     #[derive(Reflect, Debug, PartialEq)]
@@ -691,7 +691,7 @@ mod tests {
         tuple: (u8, String),
         marker: Marker,
         edge: Edge,
-        fades: Vec<EdgeFade>,
+        fixings: Vec<Fixing>,
         some: Option<u32>,
         none: Option<u32>,
         entity: Entity,
@@ -767,13 +767,13 @@ mod tests {
             tuple: (7, "x".into()),
             marker: Marker,
             edge: Edge::End,
-            fades: vec![
-                EdgeFade::None,
-                EdgeFade::Curve(0.1),
-                EdgeFade::Pair(Edge::Start, 3),
-                EdgeFade::Cross {
+            fixings: vec![
+                Fixing::None,
+                Fixing::Glued(0.1),
+                Fixing::Pair(Edge::Start, 3),
+                Fixing::Tied {
                     with: far_entity(),
-                    before_edge: 1.0 / 3.0,
+                    rope_length: 1.0 / 3.0,
                 },
             ],
             some: Some(u32::MAX),
@@ -795,7 +795,7 @@ mod tests {
             infinities: [f64::INFINITY, f64::NEG_INFINITY],
             nan: f64::NAN,
             yes: true,
-            string: "\"quoted\"\n é 🎵".into(),
+            string: "\"quoted\"\n é 🗡".into(),
             awkward: "\u{1}5".into(),
             cow: "\u{1}\u{1}".into(),
             letter: '\u{1}',
@@ -813,19 +813,19 @@ mod tests {
         let with = far_entity();
         let bits = with.to_bits();
         assert_eq!(
-            write(&EdgeFade::Cross {
+            write(&Fixing::Tied {
                 with,
-                before_edge: 0.25
+                rope_length: 0.25
             }),
-            format!(r#"{{"kind":"cross","with":"\u0001{bits}","beforeEdge":0.25}}"#)
+            format!(r#"{{"kind":"tied","with":"\u0001{bits}","ropeLength":0.25}}"#)
         );
-        assert_eq!(write(&EdgeFade::None), r#"{"kind":"none"}"#);
+        assert_eq!(write(&Fixing::None), r#"{"kind":"none"}"#);
         assert_eq!(
-            write(&EdgeFade::Curve(0.1)),
-            r#"{"kind":"curve","value":0.1}"#
+            write(&Fixing::Glued(0.1)),
+            r#"{"kind":"glued","value":0.1}"#
         );
         assert_eq!(
-            write(&EdgeFade::Pair(Edge::End, 2)),
+            write(&Fixing::Pair(Edge::End, 2)),
             r#"{"kind":"pair","value":["end",2]}"#
         );
         assert_eq!(write(&Edge::Start), r#""start""#);
@@ -870,12 +870,12 @@ mod tests {
             "Edge: \"middle\" is not one of start, end"
         );
         assert_eq!(
-            read::<EdgeFade>(r#"{"kind":"wipe"}"#).unwrap_err(),
-            "EdgeFade: \"wipe\" is not one of none, curve, pair, cross"
+            read::<Fixing>(r#"{"kind":"nailed"}"#).unwrap_err(),
+            "Fixing: \"nailed\" is not one of none, glued, pair, tied"
         );
         assert_eq!(
-            read::<EdgeFade>(r#"{"kind":"cross","with":5,"beforeEdge":0}"#).unwrap_err(),
-            "EdgeFade.with: 5 is not a bigint"
+            read::<Fixing>(r#"{"kind":"tied","with":5,"ropeLength":0}"#).unwrap_err(),
+            "Fixing.with: 5 is not a bigint"
         );
         assert!(read::<Marker>("false").is_err());
         assert!(read::<[i16; 3]>("[1,2]").is_err());

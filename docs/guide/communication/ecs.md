@@ -80,9 +80,9 @@ An `Entity` is opaque: compare it, pass it on, and use it as a `key`.
 
 ## When React runs
 
-Once a frame, Bevy lends React its `World` and waits while React works in
-_passes_. A pass is one message's handler, then the events that it triggered,
-applied together and in order, and then the render. So:
+Once a frame, Bevy waits while React works in _passes_. A pass is one
+message's handler, then the events that it triggered, applied together and in
+order, and then the render. So:
 
 - nothing changes while a handler or a render runs;
 - a handler that triggers an event sees the change in the render that follows,
@@ -90,9 +90,10 @@ applied together and in order, and then the render. So:
 - the answer to a click shows in the same frame;
 - a slow render delays the frame.
 
-A frame starts no new pass after `ReactUiPlugin::loan_limit` (8 ms unless you
-set it). What is left goes on in the next frame. Outside a pass, as in a
-`setTimeout`, reading throws, and `trigger` waits for the next pass.
+A frame starts no new pass after `ReactUiPlugin::frame_wait` (8 ms unless you
+set it), except that each frame has room for one change and one message. What is
+left goes on in the next frame. Outside a pass, as in a `setTimeout`, reading
+throws, and `trigger` waits for the next pass.
 
 Order a system that should be seen in the same frame `.before(ReactSyncSet)`.
 `ReactSyncStats` has how long the last frame waited.

@@ -234,13 +234,13 @@ mod tests {
 
         f.world.get_mut::<Label>(entity).unwrap().0 = "Pouch".into();
         assert_eq!(f.changed(), [watch]);
-        f.world.get_mut::<Label>(entity).unwrap().0 = "Strings".into();
+        f.world.get_mut::<Label>(entity).unwrap().0 = "Purse".into();
         assert_eq!(f.changed(), NONE, "it wasn't read since");
-        assert_eq!(f.read(watch).as_deref(), Some("\"Strings\""));
+        assert_eq!(f.read(watch).as_deref(), Some("\"Purse\""));
         assert_eq!(f.changed(), NONE);
 
         f.watches.remove(watch);
-        f.world.get_mut::<Label>(entity).unwrap().0 = "Voice".into();
+        f.world.get_mut::<Label>(entity).unwrap().0 = "Chest".into();
         assert_eq!(f.changed(), NONE);
         assert!(f.watches.read(&f.world, watch).is_err());
     }

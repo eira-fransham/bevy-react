@@ -16,7 +16,7 @@ const Paused = resource<boolean>("Paused");
 const Move = event<{ readonly item: Entity }>("Move");
 const Undo = event<true>("Undo");
 const SetPaused = event<boolean>("SetPaused");
-const Seek = message<number>("Seek");
+const Heal = message<number>("Heal");
 
 export function Reads({ entity }: { entity: Entity }) {
   const name: string | undefined = useComponent(BagName, entity);
@@ -52,7 +52,7 @@ export function sends(item: Entity) {
   trigger(Move, { item });
   trigger(Undo);
   trigger(SetPaused, true);
-  write(Seek, 1);
+  write(Heal, 1);
 
   // @ts-expect-error a component can't be triggered
   trigger(BagName, "Backpack");
@@ -61,7 +61,7 @@ export function sends(item: Entity) {
   // @ts-expect-error a boolean isn't a marker
   trigger(SetPaused);
   // @ts-expect-error a message is written
-  trigger(Seek, 1);
+  trigger(Heal, 1);
   // @ts-expect-error an event is triggered
   write(Undo);
 }

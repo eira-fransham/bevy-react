@@ -9,11 +9,14 @@
 
 #![cfg(target_arch = "wasm32")]
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use bevy::prelude::*;
+use bevy::window::RequestRedraw;
 use bevy_react_core::RedrawWaker;
-use bevy_react_core::ecs::{Loan, ReactEcsAppExt, lend_world};
+use bevy_react_core::ecs::{Loan, ReactEcsAppExt};
 use bevy_react_core::protocol::outbound::Outbound;
 use bevy_react_core::web_host::{OutboundSender, spawn_lending};
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -43,6 +46,8 @@ struct Size(usize);
 struct Fixture {
     app: App,
     messages: OutboundSender,
+    /// How often Bevy was woken.
+    woken: Arc<AtomicU32>,
 }
 
 /// What every script starts with. `run` handles each message on loan.
@@ -67,7 +72,15 @@ fn js(script: &str) -> String {
 
 impl Fixture {
     fn new(limit: Duration, script: &str) -> Self {
-        let loan = Loan::new(limit, RedrawWaker::default());
+        let waker = RedrawWaker::default();
+        let woken = Arc::new(AtomicU32::new(0));
+        waker.install({
+            let woken = woken.clone();
+            move || {
+                woken.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        let loan = Loan::new(limit, waker);
         let mut app = App::new();
         app.register_react_resource::<Count>()
             .register_react_resource::<Big>()
@@ -77,14 +90,17 @@ impl Fixture {
             .insert_resource(Count(0))
             .insert_resource(Big(u64::MAX))
             .init_resource::<Size>()
-            .insert_resource(loan.clone())
-            .add_systems(Update, lend_world)
+            .add_message::<RequestRedraw>()
             .add_observer(|add: On<Add>, mut count: ResMut<Count>| count.0 += add.0)
             .add_observer(|_: On<Double>, mut count: ResMut<Count>| count.0 *= 2)
             .add_observer(|resize: On<Resize>, mut size: ResMut<Size>| size.0 = resize.size);
         let messages = spawn_lending(&mut app, loan);
         js(&format!("{SETUP} {script}"));
-        Self { app, messages }
+        Self {
+            app,
+            messages,
+            woken,
+        }
     }
 
     fn send(&self, name: &str) {
@@ -94,6 +110,20 @@ impl Fixture {
                 value: serde_json::Value::Null,
             })
             .unwrap();
+    }
+
+    /// Runs a frame, and returns whether it asked for another.
+    fn update_asks_for_more(&mut self) -> bool {
+        self.app
+            .world_mut()
+            .resource_mut::<Messages<RequestRedraw>>()
+            .clear();
+        self.app.update();
+        !self
+            .app
+            .world()
+            .resource::<Messages<RequestRedraw>>()
+            .is_empty()
     }
 
     /// Everything emitted since the last call.
@@ -233,4 +263,67 @@ fn values_watches_and_events_work_as_on_native() {
     js("globalThis.__bevyHost.op_ecs_hold()");
     f.app.update();
     assert_eq!(f.seen(), serde_json::json!([[0, false, "9"]]));
+}
+
+#[wasm_bindgen_test]
+fn a_page_that_loads_late_wakes_bevy() {
+    let mut f = Fixture::new(
+        LONG,
+        r#"
+        globalThis.start = () => run((m) => emit(m.name));
+        "#,
+    );
+    f.send("early");
+    // There is nobody to draw for yet.
+    assert!(!f.update_asks_for_more());
+    assert_eq!(f.woken.load(Ordering::Relaxed), 0);
+    js("globalThis.start()");
+    assert_eq!(f.woken.load(Ordering::Relaxed), 1);
+    f.app.update();
+    assert_eq!(f.seen(), serde_json::json!(["early"]));
+}
+
+#[wasm_bindgen_test]
+fn a_message_after_the_pause_asks_for_a_frame() {
+    let mut f = Fixture::new(LONG, r#"run((m) => emit(m.name));"#);
+    let messages = f.messages.clone();
+    let mut sent = false;
+    f.app.add_systems(PostUpdate, move || {
+        if !std::mem::replace(&mut sent, true) {
+            messages
+                .send(Outbound::Event {
+                    name: "late".into(),
+                    value: serde_json::Value::Null,
+                })
+                .unwrap();
+        }
+    });
+    assert!(f.update_asks_for_more());
+    assert!(!f.update_asks_for_more());
+    assert_eq!(f.seen(), serde_json::json!(["late"]));
+}
+
+#[wasm_bindgen_test]
+fn slow_renders_in_every_frame_leave_room_for_input() {
+    let mut f = Fixture::new(
+        Duration::from_millis(2),
+        r#"
+        let w;
+        run((m) => {
+          if (m.t !== "pause") emit(m.name);
+          w ??= h.op_ecs_watch("resource", COUNT);
+          h.op_ecs_read(w);
+          busy(5);
+        });
+        "#,
+    );
+    f.app
+        .add_systems(First, |mut count: ResMut<Count>| count.0 += 1);
+    f.send("first");
+    for name in ["a", "b", "c"] {
+        f.app.update();
+        f.send(name);
+    }
+    f.app.update();
+    assert_eq!(f.seen(), serde_json::json!(["first", "a", "b", "c"]));
 }

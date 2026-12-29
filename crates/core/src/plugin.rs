@@ -109,7 +109,7 @@ pub struct ReactUiPlugin {
     precompile_filters: PrecompileFilters,
     #[cfg(not(target_arch = "wasm32"))]
     engine: Option<crate::js_thread::JsEngine>,
-    loan_limit: std::time::Duration,
+    frame_wait: std::time::Duration,
 }
 
 /// One partition's selection for [`PrecompileFilters`].
@@ -163,7 +163,7 @@ impl ReactUiPlugin {
             precompile_filters: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             engine: None,
-            loan_limit: std::time::Duration::from_millis(8),
+            frame_wait: std::time::Duration::from_millis(8),
         }
     }
 
@@ -265,14 +265,14 @@ impl ReactUiPlugin {
 
     /// How long a frame may wait for React. 8 ms by default.
     ///
-    /// React runs in a pause in `Update`, while Bevy lends it the [`World`]
+    /// React runs in a pause in `Update`, in which it can read the [`World`]
     /// (see [`crate::ecs`]). A frame waits up to `limit` for React to start,
     /// and React starts no new handler after that. One that has started is
     /// always waited for, with its render, so a slow render delays the frame.
     /// In return, the world never changes while React runs, and React's answer
     /// to input shows in the same frame.
-    pub fn loan_limit(mut self, limit: std::time::Duration) -> Self {
-        self.loan_limit = limit;
+    pub fn frame_wait(mut self, limit: std::time::Duration) -> Self {
+        self.frame_wait = limit;
         self
     }
 
@@ -635,7 +635,7 @@ impl Plugin for ReactUiPlugin {
         app.insert_resource(ext_slot.clone());
         let waker = crate::redraw::RedrawWaker::default();
         app.insert_resource(waker.clone());
-        let loan = crate::ecs::Loan::new(self.loan_limit, waker.clone());
+        let loan = crate::ecs::Loan::new(self.frame_wait, waker.clone());
         let outbound_tx = host::spawn(
             app,
             HostConfig {
@@ -848,15 +848,7 @@ impl Plugin for ReactUiPlugin {
                 .after(collect_hover_events)
                 .after(crate::keyboard::collect_keyboard_events),
         );
-        app.insert_resource(loan)
-            .init_resource::<crate::ecs::ReactTypeRegistry>()
-            .init_resource::<crate::frame_sync::ReactSyncStats>()
-            .add_systems(First, crate::ecs::loan::expect_loan)
-            .add_systems(Last, crate::ecs::loan::request_next_loan)
-            .add_systems(
-                Update,
-                crate::ecs::lend_world.in_set(crate::frame_sync::ReactSyncSet),
-            );
+        crate::ecs::loan::install(app, loan);
 
         // The built-in bindings: the built-in messages', requests', and
         // events' payload types, and the `filter` registry's built-ins (blur,

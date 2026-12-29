@@ -21,7 +21,6 @@ use crate::animations::AnimationCommand;
 
 use crate::bridge::OutboundSender;
 use crate::ecs::Loan;
-use crate::ecs::loan::Pause;
 use crate::message::ReactMessage;
 use crate::protocol::{op::Op, op::OpBatch, outbound::Outbound};
 use crate::request::RawRequest;
@@ -86,12 +85,14 @@ pub(crate) fn spawn(app: &mut App, config: HostConfig, senders: HostSenders) -> 
         .expect("install globalThis.__bevyHost");
 
     app.insert_resource(OutboundDrain(outbound_rx))
-        .add_systems(First, release_held_flushes);
+        .add_systems(First, release_held_flushes)
+        .add_systems(Last, request_loan_for_messages);
 
     outbound_tx
 }
 
-/// [`spawn`] with nobody behind the channels that aren't the loan's.
+/// [`spawn`] and [`install`](crate::ecs::loan::install), with nobody behind the
+/// channels that aren't the loan's.
 #[doc(hidden)]
 pub fn spawn_lending(app: &mut App, loan: Loan) -> OutboundSender {
     let config = HostConfig {
@@ -105,9 +106,10 @@ pub fn spawn_lending(app: &mut App, loan: Loan) -> OutboundSender {
         emit: crossbeam_channel::unbounded().0,
         request: crossbeam_channel::unbounded().0,
         anim: crossbeam_channel::unbounded().0,
-        loan: Some(loan),
+        loan: Some(loan.clone()),
         waker: default(),
     };
+    crate::ecs::loan::install(app, loan);
     spawn(app, config, senders)
 }
 
@@ -270,30 +272,31 @@ pub fn lend_world(world: &mut World) {
             .get_resource::<OutboundDrain>()
             .map(|drain| drain.0.clone()),
     ) else {
+        loan.skip();
         return;
     };
     loan.lend(world, || {
-        let pass = |message: &Outbound| {
-            loan.pass_started();
-            if let Some(message) = to_js(message)
+        while let Some(message) = loan.next_pass(|| messages.try_recv().ok()) {
+            if let Some(message) = to_js(&message)
                 && let Err(e) = on_message.call1(&JsValue::NULL, &message)
             {
                 web_sys::console::error_2(&JsValue::from_str("[js] error in a pass:"), &e);
             }
-        };
-        if let Some(Pause { changed }) = loan.take_pause() {
-            pass(&Outbound::Pause { changed });
-        }
-        while loan.may_start_pass() {
-            let Ok(message) = messages.try_recv() else {
-                return;
-            };
-            pass(&message);
         }
         if !messages.is_empty() {
             loan.message_waits();
         }
     });
+}
+
+/// In `Last`: asks for another frame if a message was sent after the loan.
+fn request_loan_for_messages(
+    drain: Res<OutboundDrain>,
+    mut redraws: MessageWriter<bevy::window::RequestRedraw>,
+) {
+    if !drain.0.is_empty() && with_host(|h| h.on_message.is_some()) {
+        redraws.write(bevy::window::RequestRedraw);
+    }
 }
 
 /// Install the feature registry on this thread once the plugin's slot is

@@ -184,8 +184,7 @@ app.world().resource::<RedrawWaker>().install(wake_my_event_loop);
 
 ## When React runs
 
-React runs in a pause in `Update`, on its own thread, while Bevy lends it the
-`World`. So components can read the ECS directly, nothing changes under them,
+React runs in a pause in `Update`, on its own thread, while Bevy waits. So components can read the ECS directly, nothing changes under them,
 and React's answer to an input shows in the same frame. See
 [Reading the ECS](communication/ecs.md#when-react-runs).
 

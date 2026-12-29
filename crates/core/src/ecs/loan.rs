@@ -3,8 +3,9 @@
 //! [`lend_world`] runs in `Update` and hands JS a pointer to the world. JS
 //! then takes the waiting messages in *passes*: a handler, the events it sent,
 //! and the render that follows, all before the next message. Between passes JS
-//! gives the world back if the time limit has passed, but never within one, so
-//! what a pass reads can't change under it.
+//! gives the world back if the time limit has passed (see
+//! [`next_pass`](Loan::next_pass)), but never within one, so what a pass reads
+//! can't change under it.
 //!
 //! On native, JS has its own thread:
 //!
@@ -27,8 +28,8 @@ use bevy::window::RequestRedraw;
 use super::queue;
 use super::value::ReactTypeRegistry;
 use super::watch::Watches;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::frame_sync::ReactSyncStats;
+use crate::frame_sync::{ReactSyncSet, ReactSyncStats};
+use crate::protocol::outbound::Outbound;
 use crate::redraw::RedrawWaker;
 
 const NOT_LENT: &str = "the World can only be read during a React pass";
@@ -53,8 +54,9 @@ struct Shared {
 struct State {
     phase: Phase,
     since: Option<Instant>,
-    /// The passes of this loan so far.
-    passes: u32,
+    /// Whether this loan has had a pass yet, and one with a message.
+    any_pass: bool,
+    any_message: bool,
     watches: Watches,
     /// What changed since JS last ran.
     notice: BTreeSet<u32>,
@@ -75,6 +77,10 @@ struct State {
 enum Phase {
     #[default]
     Idle,
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "the page is called directly")
+    )]
     Offered(WorldPtr),
     Lent(WorldPtr),
 }
@@ -92,11 +98,6 @@ impl State {
         let changed = self.watches.changed(world);
         self.notice.extend(changed);
     }
-}
-
-/// What a pass without a message is for.
-pub(crate) struct Pause {
-    pub changed: Vec<u32>,
 }
 
 impl Shared {
@@ -236,7 +237,8 @@ impl Loan {
         let mut state = self.0.lock();
         if let Phase::Offered(world) = state.phase {
             state.phase = Phase::Lent(world);
-            state.passes = 0;
+            state.any_pass = false;
+            state.any_message = false;
             state.waiting = false;
             self.0.changed.notify_all();
         }
@@ -247,26 +249,32 @@ impl Loan {
         matches!(self.0.lock().phase, Phase::Lent(_))
     }
 
-    /// Whether another pass may start: always a first, and then up to the
-    /// time limit.
-    pub(crate) fn may_start_pass(&self) -> bool {
-        let state = self.0.lock();
-        state.passes == 0
-            || state
-                .since
-                .is_some_and(|since| since.elapsed() < self.0.limit)
-    }
-
-    pub(crate) fn pass_started(&self) {
-        self.0.lock().passes += 1;
-    }
-
-    /// The pass that JS needs before any message, if it does.
-    pub(crate) fn take_pause(&self) -> Option<Pause> {
+    /// What the next pass is for: work that JS has without a message, or else
+    /// the next `message`. `None` if there is neither, or if the time limit has
+    /// passed.
+    ///
+    /// Whatever the limit, a loan has room for one of each. Otherwise a slow
+    /// render that is needed in every frame would leave input waiting for ever.
+    pub(crate) fn next_pass(&self, message: impl FnOnce() -> Option<Outbound>) -> Option<Outbound> {
         let mut state = self.0.lock();
-        let held = std::mem::take(&mut state.held);
-        let changed: Vec<_> = std::mem::take(&mut state.notice).into_iter().collect();
-        (held || !changed.is_empty()).then_some(Pause { changed })
+        let in_time = state
+            .since
+            .is_some_and(|since| since.elapsed() < self.0.limit);
+        if in_time || !state.any_pass {
+            let held = std::mem::take(&mut state.held);
+            let changed: Vec<_> = std::mem::take(&mut state.notice).into_iter().collect();
+            if held || !changed.is_empty() {
+                state.any_pass = true;
+                return Some(Outbound::Pause { changed });
+            }
+        }
+        if in_time || !state.any_message {
+            let message = message()?;
+            state.any_pass = true;
+            state.any_message = true;
+            return Some(message);
+        }
+        None
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -343,6 +351,12 @@ impl Loan {
         true
     }
 
+    /// This frame has no loan, as there is no JS to lend to yet.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn skip(&self) {
+        self.0.lock().loan_ahead = false;
+    }
+
     /// Lends `world` while `passes` runs.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn lend(&self, world: &mut World, passes: impl FnOnce()) {
@@ -355,7 +369,8 @@ impl Loan {
             // SAFETY: nothing else has the pointer yet.
             state.notice_changes(unsafe { &*world.0 });
             state.since = Some(Instant::now());
-            state.passes = 0;
+            state.any_pass = false;
+            state.any_message = false;
             state.waiting = false;
             state.phase = Phase::Lent(world);
         }
@@ -394,14 +409,24 @@ pub fn lend_world(world: &mut World) {
     }
 }
 
+/// Adds `loan` to `app`, with the systems that lend the world each frame.
+pub(crate) fn install(app: &mut App, loan: Loan) {
+    app.insert_resource(loan)
+        .init_resource::<ReactTypeRegistry>()
+        .init_resource::<ReactSyncStats>()
+        .add_systems(First, expect_loan)
+        .add_systems(Update, super::lend_world.in_set(ReactSyncSet))
+        .add_systems(Last, request_next_loan);
+}
+
 /// In `First`: whatever comes up before this frame's loan needs no other one.
-pub(crate) fn expect_loan(loan: Res<Loan>) {
+fn expect_loan(loan: Res<Loan>) {
     loan.0.lock().loan_ahead = true;
 }
 
 /// In `Last`: asks for another frame if JS has something to do in it, such as
 /// drawing a change made after the loan.
-pub(crate) fn request_next_loan(world: &mut World) {
+fn request_next_loan(world: &mut World) {
     let wanted = {
         let mut state = world.resource::<Loan>().0.lock();
         state.notice_changes(world);

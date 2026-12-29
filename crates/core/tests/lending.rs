@@ -365,3 +365,36 @@ fn reload_and_shutdown_give_the_world_back() {
         assert!(start.elapsed() < SECOND, "waited for a thread that is gone");
     });
 }
+
+#[test]
+fn slow_renders_in_every_frame_leave_room_for_input() {
+    common::each_engine(|engine| {
+        let mut f = Fixture::new(
+            engine,
+            "starves",
+            Duration::from_millis(5),
+            r#"
+            let w;
+            run((m) => {
+              if (m.t !== "pause") emit(m.t);
+              w ??= h.op_ecs_watch("resource", COUNT);
+              h.op_ecs_read(w);
+              busy(10);
+            });
+            "#,
+        );
+        f.app
+            .add_systems(First, |mut count: ResMut<Count>| count.0 += 1);
+        f.js.click();
+        assert_eq!(f.update_until_seen(), "uiEvent");
+        for _ in 0..10 {
+            f.app.update();
+        }
+        f.js.click();
+        // One more than needed, as the message may still be on its way.
+        for _ in 0..3 {
+            f.app.update();
+        }
+        assert_eq!(f.seen(), "uiEvent");
+    });
+}
