@@ -7,7 +7,7 @@
 //! animations, toggles `groupAlpha` (off de-promotes every subtree — the
 //! un-layered baseline), and applies layer-based `filter` chains to a share of
 //! items (grayscale/blur, optionally with a JS-driven animated blur radius).
-//! An FPS readout ships from Bevy ~4x/sec over a `#[react_event]`.
+//! An FPS readout follows a resource that Bevy updates ~4x/sec.
 //!
 //! Unattended measurement: bake a scenario into the bundle with
 //! `STRESS_PRESET` (see `ui/build.mjs` and the README), then run with

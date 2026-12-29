@@ -120,12 +120,12 @@ fn register_bindings(app: &mut App) {
     shoot::register_bindings(app);
 }
 
-/// React → Bevy: QUIT GAME, confirmed.
-#[react_message(name = "app.quit")]
-pub struct Quit;
+/// QUIT GAME, confirmed.
+#[derive(Event, Reflect)]
+struct Quit;
 
 fn register_app_bindings(app: &mut App) {
-    app.add_react_handler(quit);
+    app.register_react_event::<Quit>().add_observer(quit);
 }
 
 fn quit(_: On<Quit>, mut exit: MessageWriter<AppExit>) {

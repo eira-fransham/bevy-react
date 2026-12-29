@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
-import { on } from "./bevy";
+import { useResource } from "bevy-react";
+import { Fps } from "./bevy";
 import { buildItems } from "./items";
 import { StressItem } from "./Item";
 import { PRESET, type FilterMode } from "./preset";
@@ -123,11 +124,10 @@ export function App() {
 // Isolated leaf so the 4 Hz FPS event only re-renders this text node, never the
 // item field.
 function FpsReadout() {
-  const [fps, setFps] = useState<number | null>(null);
-  useEffect(() => on("layersStress.fps", (e) => setFps(e.fps)), []);
+  const fps = useResource(Fps);
   return (
     <text style={fpsStyle}>
-      {fps === null ? "fps: —" : `fps: ${fps.toFixed(0)}`}
+      {fps == null ? "fps: —" : `fps: ${fps.toFixed(0)}`}
     </text>
   );
 }

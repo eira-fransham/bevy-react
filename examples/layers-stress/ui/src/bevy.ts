@@ -3,6 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
+import { resource } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -39,7 +40,6 @@ softness: number,
  * Re-rolls the noise pattern (domain offset).
  */
 seed: number, };
-export type FpsSample = { fps: number, };
 export type GamepadAxisChange = { gamepad: number, axis: GamepadAxisName, value: number, };
 export type GamepadAxisName = "leftStickX" | "leftStickY" | "leftZ" | "rightStickX" | "rightStickY" | "rightZ" | { "other": number };
 export type GamepadButtonChange = { gamepad: number, button: GamepadButtonName, 
@@ -219,7 +219,6 @@ export interface ReactEvents {
   gamepadInput: GamepadInputEvent;
   keyDown: KeyDown;
   keyUp: KeyUp;
-  "layersStress.fps": FpsSample;
   resize: Resize;
 }
 
@@ -298,6 +297,10 @@ export const bevy = {
     size(): Promise<WindowSize> { return request("window.size", null); },
   },
 } as const;
+
+/** Frames per second, smoothed, once there is a measurement. */
+export type Fps = number | null;
+export const Fps = resource<Fps>("layers_stress::fps::Fps");
 
 export type IVec2 = readonly [number, number];
 

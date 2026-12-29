@@ -1,7 +1,7 @@
 //! The settings that really change Bevy: graphics (the datascape camera),
 //! video (the window) and gamma (the camera's color grading, and the `gamma`
-//! filter over the gamma screen's test image). React owns every value (the
-//! settings store) and pushes these three groups whenever they change.
+//! filter over the gamma screen's test image), and the volumes, which `sound`
+//! follows. [`Settings`] holds them all, and React shows and changes it.
 
 use bevy::core_pipeline::prepass::MotionVectorPrepass;
 use bevy::post_process::bloom::Bloom;
@@ -11,7 +11,7 @@ use bevy::post_process::motion_blur::MotionBlur;
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, VideoModeSelection, WindowMode};
-use bevy_react::{ReactAppExt, react_filter, react_message};
+use bevy_react::{ReactAppExt, ReactEcsAppExt, react_filter};
 
 use crate::datascape::MainCamera;
 
@@ -19,16 +19,25 @@ pub struct SettingsPlugin;
 
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Stash>();
         register_bindings(app);
+        app.init_resource::<Stash>().add_systems(
+            Update,
+            (graphics, video, gamma).run_if(resource_changed::<Settings>),
+        );
     }
 }
 
-/// React → Bevy: GRAPHICS, as the datascape camera films it.
-#[react_message(name = "settings.graphics")]
-pub struct GraphicsSettings {
+/// The settings that Bevy applies. A selector holds the chosen option's index
+/// (`ui/src/screens/settings/data.ts` has the options, and the defaults again).
+#[derive(Resource, Reflect, Clone, PartialEq)]
+pub struct Settings {
+    /// The volumes, in percent.
+    pub master: f32,
+    pub sfx: f32,
+    pub music: f32,
     /// Vertical field of view, degrees.
     pub fov: f32,
+    /// Chromatic aberration.
     pub aberration: bool,
     /// Depth of field.
     pub focus: bool,
@@ -36,24 +45,50 @@ pub struct GraphicsSettings {
     pub flare: bool,
     /// Motion blur: 0 = off, 1 = low, 2 = high.
     pub blur: u32,
-}
-
-/// React → Bevy: VIDEO, applied to the window.
-#[react_message(name = "settings.video")]
-pub struct VideoSettings {
+    /// 1 = unchanged; above 1 lifts the darks, below sinks them.
+    pub gamma: f32,
     /// 0 = windowed, 1 = borderless, 2 = fullscreen.
     pub mode: u32,
-    /// The windowed size, physical px.
-    pub width: u32,
-    pub height: u32,
+    /// The windowed size, in [`RESOLUTIONS`].
+    pub resolution: u32,
     pub vsync: bool,
 }
 
-/// React → Bevy: GAMMA CORRECTION, applied to the camera's color grading.
-#[react_message(name = "settings.gamma")]
-pub struct GammaSettings {
-    /// 1 = unchanged; above 1 lifts the darks, below sinks them.
-    pub value: f32,
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            master: 100.0,
+            sfx: 100.0,
+            music: 100.0,
+            fov: 60.0,
+            aberration: true,
+            focus: true,
+            flare: true,
+            blur: 0,
+            gamma: 1.0,
+            mode: 0,
+            resolution: 2,
+            vsync: true,
+        }
+    }
+}
+
+/// The windowed sizes, physical px.
+const RESOLUTIONS: [(u32, u32); 7] = [
+    (1280, 720),
+    (1366, 768),
+    (1600, 900),
+    (1920, 1080),
+    (2560, 1440),
+    (3200, 1800),
+    (3840, 2160),
+];
+
+#[derive(Event, Reflect)]
+struct ChangeSettings(Settings);
+
+fn change(change: On<ChangeSettings>, mut settings: ResMut<Settings>) {
+    settings.set_if_neq(change.0.clone());
 }
 
 /// Packing: `params[0].x` = value.
@@ -74,9 +109,10 @@ fn one() -> f32 {
 /// The settings' bindings (shared with the `--export-bindings` path).
 pub fn register_bindings(app: &mut App) {
     app.add_react_filter::<Gamma>()
-        .add_react_handler(graphics)
-        .add_react_handler(video)
-        .add_react_handler(gamma);
+        .init_resource::<Settings>()
+        .register_react_resource::<Settings>()
+        .register_react_event::<ChangeSettings>()
+        .add_observer(change);
 }
 
 /// The camera effects a setting switched off, as datascape.rs tuned them,
@@ -97,7 +133,7 @@ type Effects<'a> = (
 );
 
 fn graphics(
-    ev: On<GraphicsSettings>,
+    settings: Res<Settings>,
     mut camera: Query<Effects, With<MainCamera>>,
     mut stash: ResMut<Stash>,
     mut commands: Commands,
@@ -106,13 +142,13 @@ fn graphics(
         return;
     };
     if let Projection::Perspective(p) = projection.as_mut() {
-        p.fov = ev.fov.clamp(30.0, 120.0).to_radians();
+        p.fov = settings.fov.clamp(30.0, 120.0).to_radians();
     }
     let mut camera = commands.entity(entity);
-    toggle(&mut camera, ev.flare, bloom, &mut stash.bloom);
-    toggle(&mut camera, ev.focus, focus, &mut stash.focus);
-    toggle(&mut camera, ev.aberration, chroma, &mut stash.chroma);
-    match ev.blur {
+    toggle(&mut camera, settings.flare, bloom, &mut stash.bloom);
+    toggle(&mut camera, settings.focus, focus, &mut stash.focus);
+    toggle(&mut camera, settings.aberration, chroma, &mut stash.chroma);
+    match settings.blur {
         0 => {
             camera.remove::<(MotionBlur, MotionVectorPrepass)>();
         }
@@ -146,36 +182,37 @@ fn toggle<C: Component + Clone>(
     }
 }
 
-/// Mode, size and vsync, each written only when it differs, so the window
-/// main.rs made (and `fit_ui_to_1080p`'s scale factor) is left alone.
-fn video(ev: On<VideoSettings>, mut window: Query<&mut Window, With<PrimaryWindow>>) {
+/// Mode, size and vsync, once one of them has changed, and each written only
+/// when it differs: the window main.rs made (and `fit_ui_to_1080p`'s scale
+/// factor) is left alone.
+fn video(
+    settings: Res<Settings>,
+    mut applied: Local<Option<(u32, u32, bool)>>,
+    mut window: Query<&mut Window, With<PrimaryWindow>>,
+) {
+    let wanted = (settings.mode, settings.resolution, settings.vsync);
+    if applied.replace(wanted).is_none_or(|was| was == wanted) {
+        return;
+    }
     let Ok(mut window) = window.single_mut() else {
         return;
     };
-    let mode = match ev.mode {
+    let mode = match settings.mode {
         1 => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
         2 => WindowMode::Fullscreen(MonitorSelection::Current, VideoModeSelection::Current),
         _ => WindowMode::Windowed,
     };
-    info!(
-        "video: {mode:?}, {}x{}, vsync {}",
-        ev.width, ev.height, ev.vsync
-    );
+    let size = RESOLUTIONS[(settings.resolution as usize).min(RESOLUTIONS.len() - 1)];
+    info!("video: {mode:?}, {size:?}, vsync {}", settings.vsync);
     if window.mode != mode {
         window.mode = mode;
     }
-    let size = (ev.width, ev.height);
     let current = (window.physical_width(), window.physical_height());
     // The web build's canvas follows the page instead (`ui/index.html`).
-    if !cfg!(target_arch = "wasm32")
-        && mode == WindowMode::Windowed
-        && size.0 > 0
-        && size.1 > 0
-        && size != current
-    {
+    if !cfg!(target_arch = "wasm32") && mode == WindowMode::Windowed && size != current {
         window.resolution.set_physical_resolution(size.0, size.1);
     }
-    let present = if ev.vsync {
+    let present = if settings.vsync {
         PresentMode::AutoVsync
     } else {
         PresentMode::AutoNoVsync
@@ -185,8 +222,8 @@ fn video(ev: On<VideoSettings>, mut window: Query<&mut Window, With<PrimaryWindo
     }
 }
 
-fn gamma(ev: On<GammaSettings>, mut camera: Query<&mut ColorGrading, With<MainCamera>>) {
-    let value = ev.value.clamp(0.25, 4.0);
+fn gamma(settings: Res<Settings>, mut camera: Query<&mut ColorGrading, With<MainCamera>>) {
+    let value = settings.gamma.clamp(0.25, 4.0);
     for mut grading in &mut camera {
         for section in grading.all_sections_mut() {
             section.gamma = value;

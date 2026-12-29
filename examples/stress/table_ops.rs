@@ -10,8 +10,8 @@
 //! `Children` splice shows up as ~100× instead of ~10× between scales).
 //!
 //! Driving (capture mode) is event-driven, one op at a time: the Bevy driver sends
-//! a `bench.runStep` event, React performs the op (`setState` → reconciler commit
-//! → `op_flush`) and reports its JS-side timing back via `bench.stepDone`, and the
+//! writes the [`BenchStep`] resource, React performs the op (`setState` → reconciler
+//! commit → `op_flush`) and triggers [`StepDone`] with its JS-side timing, and the
 //! driver times `trigger → batch-applied` using [`OpApplyStats`], waits for frame
 //! quiescence, records the sample, and moves on. See `examples/demos/screenshot.rs`
 //! for the sibling "drive → settle → record → exit" pattern.
@@ -24,9 +24,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
-use bevy_react::{OpApplyStats, ReactAppExt, ReactEvents, react_event, react_message};
+use bevy_react::{OpApplyStats, ReactEcsAppExt};
 use serde::Serialize;
-use ts_rs::TS;
 
 pub struct TableOpsPlugin;
 
@@ -40,18 +39,17 @@ impl Plugin for TableOpsPlugin {
 /// Register this scenario's React bindings (shared with the `--export-bindings`
 /// path so they land in the generated `bevy.ts`).
 pub fn register_bindings(app: &mut App) {
-    // Bevy → React: tell the app which operation to run.
-    app.add_react_event::<BenchStep>();
-    // React → Bevy: the app reports it committed the op + its JS-side timing.
-    app.add_react_handler(on_step_done);
+    app.init_resource::<BenchStep>()
+        .register_react_resource::<BenchStep>()
+        .register_react_event::<StepDone>()
+        .add_observer(on_step_done);
 }
 
 // --- The operation set ---
 
-/// One table operation. A fieldless enum serializes as a plain string,
-/// so the generated TS is a `"Create" | …` union the React app switches on.
-/// The table scale rides in [`BenchStep::n`], not in per-scale variants.
-#[derive(Serialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
+/// One table operation, a `"create" | …` union in TypeScript.
+/// The table scale rides in [`Op::n`], not in per-scale variants.
+#[derive(Reflect, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BenchOp {
     /// Replace the table with `n` fresh rows (`n` = the current scale).
     Create,
@@ -135,26 +133,29 @@ fn scale_label(n: u32) -> String {
 
 // --- Bridge bindings ---
 
-/// Bevy → React: run one benchmark operation. `n` is the table scale this step
+/// The benchmark operation that React is to run, once there is one.
+#[derive(Resource, Reflect, Default)]
+struct BenchStep(Option<Op>);
+
+/// One benchmark operation. `n` is the table scale this step
 /// belongs to (only `Create` consumes it JS-side; it rides on every step so
 /// samples group by scale). `seed` lets React generate reproducible-yet-varied
 /// row labels per step.
-#[react_event(name = "bench.runStep")]
-pub struct BenchStep {
+#[derive(Reflect)]
+struct Op {
     op: BenchOp,
     n: u32,
     seed: u32,
 }
 
-/// React → Bevy: the app finished committing the last step. `js_ms` is the time it
+/// The app finished committing the last step. `js_ms` is the time it
 /// spent in `setState` + the synchronous reconciler commit (this includes
 /// `flush_ms`); `flush_ms` is just the `op_flush` native call — i.e. the
 /// `JSON.stringify` of the op batch + its `serde_json` decode at the boundary.
 /// The op count is read Bevy-side from
 /// [`OpApplyStats`] (React doesn't see the flushed batch size).
-#[react_message(name = "bench.stepDone")]
-#[derive(Clone, Copy)]
-pub struct StepDone {
+#[derive(Event, Reflect, Clone, Copy)]
+struct StepDone {
     js_ms: f64,
     flush_ms: f64,
 }
@@ -239,7 +240,7 @@ fn mark_post_layout(stats: Res<OpApplyStats>, mut timers: ResMut<BenchTimers>) {
 }
 
 /// Frames to wait after the initial mount before driving the first op (lets the
-/// React app subscribe to `bench.runStep` and the isolate settle).
+/// React app mount and the isolate settle).
 const WARMUP_FRAMES: u32 = 60;
 /// Frames of quiescence between ops (let layout settle, avoid bleed-over).
 const SETTLE_FRAMES: u32 = 8;
@@ -304,7 +305,7 @@ struct BenchDriver {
     settle_frames: u32,
     samples: Vec<Sample>,
     /// The current step's Bevy-side timings, frozen the frame its batch landed;
-    /// awaiting the React `stepDone` report to fill `js_ms`/`flush_ms`.
+    /// awaiting the React `StepDone` report to fill `js_ms`/`flush_ms`.
     pending: Option<Sample>,
 }
 
@@ -417,7 +418,7 @@ fn drive_bench(
     stats: Res<OpApplyStats>,
     timers: Res<BenchTimers>,
     mut inbox: ResMut<BenchInbox>,
-    events: ReactEvents,
+    mut bench_step: ResMut<BenchStep>,
     mut exit: MessageWriter<AppExit>,
 ) {
     match driver.phase {
@@ -429,15 +430,15 @@ fn drive_bench(
             driver.settle_frames += 1;
             if driver.settle_frames >= WARMUP_FRAMES {
                 driver.settle_frames = 0;
-                start_step(&mut driver, &stats, &mut inbox, &events);
+                start_step(&mut driver, &stats, &mut inbox, &mut bench_step);
             }
         }
-        Phase::Trigger => start_step(&mut driver, &stats, &mut inbox, &events),
+        Phase::Trigger => start_step(&mut driver, &stats, &mut inbox, &mut bench_step),
         Phase::Await => {
             let landed = stats.applied_count > driver.expected_applied;
             // Freeze every Bevy-side timing the frame the batch lands (this system
             // runs post-layout, so `now` closes out that same frame). The React
-            // `stepDone` report can arrive one frame LATER — it's pumped in
+            // `StepDone` report can arrive one frame LATER — it's pumped in
             // `PreUpdate` while ops apply in `Update`, so a commit finishing
             // between the two loses the race — and waiting for it here would
             // silently add a whole frame (~16 ms at 10k rows) to `total`/`bevy`.
@@ -515,7 +516,7 @@ fn start_step(
     driver: &mut BenchDriver,
     stats: &OpApplyStats,
     inbox: &mut BenchInbox,
-    events: &ReactEvents,
+    bench_step: &mut BenchStep,
 ) {
     let step = driver.seq[driver.step];
     // Announce each new iteration and each op as it runs.
@@ -536,7 +537,7 @@ fn start_step(
     driver.pending = None;
     let seed = driver.seed;
     driver.seed = driver.seed.wrapping_add(1);
-    events.send(&BenchStep {
+    bench_step.0 = Some(Op {
         op: step.op,
         n: step.n,
         seed,

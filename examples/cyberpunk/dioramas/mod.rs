@@ -37,8 +37,8 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy_react::{
-    PortalCamera, ReactAppExt, RenderMode, RenderTarget, RenderTargetSpec, RenderTargets,
-    Resolution, react_message,
+    PortalCamera, ReactEcsAppExt, RenderMode, RenderTarget, RenderTargetSpec, RenderTargets,
+    Resolution,
 };
 
 use ctx::Ctx;
@@ -80,24 +80,22 @@ impl Plugin for DioramaPlugin {
     }
 }
 
-/// React → Bevy: the difficulty card's street burns hotter as the level
-/// rises (0 = EASY … 3 = VERY HARD).
-#[react_message(name = "dioramas.difficulty")]
-pub struct SetDifficulty {
-    pub level: u32,
-}
+/// The difficulty card's street burns hotter as the level rises (0 = EASY …
+/// 3 = VERY HARD).
+#[derive(Event, Reflect)]
+pub struct PreviewDifficulty(pub u32);
 
-/// React → Bevy: which lifepath's world the `world` camera films (`None`
-/// when no game is running).
-#[react_message(name = "dioramas.world")]
-pub struct SetWorld {
-    pub lifepath: Option<String>,
-}
+/// Which lifepath's world the `world` camera films (`None` when no game is
+/// running).
+#[derive(Event, Reflect)]
+pub struct FilmWorld(pub Option<String>);
 
 /// The dioramas' bindings (shared with the `--export-bindings` path).
 pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(set_difficulty)
-        .add_react_handler(set_world);
+    app.register_react_event::<PreviewDifficulty>()
+        .register_react_event::<FilmWorld>()
+        .add_observer(preview_difficulty)
+        .add_observer(film_world);
 }
 
 /// One world: its id (the `card-<id>` / `shot-<id>` targets, the lifepath
@@ -304,17 +302,17 @@ fn spawn_dioramas(
     ));
 }
 
-fn set_world(
-    ev: On<SetWorld>,
+fn film_world(
+    ev: On<FilmWorld>,
     mut commands: Commands,
     camera: Single<(Entity, &mut Camera, &mut Drift), With<WorldCamera>>,
 ) {
     let (entity, mut camera, mut drift) = camera.into_inner();
-    let lifepath = ev.event().lifepath.as_deref();
+    let lifepath = ev.0.as_deref();
     let found = lifepath.and_then(|id| WORLDS.iter().position(|d| d.lifepath && d.id == id));
     let Some(i) = found else {
         if let Some(id) = lifepath {
-            warn!("dioramas.world: no world for the lifepath {id:?}");
+            warn!("no world for the lifepath {id:?}");
         }
         commands.entity(entity).remove::<PortalCamera>();
         camera.is_active = false;
@@ -332,8 +330,8 @@ fn set_world(
     ));
 }
 
-fn set_difficulty(ev: On<SetDifficulty>, mut heat: ResMut<Heat>) {
-    heat.target = ev.event().level.min(3) as f32;
+fn preview_difficulty(ev: On<PreviewDifficulty>, mut heat: ResMut<Heat>) {
+    heat.target = ev.0.min(3) as f32;
 }
 
 fn drift(time: Res<Time>, mut cameras: Query<(&Drift, &Camera, &mut Transform)>) {

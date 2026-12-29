@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { bevy } from "./bevy";
+import { trigger } from "bevy-react";
+import { FilmWorld, Quit } from "./bevy";
 import { useDebug, useKeys } from "./hooks";
 import { Credits } from "./screens/Credits";
 import { Confirm } from "./screens/Dialog";
@@ -9,7 +10,7 @@ import { MainMenu, type MenuEntry } from "./screens/MainMenu";
 import { NewGame } from "./screens/newgame/NewGame";
 import { Saves } from "./screens/saves/Saves";
 import { Settings } from "./screens/settings/Settings";
-import { useLiveSettings, useSettings } from "./screens/settings/store";
+import { useSettings } from "./screens/settings/store";
 import { Splash } from "./screens/Splash";
 import { Title } from "./screens/Title";
 import { sfx } from "./sound";
@@ -71,8 +72,6 @@ export function App() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [debugPortal, setDebugPortal] = useState<string[] | null>(null);
   const settings = useSettings();
-  // The settings that change Bevy (camera, window, color grading, volume).
-  useLiveSettings();
 
   // Screen changes morph. The morph is armed only while a change is in
   // flight (so an idle screen isn't a full-screen layer, and its live parts
@@ -109,7 +108,7 @@ export function App() {
   const lifepath: Lifepath | null =
     inGame && game ? game.character.lifepath : null;
   useEffect(() => {
-    bevy.dioramas.world({ lifepath });
+    trigger(FilmWorld, lifepath);
   }, [lifepath]);
 
   const play = (save: Save) =>
@@ -145,9 +144,7 @@ export function App() {
           text: "Are you sure you want to quit the game?",
           // In the browser an exited app is a frozen page: start over.
           onConfirm: () =>
-            typeof location === "undefined"
-              ? bevy.app.quit(null)
-              : location.reload(),
+            typeof location === "undefined" ? trigger(Quit) : location.reload(),
         });
     }
   };

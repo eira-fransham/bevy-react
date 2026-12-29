@@ -4,6 +4,8 @@
 
 use std::f32::consts::{PI, TAU};
 
+use super::Sfx;
+
 /// Samples per second, every sound.
 pub const RATE: u32 = 44_100;
 const SR: f32 = RATE as f32;
@@ -11,15 +13,15 @@ const SR: f32 = RATE as f32;
 /// Renders one sound: mono samples at [`RATE`].
 type Render = fn() -> Vec<f32>;
 
-/// Every UI sound, by its `sound.play` name.
-pub const SFX: [(&str, Render); 7] = [
-    ("hover", hover),
-    ("click", click),
-    ("back", back),
-    ("tab", tab),
-    ("error", error),
-    ("confirm", confirm),
-    ("boot", boot),
+/// How each UI sound is made.
+pub const SFX: [(Sfx, Render); 7] = [
+    (Sfx::Hover, hover),
+    (Sfx::Click, click),
+    (Sfx::Back, back),
+    (Sfx::Tab, tab),
+    (Sfx::Error, error),
+    (Sfx::Confirm, confirm),
+    (Sfx::Boot, boot),
 ];
 
 /// A tiny soft tick: a high sine dropping into pitch, a glint on top.
@@ -338,8 +340,8 @@ mod tests {
         let drone = drone();
         for (name, buf) in SFX
             .iter()
-            .map(|&(name, render)| (name, render()))
-            .chain([("drone", drone.clone())])
+            .map(|&(sfx, render)| (format!("{sfx:?}"), render()))
+            .chain([("drone".into(), drone.clone())])
         {
             assert!(!buf.is_empty(), "{name} is empty");
             assert!(

@@ -3,6 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
+import { event, resource } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -104,11 +105,6 @@ export type Gamma = {
  * 1 = unchanged; above 1 brighter.
  */
 value: number, };
-export type GammaSettings = { 
-/**
- * 1 = unchanged; above 1 lifts the darks, below sinks them.
- */
-value: number, };
 export type Glitch = { 
 /**
  * How broken the signal is, 0..1.
@@ -147,23 +143,6 @@ export type Grain = {
  * How strong the strongest grains are, 0..1.
  */
 amount: number, };
-export type GraphicsSettings = { 
-/**
- * Vertical field of view, degrees.
- */
-fov: number, aberration: boolean, 
-/**
- * Depth of field.
- */
-focus: boolean, 
-/**
- * Lens flare: the bloom.
- */
-flare: boolean, 
-/**
- * Motion blur: 0 = off, 1 = low, 2 = high.
- */
-blur: number, };
 export type GrayscaleParams = { amount: number, };
 export type HueRotateParams = { angle: number | string, };
 export type InvertParams = { amount: number, };
@@ -260,38 +239,16 @@ squaresMin: [number, number],
  * Discrete cell-size levels; `<= 0` for a continuous ramp.
  */
 steps: number, };
-export type Play = { name: string, };
-export type Quit = null;
 export type Resize = WindowSize;
 export type SaturateParams = { amount: number, };
 export type SepiaParams = { amount: number, };
-export type SetDifficulty = { level: number, };
-export type SetWorld = { lifepath: string | null, };
 export type ShadowParams = { color: string, offsetX: number | string, offsetY: number | string, spread: number | string, };
-export type VideoSettings = { 
-/**
- * 0 = windowed, 1 = borderless, 2 = fullscreen.
- */
-mode: number, 
-/**
- * The windowed size, physical px.
- */
-width: number, height: number, vsync: boolean, };
-export type Volume = { master: number, sfx: number, music: number, };
 export type WindowSize = { width: number, height: number, };
 
 /** Every `emit` name and the payload type it carries. */
 export interface ReactMessages {
-  "app.quit": Quit;
-  "dioramas.difficulty": SetDifficulty;
-  "dioramas.world": SetWorld;
   "gamepad.rumble": GamepadRumble;
   "gamepad.stopRumble": GamepadStopRumble;
-  "settings.gamma": GammaSettings;
-  "settings.graphics": GraphicsSettings;
-  "settings.video": VideoSettings;
-  "sound.play": Play;
-  "sound.volume": Volume;
 }
 
 /** Every `request` name and its request/response types. */
@@ -555,31 +512,25 @@ export const bevy = {
   on,
   addEventListener: on,
   removeEventListener,
-  app: {
-    quit(value: Quit): void { emit("app.quit", value); },
-  },
-  dioramas: {
-    difficulty(value: SetDifficulty): void { emit("dioramas.difficulty", value); },
-    world(value: SetWorld): void { emit("dioramas.world", value); },
-  },
   gamepad: {
     getAll(): Promise<Array<GamepadConnectedData>> { return request("gamepad.getAll", null); },
     rumble(value: GamepadRumble): void { emit("gamepad.rumble", value); },
     stopRumble(value: GamepadStopRumble): void { emit("gamepad.stopRumble", value); },
   },
-  settings: {
-    gamma(value: GammaSettings): void { emit("settings.gamma", value); },
-    graphics(value: GraphicsSettings): void { emit("settings.graphics", value); },
-    video(value: VideoSettings): void { emit("settings.video", value); },
-  },
-  sound: {
-    play(value: Play): void { emit("sound.play", value); },
-    volume(value: Volume): void { emit("sound.volume", value); },
-  },
   window: {
     size(): Promise<WindowSize> { return request("window.size", null); },
   },
 } as const;
+
+export type ChangeSettings = Settings;
+export const ChangeSettings = event<ChangeSettings>("cyberpunk::settings::ChangeSettings");
+
+/**
+ * Which lifepath's world the `world` camera films (`None` when no game is
+ * running).
+ */
+export type FilmWorld = string | null;
+export const FilmWorld = event<FilmWorld>("cyberpunk::dioramas::FilmWorld");
 
 export type IVec2 = readonly [number, number];
 
@@ -587,7 +538,53 @@ export type IVec3 = readonly [number, number, number];
 
 export type IVec4 = readonly [number, number, number, number];
 
+export type PlaySfx = Sfx;
+export const PlaySfx = event<PlaySfx>("cyberpunk::sound::PlaySfx");
+
+/**
+ * The difficulty card's street burns hotter as the level rises (0 = EASY …
+ * 3 = VERY HARD).
+ */
+export type PreviewDifficulty = number;
+export const PreviewDifficulty = event<PreviewDifficulty>("cyberpunk::dioramas::PreviewDifficulty");
+
 export type Quat = readonly [number, number, number, number];
+
+/** QUIT GAME, confirmed. */
+export type Quit = true;
+export const Quit = event<Quit>("cyberpunk::Quit");
+
+/**
+ * The settings that Bevy applies. A selector holds the chosen option's index
+ * (`ui/src/screens/settings/data.ts` has the options, and the defaults again).
+ */
+export type Settings = {
+  /** The volumes, in percent. */
+  readonly master: number;
+  readonly sfx: number;
+  readonly music: number;
+  /** Vertical field of view, degrees. */
+  readonly fov: number;
+  /** Chromatic aberration. */
+  readonly aberration: boolean;
+  /** Depth of field. */
+  readonly focus: boolean;
+  /** Lens flare: the bloom. */
+  readonly flare: boolean;
+  /** Motion blur: 0 = off, 1 = low, 2 = high. */
+  readonly blur: number;
+  /** 1 = unchanged; above 1 lifts the darks, below sinks them. */
+  readonly gamma: number;
+  /** 0 = windowed, 1 = borderless, 2 = fullscreen. */
+  readonly mode: number;
+  /** The windowed size, in [`RESOLUTIONS`]. */
+  readonly resolution: number;
+  readonly vsync: boolean;
+};
+export const Settings = resource<Settings>("cyberpunk::settings::Settings");
+
+/** A UI sound. */
+export type Sfx = "hover" | "click" | "back" | "tab" | "error" | "confirm" | "boot";
 
 export type UVec2 = readonly [number, number];
 

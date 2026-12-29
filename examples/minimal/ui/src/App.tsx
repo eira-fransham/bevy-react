@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 
-// Talk to the Bevy side through the generated, typed client:
+// Read Bevy's World with hooks, and change it by triggering events:
 //
-//   import { bevy } from "./bevy";
-//   bevy.someMessage(payload);            // React → Bevy, fire-and-forget
-//   const reply = await bevy.someRequest(); // React → Bevy, awaited
-//   useEffect(() => bevy.on("someEvent", handle), []); // Bevy → React
+//   import { trigger, useComponent, useResource } from "bevy-react";
+//   import { Health, Heal, Score } from "./bevy";
+//   const score = useResource(Score);
+//   const health = useComponent(Health, player);
+//   trigger(Heal, { entity: player, amount: 10 });
 //
-// Define the channels in Rust with #[react_message] / #[react_request] /
-// #[react_event], then run `npm run bevy:generate` to (re)create src/bevy.ts.
+// Register the types in Rust with `register_react_resource` and its siblings,
+// then run `npm run bevy:generate` to (re)create src/bevy.ts.
 
 export function App() {
   const [count, setCount] = useState(0);

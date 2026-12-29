@@ -1,16 +1,7 @@
-import { bevy } from "./bevy";
-
-/** The UI sounds Bevy synthesizes (`sound.rs`). */
-export type Sfx =
-  | "hover"
-  | "click"
-  | "back"
-  | "tab"
-  | "error"
-  | "confirm"
-  | "boot";
+import { trigger } from "bevy-react";
+import { PlaySfx, type Sfx } from "./bevy";
 
 /** Play a UI sound. */
-export function sfx(name: Sfx) {
-  bevy.sound.play({ name });
+export function sfx(sound: Sfx) {
+  trigger(PlaySfx, sound);
 }

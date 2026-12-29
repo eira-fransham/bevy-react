@@ -14,7 +14,7 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 use bevy::ui::IsDefaultUiCamera;
 
-use crate::dioramas::SetWorld;
+use crate::dioramas::FilmWorld;
 
 /// The camera that films the datascape and draws the UI (the `--shoot`
 /// redirect and the settings find it by this).
@@ -298,8 +298,8 @@ fn spawn_datascape(
 }
 
 /// While a game runs its world covers the screen: stop drawing ours.
-fn hide_while_playing(on: On<SetWorld>, mut root: Single<&mut Visibility, With<Datascape>>) {
-    **root = if on.event().lifepath.is_some() {
+fn hide_while_playing(on: On<FilmWorld>, mut root: Single<&mut Visibility, With<Datascape>>) {
+    **root = if on.0.is_some() {
         Visibility::Hidden
     } else {
         Visibility::Inherited

@@ -1,7 +1,8 @@
 // The settings, tab by tab. Every row with an `id` keeps its value in the
 // store under that id (a selector stores the chosen option's index). Rows
-// marked live in the comments reach Bevy (`useLiveSettings`); the rest are
-// kept and shown, like a menu of a game that isn't running.
+// marked live in the comments are in Bevy's `Settings`, which has the same
+// defaults; the rest are kept and shown, like a menu of a game that isn't
+// running.
 
 import type { SettingValue } from "./store";
 
@@ -67,8 +68,8 @@ const key = (id: string, label: string, def: string): Row => ({
   def,
 });
 
-/** The windowed sizes VIDEO offers (16:9). */
-export const RESOLUTIONS = [
+/** The windowed sizes VIDEO offers (16:9), as `settings.rs` has them. */
+const RESOLUTIONS = [
   "1280x720",
   "1366x768",
   "1600x900",

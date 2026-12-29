@@ -3,6 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
+import { event, resource } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -10,8 +11,6 @@ import {
   removeEventListener as rawRemoveEventListener,
 } from "bevy-react";
 
-export type BenchOp = "Create" | "Append1" | "Append1k" | "Insert1" | "InsertEvery2nd" | "UpdateText1" | "UpdateTextEvery2nd" | "UpdateColor1" | "UpdateColorEvery2nd" | "UpdateTextColor1" | "UpdateTextColorEvery2nd" | "Swap1" | "SwapEvery2nd" | "Remove1" | "RemoveEvery2nd" | "Clear";
-export type BenchStep = { op: BenchOp, n: number, seed: number, };
 export type BloomParams = { radius: number | string, threshold: number, intensity: number, };
 export type BlurParams = { radius: number | string, };
 export type BrightnessParams = { amount: number, };
@@ -199,12 +198,10 @@ export type Resize = WindowSize;
 export type SaturateParams = { amount: number, };
 export type SepiaParams = { amount: number, };
 export type ShadowParams = { color: string, offsetX: number | string, offsetY: number | string, spread: number | string, };
-export type StepDone = { js_ms: number, flush_ms: number, };
 export type WindowSize = { width: number, height: number, };
 
 /** Every `emit` name and the payload type it carries. */
 export interface ReactMessages {
-  "bench.stepDone": StepDone;
   "gamepad.rumble": GamepadRumble;
   "gamepad.stopRumble": GamepadStopRumble;
 }
@@ -217,7 +214,6 @@ export interface ReactRequests {
 
 /** Every Bevy → React event name and the payload it carries. */
 export interface ReactEvents {
-  "bench.runStep": BenchStep;
   gamepadConnected: GamepadConnected;
   gamepadDisconnected: GamepadDisconnected;
   gamepadInput: GamepadInputEvent;
@@ -292,9 +288,6 @@ export const bevy = {
   on,
   addEventListener: on,
   removeEventListener,
-  bench: {
-    stepDone(value: StepDone): void { emit("bench.stepDone", value); },
-  },
   gamepad: {
     getAll(): Promise<Array<GamepadConnectedData>> { return request("gamepad.getAll", null); },
     rumble(value: GamepadRumble): void { emit("gamepad.rumble", value); },
@@ -305,13 +298,42 @@ export const bevy = {
   },
 } as const;
 
+/**
+ * One table operation, a `"create" | …` union in TypeScript.
+ * The table scale rides in [`Op::n`], not in per-scale variants.
+ */
+export type BenchOp = "create" | "append1" | "append1k" | "insert1" | "insertEvery2nd" | "updateText1" | "updateTextEvery2nd" | "updateColor1" | "updateColorEvery2nd" | "updateTextColor1" | "updateTextColorEvery2nd" | "swap1" | "swapEvery2nd" | "remove1" | "removeEvery2nd" | "clear";
+
+/** The benchmark operation that React is to run, once there is one. */
+export type BenchStep = Op | null;
+export const BenchStep = resource<BenchStep>("stress::table_ops::BenchStep");
+
 export type IVec2 = readonly [number, number];
 
 export type IVec3 = readonly [number, number, number];
 
 export type IVec4 = readonly [number, number, number, number];
 
+/**
+ * One benchmark operation. `n` is the table scale this step
+ * belongs to (only `Create` consumes it JS-side; it rides on every step so
+ * samples group by scale). `seed` lets React generate reproducible-yet-varied
+ * row labels per step.
+ */
+export type Op = { readonly op: BenchOp; readonly n: number; readonly seed: number };
+
 export type Quat = readonly [number, number, number, number];
+
+/**
+ * The app finished committing the last step. `js_ms` is the time it
+ * spent in `setState` + the synchronous reconciler commit (this includes
+ * `flush_ms`); `flush_ms` is just the `op_flush` native call — i.e. the
+ * `JSON.stringify` of the op batch + its `serde_json` decode at the boundary.
+ * The op count is read Bevy-side from
+ * [`OpApplyStats`] (React doesn't see the flushed batch size).
+ */
+export type StepDone = { readonly jsMs: number; readonly flushMs: number };
+export const StepDone = event<StepDone>("stress::table_ops::StepDone");
 
 export type UVec2 = readonly [number, number];
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { bevy } from "../../bevy";
+import { trigger } from "bevy-react";
+import { PreviewDifficulty } from "../../bevy";
 import { useDebug, useKeys } from "../../hooks";
 import { sfx } from "../../sound";
 import { DIFFICULTIES } from "../../store";
@@ -21,7 +22,7 @@ export function Difficulty({ character, onChange, next, back }: StepProps) {
     ),
   );
   useEffect(() => {
-    bevy.dioramas.difficulty({ level: hot });
+    trigger(PreviewDifficulty, hot);
   }, [hot]);
   const hover = (i: number) => {
     if (i === hot) return;

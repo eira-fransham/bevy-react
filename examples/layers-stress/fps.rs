@@ -1,11 +1,11 @@
-//! Bevy → React FPS reporting for the layers stress test.
+//! The frame rate, for the layers stress test's readout.
 
 use std::time::Duration;
 
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy::time::common_conditions::on_timer;
-use bevy_react::{ReactAppExt, ReactEvents, react_event};
+use bevy_react::ReactEcsAppExt;
 
 pub struct FpsPlugin;
 
@@ -15,27 +15,22 @@ impl Plugin for FpsPlugin {
         app.add_plugins(FrameTimeDiagnosticsPlugin::default())
             .add_systems(
                 Update,
-                push_fps.run_if(on_timer(Duration::from_millis(250))),
+                measure_fps.run_if(on_timer(Duration::from_millis(250))),
             );
     }
 }
 
 /// Register this module's React bindings (shared with `--export-bindings`).
 pub fn register_bindings(app: &mut App) {
-    app.add_react_event::<FpsSample>();
+    app.init_resource::<Fps>().register_react_resource::<Fps>();
 }
 
-/// Bevy → React: the smoothed FPS reading, ~4x/sec.
-#[react_event(name = "layersStress.fps")]
-struct FpsSample {
-    fps: f64,
-}
+/// Frames per second, smoothed, once there is a measurement.
+#[derive(Resource, Reflect, Default)]
+struct Fps(Option<f64>);
 
-fn push_fps(diagnostics: Res<DiagnosticsStore>, events: ReactEvents) {
-    if let Some(fps) = diagnostics
+fn measure_fps(diagnostics: Res<DiagnosticsStore>, mut fps: ResMut<Fps>) {
+    fps.0 = diagnostics
         .get(&FrameTimeDiagnosticsPlugin::FPS)
-        .and_then(|d| d.smoothed())
-    {
-        events.send(&FpsSample { fps });
-    }
+        .and_then(|d| d.smoothed());
 }

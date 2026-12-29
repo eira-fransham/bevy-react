@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
-import { emit, on, type BenchOp } from "./bevy";
+import { trigger, useResource } from "bevy-react";
+import { BenchStep, StepDone, type BenchOp } from "./bevy";
 import { buildData, type Row } from "./data";
 
 // High-resolution: the core prelude backs `performance.now` with a Rust
@@ -10,23 +11,23 @@ const now = () => performance.now();
 // Interactive control buttons. `n` only matters for `Create` (the table scale);
 // the capture driver owns its own sequence and sends `n` with every step.
 const CONTROLS: { label: string; op: BenchOp; n?: number }[] = [
-  { label: "Create 1,000", op: "Create", n: 1000 },
-  { label: "Create 10,000", op: "Create", n: 10000 },
-  { label: "Append 1", op: "Append1" },
-  { label: "Append 1,000", op: "Append1k" },
-  { label: "Insert 1", op: "Insert1" },
-  { label: "Insert every 2nd", op: "InsertEvery2nd" },
-  { label: "Text 1", op: "UpdateText1" },
-  { label: "Text every 2nd", op: "UpdateTextEvery2nd" },
-  { label: "Color 1", op: "UpdateColor1" },
-  { label: "Color every 2nd", op: "UpdateColorEvery2nd" },
-  { label: "Text color 1", op: "UpdateTextColor1" },
-  { label: "Text color every 2nd", op: "UpdateTextColorEvery2nd" },
-  { label: "Swap 1", op: "Swap1" },
-  { label: "Swap every 2nd", op: "SwapEvery2nd" },
-  { label: "Remove 1", op: "Remove1" },
-  { label: "Remove every 2nd", op: "RemoveEvery2nd" },
-  { label: "Clear", op: "Clear" },
+  { label: "Create 1,000", op: "create", n: 1000 },
+  { label: "Create 10,000", op: "create", n: 10000 },
+  { label: "Append 1", op: "append1" },
+  { label: "Append 1,000", op: "append1k" },
+  { label: "Insert 1", op: "insert1" },
+  { label: "Insert every 2nd", op: "insertEvery2nd" },
+  { label: "Text 1", op: "updateText1" },
+  { label: "Text every 2nd", op: "updateTextEvery2nd" },
+  { label: "Color 1", op: "updateColor1" },
+  { label: "Color every 2nd", op: "updateColorEvery2nd" },
+  { label: "Text color 1", op: "updateTextColor1" },
+  { label: "Text color every 2nd", op: "updateTextColorEvery2nd" },
+  { label: "Swap 1", op: "swap1" },
+  { label: "Swap every 2nd", op: "swapEvery2nd" },
+  { label: "Remove 1", op: "remove1" },
+  { label: "Remove every 2nd", op: "removeEvery2nd" },
+  { label: "Clear", op: "clear" },
 ];
 
 export function App() {
@@ -55,17 +56,17 @@ export function App() {
   // precondition column). `n` is the table scale; only `Create` consumes it.
   const runOp = useCallback((op: BenchOp, n: number, seed: number) => {
     switch (op) {
-      case "Create":
+      case "create":
         setSelected(null);
         setRows(buildData(n, seed));
         break;
-      case "Append1":
+      case "append1":
         setRows((rs) => [...rs, ...buildData(1, seed)]);
         break;
-      case "Append1k":
+      case "append1k":
         setRows((rs) => [...rs, ...buildData(1000, seed)]);
         break;
-      case "Insert1":
+      case "insert1":
         // One fresh row spliced into the middle (an `insertBefore`, not an append).
         setRows((rs) => {
           const c = rs.slice();
@@ -73,7 +74,7 @@ export function App() {
           return c;
         });
         break;
-      case "InsertEvery2nd":
+      case "insertEvery2nd":
         // A fresh row after every complete pair of existing rows → interleaved
         // `insertBefore`s, the mass mid-list insertion case.
         setRows((rs) => {
@@ -86,7 +87,7 @@ export function App() {
           return out;
         });
         break;
-      case "UpdateText1":
+      case "updateText1":
         // Text change on one middle row → new content measure → genuine relayout.
         setRows((rs) => {
           const mid = Math.floor(rs.length / 2);
@@ -95,7 +96,7 @@ export function App() {
           );
         });
         break;
-      case "UpdateTextEvery2nd":
+      case "updateTextEvery2nd":
         // Text change on every 2nd row → new content measure → genuine relayout.
         setRows((rs) =>
           rs.map((r, i) =>
@@ -103,7 +104,7 @@ export function App() {
           ),
         );
         break;
-      case "UpdateColor1":
+      case "updateColor1":
         // Paint-only change on one middle row: only `backgroundColor` moves.
         setRows((rs) => {
           const mid = Math.floor(rs.length / 2);
@@ -114,7 +115,7 @@ export function App() {
           );
         });
         break;
-      case "UpdateColorEvery2nd":
+      case "updateColorEvery2nd":
         // Paint-only change on every 2nd row: only `backgroundColor` moves, no
         // layout field. Toggles between two colors so repeated runs keep changing.
         setRows((rs) =>
@@ -125,7 +126,7 @@ export function App() {
           ),
         );
         break;
-      case "UpdateTextColor1":
+      case "updateTextColor1":
         // Color-only change on one middle row's label `<text>`: only `color`
         // moves — no font field, no content — so the text must not re-shape.
         setRows((rs) => {
@@ -137,7 +138,7 @@ export function App() {
           );
         });
         break;
-      case "UpdateTextColorEvery2nd":
+      case "updateTextColorEvery2nd":
         // Color-only change on every 2nd row's label `<text>`. Toggles between
         // two colors so repeated runs keep changing.
         setRows((rs) =>
@@ -148,7 +149,7 @@ export function App() {
           ),
         );
         break;
-      case "Swap1":
+      case "swap1":
         // Swap two rows far apart (1 and len−2, js-framework-benchmark-style).
         setRows((rs) => {
           if (rs.length < 4) return rs;
@@ -159,7 +160,7 @@ export function App() {
           return c;
         });
         break;
-      case "SwapEvery2nd":
+      case "swapEvery2nd":
         // Swap each adjacent pair — mass keyed moves with a predictable count.
         setRows((rs) => {
           const c = rs.slice();
@@ -171,17 +172,17 @@ export function App() {
           return c;
         });
         break;
-      case "Remove1":
+      case "remove1":
         setRows((rs) => {
           const mid = Math.floor(rs.length / 2);
           return rs.filter((_, i) => i !== mid);
         });
         break;
-      case "RemoveEvery2nd":
+      case "removeEvery2nd":
         // Keeps the even indices (removes the 2nd, 4th, … rows).
         setRows((rs) => rs.filter((_, i) => i % 2 === 0));
         break;
-      case "Clear":
+      case "clear":
         setSelected(null);
         setRows([]);
         break;
@@ -197,19 +198,13 @@ export function App() {
     [runOp],
   );
 
-  // Capture driver: run the op the Bevy side asks for.
-  useEffect(
-    () => on("bench.runStep", ({ op, n, seed }) => perform(op, n, seed, true)),
-    [perform],
-  );
-
   // Stable row-click handler: a per-row inline closure would change identity on
   // every render and defeat `RowView`'s memo (re-rendering the whole table on
   // every commit — at 10k rows that dwarfed the op being measured).
   const select = useCallback((id: number) => setSelected(id), []);
 
   // After every commit, close out a pending op. Driven steps report their JS-side
-  // time back to Bevy (`bench.stepDone`); manual steps update the on-screen readout
+  // time back to Bevy (`StepDone`); manual steps update the on-screen readout
   // (which would itself re-render, so we never do that during a measured drive).
   // Intentionally runs after every commit — a dependency array would defeat the
   // post-commit accounting this effect exists to do.
@@ -223,7 +218,7 @@ export function App() {
       // The bridge stashes the last commit's op_flush (stringify + decode) time.
       const flush = (globalThis as { __bevyReactFlush?: { ms: number } })
         .__bevyReactFlush;
-      emit("bench.stepDone", { js_ms: ms, flush_ms: flush?.ms ?? 0 });
+      trigger(StepDone, { jsMs: ms, flushMs: flush?.ms ?? 0 });
     } else {
       setReadout({ op: p.op, ms, count: rowsRef.current.length });
     }
@@ -231,6 +226,7 @@ export function App() {
 
   return (
     <node style={appStyle}>
+      <Driver perform={perform} />
       <text style={titleStyle}>table-ops · bevy-react</text>
 
       <node style={controlsStyle}>
@@ -397,3 +393,17 @@ const rowSelectedStyle: BevyStyle = {
   padding: 5,
   backgroundColor: SURFACE,
 };
+
+/** Runs each step that Bevy asks for. A component of its own, so that reading
+ *  the step doesn't render the table. */
+function Driver({
+  perform,
+}: {
+  perform: (op: BenchOp, n: number, seed: number, driven: boolean) => void;
+}) {
+  const step = useResource(BenchStep);
+  useEffect(() => {
+    if (step) perform(step.op, step.n, step.seed, true);
+  }, [step, perform]);
+  return null;
+}
