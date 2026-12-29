@@ -7,10 +7,10 @@
 //!   * `shot-nomad`, `shot-streetkid`, `shot-corpo` — the save thumbnails
 //!     (fixed size, rendered once: snapshots);
 //!   * `world` — the game world, full screen, filmed in the chosen
-//!     lifepath's diorama (`dioramas.world`).
+//!     lifepath's diorama (the `FilmWorld` event).
 //!
 //! The worlds: the burning street (`street.rs`, its fire — `blaze.rs` —
-//! following `dioramas.difficulty`), the badlands (`nomad.rs`), the neon
+//! following `PreviewDifficulty`), the badlands (`nomad.rs`), the neon
 //! alley (`alley.rs`) and the Tenkai lobby (`lobby.rs`), each filmed through
 //! HDR, bloom and its own fog. Every world has its own render layer, so no
 //! camera sees another's meshes — and stands far from the others
@@ -18,7 +18,7 @@
 //! ignores render layers: a light reaches every view in its range.
 //!
 //! This module is the plumbing: the table of worlds, their cameras and
-//! targets, and the two messages. The spawn helpers are `ctx.rs`, the few
+//! targets, and the two events. The spawn helpers are `ctx.rs`, the few
 //! things that move `motion.rs`.
 
 mod alley;
