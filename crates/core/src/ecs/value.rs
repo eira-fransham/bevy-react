@@ -645,12 +645,12 @@ mod tests {
     use super::*;
     use crate::ecs::{ReactEcsAppExt, TypeScriptValue};
 
-    /// A beat, which can't be negative.
+    /// A weight, which can't be negative.
     #[derive(Reflect, Clone, Debug, PartialEq)]
     #[reflect(opaque)]
-    struct Beat(f64);
+    struct Weight(f64);
 
-    impl TypeScriptValue for Beat {
+    impl TypeScriptValue for Weight {
         type As = f64;
 
         fn to_typescript(&self) -> f64 {
@@ -661,7 +661,7 @@ mod tests {
             if n.is_finite() && n >= 0.0 {
                 Ok(Self(n))
             } else {
-                Err(format!("{n} is not a beat"))
+                Err(format!("{n} is not a weight"))
             }
         }
     }
@@ -685,7 +685,7 @@ mod tests {
 
     #[derive(Reflect, Debug, PartialEq)]
     struct Everything {
-        beat: Beat,
+        weight: Weight,
         one_field: Newtype,
         two_fields: Two,
         tuple: (u8, String),
@@ -712,19 +712,19 @@ mod tests {
     }
 
     #[derive(Reflect, Debug, PartialEq)]
-    struct Newtype(Beat);
+    struct Newtype(Weight);
 
     #[derive(Reflect, Debug, PartialEq)]
     struct Two(f64, bool);
 
     #[derive(Reflect, Debug, PartialEq)]
-    struct ClipMove {
-        clip: Entity,
-        start: Beat,
+    struct ItemMove {
+        item: Entity,
+        start: Weight,
     }
 
     #[derive(Event, Reflect, Debug, PartialEq)]
-    struct MoveClips(Vec<ClipMove>);
+    struct MoveItems(Vec<ItemMove>);
 
     #[derive(Reflect, Debug, PartialEq)]
     struct Counts {
@@ -734,7 +734,7 @@ mod tests {
 
     fn registry() -> TypeScriptRegistry {
         let mut app = App::new();
-        app.register_typescript_value::<Beat>();
+        app.register_typescript_value::<Weight>();
         app.world_mut()
             .remove_resource::<TypeScriptRegistry>()
             .unwrap()
@@ -761,8 +761,8 @@ mod tests {
     #[test]
     fn every_supported_shape_survives_a_round_trip() {
         let everything = Everything {
-            beat: Beat(1.25),
-            one_field: Newtype(Beat(0.1)),
+            weight: Weight(1.25),
+            one_field: Newtype(Weight(0.1)),
             two_fields: Two(-0.5, false),
             tuple: (7, "x".into()),
             marker: Marker,
@@ -799,7 +799,7 @@ mod tests {
             awkward: "\u{1}5".into(),
             cow: "\u{1}\u{1}".into(),
             letter: '\u{1}',
-            name: Name::new("Bass"),
+            name: Name::new("Backpack"),
         };
         let back: Everything = read(&write(&everything)).unwrap();
         assert!(back.nan.is_nan());
@@ -830,7 +830,7 @@ mod tests {
         );
         assert_eq!(write(&Edge::Start), r#""start""#);
         assert_eq!(write(&Marker), "true");
-        assert_eq!(write(&Newtype(Beat(2.0))), "2.0");
+        assert_eq!(write(&Newtype(Weight(2.0))), "2.0");
         assert_eq!(write(&Two(1.5, true)), "[1.5,true]");
         assert_eq!(write(&f64::NAN), r#""\u0001NaN""#);
         assert_eq!(write(&String::from("\u{1}5")), r#""\u0001\u00015""#);
@@ -838,18 +838,18 @@ mod tests {
 
     #[test]
     fn bad_values_are_refused_by_name() {
-        let clip = format!("\\u0001{}", far_entity().to_bits());
+        let item = format!("\\u0001{}", far_entity().to_bits());
         let moves = |start: &str| {
-            read::<MoveClips>(&format!(r#"[{{"clip":"{clip}"{start}}}]"#)).unwrap_err()
+            read::<MoveItems>(&format!(r#"[{{"item":"{item}"{start}}}]"#)).unwrap_err()
         };
         assert_eq!(
             moves(r#","start":-1"#),
-            "MoveClips[0].start: -1 is not a beat"
+            "MoveItems[0].start: -1 is not a weight"
         );
-        assert_eq!(moves(""), "MoveClips[0].start: missing");
+        assert_eq!(moves(""), "MoveItems[0].start: missing");
         assert_eq!(
             moves(r#","start":null"#),
-            "MoveClips[0].start: null is not a number"
+            "MoveItems[0].start: null is not a number"
         );
 
         let counts = |json| read::<Counts>(json).unwrap_err();
@@ -908,11 +908,11 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "MoveClips is already registered as an event")]
+    #[should_panic(expected = "MoveItems is already registered as an event")]
     fn a_type_cannot_be_registered_as_two_kinds() {
         let mut registry = TypeScriptRegistry::default();
-        let info = MoveClips::type_info();
-        assert_eq!(info.type_id(), TypeId::of::<MoveClips>());
+        let info = MoveItems::type_info();
+        assert_eq!(info.type_id(), TypeId::of::<MoveItems>());
         let nothing = |_: &mut World, _: Box<dyn PartialReflect>| Ok(());
         registry.add(info, Use::Event(nothing));
         registry.add(info, Use::Event(nothing));

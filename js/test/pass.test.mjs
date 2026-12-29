@@ -217,7 +217,7 @@ test("entities survive nested in props and events", async () => {
       small: 5n,
       big,
       nested: { ids: [5n, big] },
-      onClick: () => lib.trigger(Move, { clips: [big], count: 5n }),
+      onClick: () => lib.trigger(Move, { items: [big], count: 5n }),
     });
   }
   start(lib.createElement(App));
@@ -226,7 +226,7 @@ test("entities survive nested in props and events", async () => {
   assert.equal(props.big, `\u0001${big}`);
   assert.deepEqual(props.nested, { ids: [5, `\u0001${big}`] });
   click();
-  assert.deepEqual(world.sent[0].value, { clips: [big], count: 5n });
+  assert.deepEqual(world.sent[0].value, { items: [big], count: 5n });
 });
 
 test("values survive encoding", async () => {

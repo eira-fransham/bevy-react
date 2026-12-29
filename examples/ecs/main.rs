@@ -1,10 +1,19 @@
+#[cfg(not(target_arch = "wasm32"))]
+mod bench;
+
 use bevy::prelude::*;
 use bevy_react::prelude::*;
 
 fn main() {
     let mut args = std::env::args().skip(1);
+    let command = args.next();
+    #[cfg(not(target_arch = "wasm32"))]
+    if command.as_deref() == Some("--bench") {
+        bench::run();
+        return;
+    }
     // `npm run bevy:generate -w ecs`.
-    if args.next().as_deref() == Some("--export-bindings") {
+    if command.as_deref() == Some("--export-bindings") {
         let path = args
             .next()
             .expect("--export-bindings requires an output path");

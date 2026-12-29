@@ -386,12 +386,12 @@ mod tests {
     use super::*;
     use crate::ecs::{ReactEcsAppExt, TypeScriptValue};
 
-    /// A beat.
+    /// A slot.
     #[derive(Reflect, Clone)]
     #[reflect(opaque)]
-    struct Beat(f64);
+    struct Slot(f64);
 
-    impl TypeScriptValue for Beat {
+    impl TypeScriptValue for Slot {
         type As = f64;
 
         fn to_typescript(&self) -> f64 {
@@ -403,11 +403,11 @@ mod tests {
         }
     }
 
-    /// A clip's extent.
+    /// An item's extent.
     #[derive(Component, Reflect)]
-    struct ClipSpan {
-        start: Beat,
-        end: Beat,
+    struct ItemSpan {
+        start: Slot,
+        end: Slot,
     }
 
     #[derive(Reflect)]
@@ -417,31 +417,31 @@ mod tests {
     }
 
     #[derive(Reflect)]
-    enum Join {
+    enum Fixing {
         None,
-        Cut(Edge),
-        Fade { with: Entity, before_edge: f32 },
+        Snapped(Edge),
+        Tied { with: Entity, rope_length: f32 },
     }
 
     #[derive(Component, Reflect)]
-    struct Clips(Vec<Entity>);
+    struct Items(Vec<Entity>);
 
     #[derive(Component, Reflect)]
-    struct Warped;
+    struct Equipped;
 
     #[derive(Resource, Reflect)]
-    struct Playing(bool);
+    struct Paused(bool);
 
-    /// Trims a clip.
+    /// Moves the ends of an item.
     ///
-    /// Its joins stay.
+    /// Its fixings stay.
     #[derive(EntityEvent, Reflect)]
-    struct Trim {
+    struct Resize {
         entity: Entity,
         /// Which end moves.
         edge: Edge,
         note: Option<String>,
-        joins: Vec<Option<Join>>,
+        fixings: Vec<Option<Fixing>>,
     }
 
     #[derive(Message, Reflect)]
@@ -453,7 +453,7 @@ mod tests {
 
     fn rendered(register: impl FnOnce(&mut App)) -> Result<EcsTypes, Vec<String>> {
         let mut app = App::new();
-        app.register_typescript_value::<Beat>();
+        app.register_typescript_value::<Slot>();
         register(&mut app);
         let taken = BTreeSet::from(["ReactEvents".to_string()]);
         render(app.world().resource::<TypeScriptRegistry>(), &taken)
@@ -462,11 +462,11 @@ mod tests {
     #[test]
     fn declares_types_and_descriptors() {
         let types = rendered(|app| {
-            app.register_typescript_component::<ClipSpan>()
-                .register_typescript_component::<Clips>()
-                .register_typescript_component::<Warped>()
-                .register_typescript_resource::<Playing>()
-                .register_typescript_event::<Trim>()
+            app.register_typescript_component::<ItemSpan>()
+                .register_typescript_component::<Items>()
+                .register_typescript_component::<Equipped>()
+                .register_typescript_resource::<Paused>()
+                .register_typescript_event::<Resize>()
                 .register_typescript_message::<Counted>();
         })
         .unwrap();
@@ -475,45 +475,45 @@ mod tests {
             "import { component, event, message, resource, type Entity } from \"bevy-react\";\n"
         );
         let expected = r#"
-/** A beat. */
-export type Beat = number;
-
-/** A clip's extent. */
-export type ClipSpan = { readonly start: Beat; readonly end: Beat };
-export const ClipSpan = component<ClipSpan>("bevy_react_core::ecs::types::tests::ClipSpan");
-
-export type Clips = readonly Entity[];
-export const Clips = component<Clips>("bevy_react_core::ecs::types::tests::Clips");
-
 export type Counted = { readonly total: bigint; readonly pair: readonly [number, readonly [number, number]]; readonly rows: readonly (readonly boolean[])[] };
 export const Counted = message<Counted>("bevy_react_core::ecs::types::tests::Counted");
 
 export type Edge = "start" | "end";
 
-export type Join =
-  | { readonly kind: "none" }
-  | { readonly kind: "cut"; readonly value: Edge }
-  | { readonly kind: "fade"; readonly with: Entity; readonly beforeEdge: number };
+export type Equipped = true;
+export const Equipped = component<Equipped>("bevy_react_core::ecs::types::tests::Equipped");
 
-export type Playing = boolean;
-export const Playing = resource<Playing>("bevy_react_core::ecs::types::tests::Playing");
+export type Fixing =
+  | { readonly kind: "none" }
+  | { readonly kind: "snapped"; readonly value: Edge }
+  | { readonly kind: "tied"; readonly with: Entity; readonly ropeLength: number };
+
+/** An item's extent. */
+export type ItemSpan = { readonly start: Slot; readonly end: Slot };
+export const ItemSpan = component<ItemSpan>("bevy_react_core::ecs::types::tests::ItemSpan");
+
+export type Items = readonly Entity[];
+export const Items = component<Items>("bevy_react_core::ecs::types::tests::Items");
+
+export type Paused = boolean;
+export const Paused = resource<Paused>("bevy_react_core::ecs::types::tests::Paused");
 
 /**
- * Trims a clip.
+ * Moves the ends of an item.
  *
- * Its joins stay.
+ * Its fixings stay.
  */
-export type Trim = {
+export type Resize = {
   readonly entity: Entity;
   /** Which end moves. */
   readonly edge: Edge;
   readonly note: string | null;
-  readonly joins: readonly (Join | null)[];
+  readonly fixings: readonly (Fixing | null)[];
 };
-export const Trim = event<Trim>("bevy_react_core::ecs::types::tests::Trim");
+export const Resize = event<Resize>("bevy_react_core::ecs::types::tests::Resize");
 
-export type Warped = true;
-export const Warped = component<Warped>("bevy_react_core::ecs::types::tests::Warped");
+/** A slot. */
+export type Slot = number;
 "#;
         assert_eq!(types.body, expected, "\n{}", types.body);
     }
@@ -521,12 +521,12 @@ export const Warped = component<Warped>("bevy_react_core::ecs::types::tests::War
     #[test]
     fn output_does_not_depend_on_registration_order() {
         let one = rendered(|app| {
-            app.register_typescript_component::<ClipSpan>()
-                .register_typescript_event::<Trim>();
+            app.register_typescript_component::<ItemSpan>()
+                .register_typescript_event::<Resize>();
         });
         let other = rendered(|app| {
-            app.register_typescript_event::<Trim>()
-                .register_typescript_component::<ClipSpan>();
+            app.register_typescript_event::<Resize>()
+                .register_typescript_component::<ItemSpan>();
         });
         assert_eq!(one, other);
     }
@@ -540,7 +540,7 @@ export const Warped = component<Warped>("bevy_react_core::ecs::types::tests::War
         use bevy::prelude::*;
 
         #[derive(Component, Reflect)]
-        pub struct Warped(pub f32);
+        pub struct Equipped(pub f32);
     }
 
     #[test]
@@ -566,8 +566,8 @@ export const Warped = component<Warped>("bevy_react_core::ecs::types::tests::War
                 .register_typescript_resource::<ReactEvents>()
                 .register_typescript_component::<Twice>()
                 .register_typescript_component::<Kinds>()
-                .register_typescript_component::<Warped>()
-                .register_typescript_component::<other::Warped>();
+                .register_typescript_component::<Equipped>()
+                .register_typescript_component::<other::Equipped>();
         })
         .unwrap_err();
         let has = |parts: &[&str]| {
@@ -581,7 +581,7 @@ export const Warped = component<Warped>("bevy_react_core::ecs::types::tests::War
         has(&["`bevy.ts` already has a type ReactEvents"]);
         has(&["Twice: ", "`null`"]);
         has(&["Kinds.one.kind: "]);
-        has(&["tests::Warped", "other::Warped", "both called Warped"]);
+        has(&["tests::Equipped", "other::Equipped", "both called Equipped"]);
         assert_eq!(errors.len(), 6, "{errors:#?}");
     }
 }

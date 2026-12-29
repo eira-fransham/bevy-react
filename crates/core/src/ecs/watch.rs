@@ -164,15 +164,15 @@ mod tests {
     struct Label(String);
 
     #[derive(Component, Reflect)]
-    #[relationship_target(relationship = OnTrack)]
-    struct Clips(Vec<Entity>);
+    #[relationship_target(relationship = InBag)]
+    struct Items(Vec<Entity>);
 
     #[derive(Component)]
-    #[relationship(relationship_target = Clips)]
-    struct OnTrack(Entity);
+    #[relationship(relationship_target = Items)]
+    struct InBag(Entity);
 
     #[derive(Resource, Reflect)]
-    struct Playing(bool);
+    struct Paused(bool);
 
     const NONE: [u32; 0] = [];
 
@@ -185,8 +185,8 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.register_typescript_component::<Label>()
-                .register_typescript_component::<Clips>()
-                .register_typescript_resource::<Playing>();
+                .register_typescript_component::<Items>()
+                .register_typescript_resource::<Paused>();
             Self {
                 world: std::mem::take(app.world_mut()),
                 watches: Watches::default(),
@@ -224,15 +224,15 @@ mod tests {
     #[test]
     fn reports_a_change_once_until_it_is_read_again() {
         let mut f = Fixture::new();
-        let entity = f.world.spawn(label("Bass")).id();
-        let other = f.world.spawn(label("Drums")).id();
+        let entity = f.world.spawn(label("Backpack")).id();
+        let other = f.world.spawn(label("Satchel")).id();
         let (watch, quiet) = (f.watch_on::<Label>(entity), f.watch_on::<Label>(other));
         assert_eq!(f.changed(), NONE, "nothing was read yet");
-        assert_eq!(f.read(watch).as_deref(), Some("\"Bass\""));
+        assert_eq!(f.read(watch).as_deref(), Some("\"Backpack\""));
         f.read(quiet);
         assert_eq!(f.changed(), NONE);
 
-        f.world.get_mut::<Label>(entity).unwrap().0 = "Keys".into();
+        f.world.get_mut::<Label>(entity).unwrap().0 = "Pouch".into();
         assert_eq!(f.changed(), [watch]);
         f.world.get_mut::<Label>(entity).unwrap().0 = "Strings".into();
         assert_eq!(f.changed(), NONE, "it wasn't read since");
@@ -248,7 +248,7 @@ mod tests {
     #[test]
     fn reports_removal_despawning_and_return() {
         let mut f = Fixture::new();
-        let entity = f.world.spawn(label("Bass")).id();
+        let entity = f.world.spawn(label("Backpack")).id();
         let watch = f.watch_on::<Label>(entity);
         f.read(watch);
         f.world.entity_mut(entity).remove::<Label>();
@@ -256,13 +256,13 @@ mod tests {
         assert_eq!(f.read(watch), None);
         assert_eq!(f.changed(), NONE);
 
-        f.world.entity_mut(entity).insert(label("Bass"));
+        f.world.entity_mut(entity).insert(label("Backpack"));
         assert_eq!(f.changed(), [watch]);
         f.read(watch);
 
         // Gone and back between two checks.
         f.world.entity_mut(entity).remove::<Label>();
-        f.world.entity_mut(entity).insert(label("Bass"));
+        f.world.entity_mut(entity).insert(label("Backpack"));
         assert_eq!(f.changed(), [watch]);
         f.read(watch);
 
@@ -274,16 +274,16 @@ mod tests {
     #[test]
     fn reports_a_relationship_when_an_entity_joins_or_leaves() {
         let mut f = Fixture::new();
-        let track = f.world.spawn_empty().id();
-        let watch = f.watch_on::<Clips>(track);
+        let bag = f.world.spawn_empty().id();
+        let watch = f.watch_on::<Items>(bag);
         assert_eq!(f.read(watch), None);
-        let clip = f.world.spawn(OnTrack(track)).id();
+        let item = f.world.spawn(InBag(bag)).id();
         assert_eq!(f.changed(), [watch]);
-        assert_eq!(f.read(watch), Some(format!("[{}]", json(clip))));
-        let second = f.world.spawn(OnTrack(track)).id();
+        assert_eq!(f.read(watch), Some(format!("[{}]", json(item))));
+        let second = f.world.spawn(InBag(bag)).id();
         assert_eq!(f.changed(), [watch]);
         f.read(watch);
-        f.world.despawn(clip);
+        f.world.despawn(item);
         assert_eq!(f.changed(), [watch]);
         assert_eq!(f.read(watch), Some(format!("[{}]", json(second))));
     }
@@ -291,17 +291,17 @@ mod tests {
     #[test]
     fn follows_a_resource_and_the_single_entity() {
         let mut f = Fixture::new();
-        let playing = f.watch::<Playing>("resource");
-        assert_eq!(f.read(playing), None);
-        f.world.insert_resource(Playing(false));
-        assert_eq!(f.changed(), [playing]);
-        assert_eq!(f.read(playing).as_deref(), Some("false"));
-        f.world.resource_mut::<Playing>().0 = true;
-        assert_eq!(f.changed(), [playing]);
-        assert_eq!(f.read(playing).as_deref(), Some("true"));
-        f.world.remove_resource::<Playing>();
-        assert_eq!(f.changed(), [playing]);
-        assert_eq!(f.read(playing), None);
+        let paused = f.watch::<Paused>("resource");
+        assert_eq!(f.read(paused), None);
+        f.world.insert_resource(Paused(false));
+        assert_eq!(f.changed(), [paused]);
+        assert_eq!(f.read(paused).as_deref(), Some("false"));
+        f.world.resource_mut::<Paused>().0 = true;
+        assert_eq!(f.changed(), [paused]);
+        assert_eq!(f.read(paused).as_deref(), Some("true"));
+        f.world.remove_resource::<Paused>();
+        assert_eq!(f.changed(), [paused]);
+        assert_eq!(f.read(paused), None);
 
         let only = f.watch::<Label>("single");
         assert_eq!(f.read(only), None);
@@ -311,7 +311,7 @@ mod tests {
         f.world.get_mut::<Label>(first).unwrap().0 = "b".into();
         assert_eq!(f.changed(), NONE, "it is the same entity");
         // In another archetype.
-        let second = f.world.spawn((label("c"), Clips(vec![]))).id();
+        let second = f.world.spawn((label("c"), Items(vec![]))).id();
         assert_eq!(f.changed(), [only]);
         assert_eq!(f.read(only), None, "there are two");
         f.world.despawn(first);
@@ -326,7 +326,7 @@ mod tests {
         let mut watches = Watches::default();
         for (target, path) in [
             ("1", "nowhere::Nothing"),
-            ("1", Playing::type_path()),
+            ("1", Paused::type_path()),
             ("resource", Label::type_path()),
             ("bogus", Label::type_path()),
         ] {

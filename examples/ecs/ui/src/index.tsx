@@ -10,96 +10,94 @@ import {
   type Entity,
 } from "bevy-react";
 import {
-  Clips,
-  Composition,
-  MoveClip,
-  Playing,
+  Items,
+  Inventory,
+  MoveItem,
+  Paused,
   Rename,
   Span,
-  TrackName,
-  Tracks,
+  BagName,
+  Bags,
 } from "./bevy";
 
-const PIXELS_PER_BEAT = 12;
-const TRACK_HEIGHT = 40;
+const SLOT_WIDTH = 12;
+const BAG_HEIGHT = 40;
 
 function App() {
-  const composition = useSingle(Composition);
-  const playing = useResource(Playing);
+  const inventory = useSingle(Inventory);
+  const paused = useResource(Paused);
   const [moves, setMoves] = useState(0);
   const onMove = useCallback(() => setMoves((n) => n + 1), []);
   return (
     <node
       style={{ width: "100%", flexDirection: "column", padding: 16, gap: 4 }}
     >
-      <text name="status">{`${playing ? "Playing" : "Stopped"}, moved: ${moves}`}</text>
-      {composition !== undefined && (
-        <TrackList composition={composition} onMove={onMove} />
+      <text name="status">{`${paused ? "Paused" : "Running"}, moved: ${moves}`}</text>
+      {inventory !== undefined && (
+        <BagList inventory={inventory} onMove={onMove} />
       )}
     </node>
   );
 }
 
-function TrackList({
-  composition,
+function BagList({
+  inventory,
   onMove,
 }: {
-  composition: Entity;
+  inventory: Entity;
   onMove: () => void;
 }) {
-  const tracks = useRelationship(Tracks, composition);
-  return tracks.map((track) => (
-    <Track key={track} track={track} onMove={onMove} />
-  ));
+  const bags = useRelationship(Bags, inventory);
+  return bags.map((bag) => <Bag key={bag} bag={bag} onMove={onMove} />);
 }
 
-function Track({ track, onMove }: { track: Entity; onMove: () => void }) {
-  const name = useComponent(TrackName, track);
-  const clips = useRelationship(Clips, track);
+function Bag({ bag, onMove }: { bag: Entity; onMove: () => void }) {
+  const name = useComponent(BagName, bag);
+  const items = useRelationship(Items, bag);
   return (
-    <node style={{ height: TRACK_HEIGHT, alignItems: "center" }}>
+    <node style={{ height: BAG_HEIGHT, alignItems: "center" }}>
       <button
-        name={`rename ${track}`}
+        name={`rename ${bag}`}
         style={{ width: 120 }}
-        onClick={() => trigger(Rename, { entity: track, name: `${name}!` })}
+        onClick={() => trigger(Rename, { entity: bag, name: `${name}!` })}
       >
-        <text name={`track ${track}`}>{name}</text>
+        <text name={`bag ${bag}`}>{name}</text>
       </button>
       <node style={{ height: "100%", flexGrow: 1 }}>
-        {clips.map((clip) => (
-          <Clip key={clip} clip={clip} track={track} onMove={onMove} />
+        {items.map((item) => (
+          <Item key={item} item={item} bag={bag} onMove={onMove} />
         ))}
       </node>
     </node>
   );
 }
 
-/** Moves by one beat when it is clicked. */
-const Clip = memo(function Clip({
-  clip,
-  track,
+/** Moves by one slot when it is clicked. */
+const Item = memo(function Item({
+  item,
+  bag,
   onMove,
 }: {
-  clip: Entity;
-  track: Entity;
+  item: Entity;
+  bag: Entity;
   onMove: () => void;
 }) {
-  const span = useComponent(Span, clip);
+  const span = useComponent(Span, item);
   if (!span) return null;
   return (
     <node
-      name={`clip ${clip}`}
+      name={`item ${item}`}
       style={{
         positionType: "absolute",
-        left: span.start * PIXELS_PER_BEAT,
-        width: (span.end - span.start) * PIXELS_PER_BEAT,
-        height: TRACK_HEIGHT - 4,
+        left: span.start * SLOT_WIDTH,
+        width: (span.end - span.start) * SLOT_WIDTH,
+        height: BAG_HEIGHT - 4,
         backgroundColor: "#4a90d9",
         borderRadius: 4,
       }}
       onClick={() => {
-        const start = world.get(Span, clip)!.start + 1;
-        trigger(MoveClip, { clip, track, start });
+        const start = world.get(Span, item)!.start + 1;
+        trigger(MoveItem, { item, bag, start });
         onMove();
       }}
     />

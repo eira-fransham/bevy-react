@@ -9,19 +9,19 @@ import type { Entity } from "./values";
 
 type Span = { readonly start: number; readonly end: number };
 const Span = component<Span>("Span");
-const TrackName = component<string>("TrackName");
-const Tracks = component<readonly Entity[]>("Tracks");
-const Warped = component<true>("Warped");
-const Playing = resource<boolean>("Playing");
-const Move = event<{ readonly clip: Entity }>("Move");
+const BagName = component<string>("BagName");
+const Bags = component<readonly Entity[]>("Bags");
+const Equipped = component<true>("Equipped");
+const Paused = resource<boolean>("Paused");
+const Move = event<{ readonly item: Entity }>("Move");
 const Undo = event<true>("Undo");
-const SetPlaying = event<boolean>("SetPlaying");
+const SetPaused = event<boolean>("SetPaused");
 const Seek = message<number>("Seek");
 
 export function Reads({ entity }: { entity: Entity }) {
-  const name: string | undefined = useComponent(TrackName, entity);
-  const tracks: readonly Entity[] = useRelationship(Tracks, entity);
-  const row = useQuery([Span, TrackName], entity);
+  const name: string | undefined = useComponent(BagName, entity);
+  const bags: readonly Entity[] = useRelationship(Bags, entity);
+  const row = useQuery([Span, BagName], entity);
   if (row) {
     const [span, title] = row;
     const all: [number, string] = [span.start, title];
@@ -36,30 +36,30 @@ export function Reads({ entity }: { entity: Entity }) {
   );
 
   // @ts-expect-error a plain bigint isn't an entity
-  useComponent(TrackName, 5n);
+  useComponent(BagName, 5n);
   // @ts-expect-error the component may be missing
   void useComponent(Span, entity).start;
   // @ts-expect-error its values can't be changed
   useWorld((world) => (world.get(Span, entity)!.start = 1), []);
   // @ts-expect-error a resource isn't a component
-  useComponent(Playing, entity);
+  useComponent(Paused, entity);
   // @ts-expect-error this component isn't a relationship
-  useRelationship(TrackName, entity);
-  void [name, tracks, length];
+  useRelationship(BagName, entity);
+  void [name, bags, length];
 }
 
-export function sends(clip: Entity) {
-  trigger(Move, { clip });
+export function sends(item: Entity) {
+  trigger(Move, { item });
   trigger(Undo);
-  trigger(SetPlaying, true);
+  trigger(SetPaused, true);
   write(Seek, 1);
 
   // @ts-expect-error a component can't be triggered
-  trigger(TrackName, "Bass");
+  trigger(BagName, "Backpack");
   // @ts-expect-error it needs a value
   trigger(Move);
   // @ts-expect-error a boolean isn't a marker
-  trigger(SetPlaying);
+  trigger(SetPaused);
   // @ts-expect-error a message is written
   trigger(Seek, 1);
   // @ts-expect-error an event is triggered
@@ -67,12 +67,12 @@ export function sends(clip: Entity) {
 }
 
 export function spawns(world: TestWorld) {
-  world.spawn([TrackName, "Bass"], [Warped, true]);
+  world.spawn([BagName, "Backpack"], [Equipped, true]);
   world.spawn([Span, { start: 0, end: 1 }]);
   // @ts-expect-error the value has the wrong type
-  world.spawn([TrackName, 5]);
+  world.spawn([BagName, 5]);
   // @ts-expect-error the value lacks a field
-  world.spawn([TrackName, "Bass"], [Span, { start: 0 }]);
+  world.spawn([BagName, "Backpack"], [Span, { start: 0 }]);
   // @ts-expect-error the value has the wrong type
-  world.insertResource(Playing, "yes");
+  world.insertResource(Paused, "yes");
 }

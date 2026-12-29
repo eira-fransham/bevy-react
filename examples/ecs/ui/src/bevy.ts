@@ -298,35 +298,35 @@ export const bevy = {
   },
 } as const;
 
-/** A position or a length in beats. Never negative. */
-export type Beat = number;
+export type BagName = string;
+export const BagName = component<BagName>("ecs::BagName");
 
-/** The clips on a track, in no particular order. */
-export type Clips = readonly Entity[];
-export const Clips = component<Clips>("ecs::Clips");
+/** An inventory's bags. */
+export type Bags = readonly Entity[];
+export const Bags = component<Bags>("ecs::Bags");
 
 /** What everything else belongs to. */
-export type Composition = true;
-export const Composition = component<Composition>("ecs::Composition");
+export type Inventory = true;
+export const Inventory = component<Inventory>("ecs::Inventory");
 
-/** Moves a clip to another place, and maybe to another track. */
-export type MoveClip = { readonly clip: Entity; readonly track: Entity; readonly start: Beat };
-export const MoveClip = event<MoveClip>("ecs::MoveClip");
+/** The items in a bag, in no particular order. */
+export type Items = readonly Entity[];
+export const Items = component<Items>("ecs::Items");
 
-export type Playing = boolean;
-export const Playing = resource<Playing>("ecs::Playing");
+/** Moves an item to another place, and maybe to another bag. */
+export type MoveItem = { readonly item: Entity; readonly bag: Entity; readonly start: Slot };
+export const MoveItem = event<MoveItem>("ecs::MoveItem");
 
-/** Renames a track. */
+export type Paused = boolean;
+export const Paused = resource<Paused>("ecs::Paused");
+
+/** Renames a bag. */
 export type Rename = { readonly entity: Entity; readonly name: string };
 export const Rename = event<Rename>("ecs::Rename");
 
-/** Where a clip lies on its track. */
-export type Span = { readonly start: Beat; readonly end: Beat };
+/** A position or a length in slots. Never negative. */
+export type Slot = number;
+
+/** Where an item lies in its bag. */
+export type Span = { readonly start: Slot; readonly end: Slot };
 export const Span = component<Span>("ecs::Span");
-
-export type TrackName = string;
-export const TrackName = component<TrackName>("ecs::TrackName");
-
-/** A composition's tracks. */
-export type Tracks = readonly Entity[];
-export const Tracks = component<Tracks>("ecs::Tracks");

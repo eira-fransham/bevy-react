@@ -1,80 +1,86 @@
-//! Tracks of clips that live in the ECS, drawn by React components that read
+//! Bags of items that live in the ECS, drawn by React components that read
 //! them there.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use bevy::camera::NormalizedRenderTarget;
+use bevy::ecs::system::RunSystemOnce;
+use bevy::picking::backend::HitData;
+use bevy::picking::events::{Pointer, PointerClick};
+use bevy::picking::pointer::{Location, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy_react::ecs::TypeScriptValue;
 use bevy_react::prelude::*;
 
-const TRACKS: usize = 8;
-const CLIPS: usize = 50;
+const BAGS: usize = 8;
+const ITEMS: usize = 50;
 
-/// A position or a length in beats. Never negative.
+/// A position or a length in slots. Never negative.
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
 #[reflect(opaque)]
-pub struct Beat(pub f64);
+pub struct Slot(pub f64);
 
-impl TypeScriptValue for Beat {
+impl TypeScriptValue for Slot {
     type As = f64;
 
     fn to_typescript(&self) -> f64 {
         self.0
     }
 
-    fn from_typescript(beats: f64) -> Result<Self, String> {
-        if beats >= 0.0 && beats.is_finite() {
-            Ok(Self(beats))
+    fn from_typescript(slots: f64) -> Result<Self, String> {
+        if slots >= 0.0 && slots.is_finite() {
+            Ok(Self(slots))
         } else {
-            Err(format!("{beats} is not a beat"))
+            Err(format!("{slots} is not a slot"))
         }
     }
 }
 
 /// What everything else belongs to.
 #[derive(Component, Reflect, Default)]
-pub struct Composition;
+pub struct Inventory;
 
-/// A composition's tracks.
+/// An inventory's bags.
 #[derive(Component, Reflect)]
-#[relationship_target(relationship = TrackOf, linked_spawn)]
-pub struct Tracks(Vec<Entity>);
+#[relationship_target(relationship = BagOf, linked_spawn)]
+pub struct Bags(Vec<Entity>);
 
 #[derive(Component)]
-#[relationship(relationship_target = Tracks)]
-pub struct TrackOf(pub Entity);
+#[relationship(relationship_target = Bags)]
+pub struct BagOf(pub Entity);
 
 #[derive(Component, Reflect, Clone)]
-pub struct TrackName(pub String);
+pub struct BagName(pub String);
 
-/// The clips on a track, in no particular order.
+/// The items in a bag, in no particular order.
 #[derive(Component, Reflect)]
-#[relationship_target(relationship = OnTrack, linked_spawn)]
-pub struct Clips(Vec<Entity>);
+#[relationship_target(relationship = InBag, linked_spawn)]
+pub struct Items(Vec<Entity>);
 
 #[derive(Component)]
-#[relationship(relationship_target = Clips)]
-pub struct OnTrack(pub Entity);
+#[relationship(relationship_target = Items)]
+pub struct InBag(pub Entity);
 
-/// Where a clip lies on its track.
+/// Where an item lies in its bag.
 #[derive(Component, Reflect, Clone, Copy, Debug, PartialEq)]
 pub struct Span {
-    pub start: Beat,
-    pub end: Beat,
+    pub start: Slot,
+    pub end: Slot,
 }
 
 #[derive(Resource, Reflect, Default)]
-pub struct Playing(pub bool);
+pub struct Paused(pub bool);
 
-/// Moves a clip to another place, and maybe to another track.
+/// Moves an item to another place, and maybe to another bag.
 #[derive(Event, Reflect, Clone, Debug)]
-pub struct MoveClip {
-    pub clip: Entity,
-    pub track: Entity,
-    pub start: Beat,
+pub struct MoveItem {
+    pub item: Entity,
+    pub bag: Entity,
+    pub start: Slot,
 }
 
-/// Renames a track.
+/// Renames a bag.
 #[derive(EntityEvent, Reflect, Clone, Debug)]
 pub struct Rename {
     pub entity: Entity,
@@ -83,55 +89,55 @@ pub struct Rename {
 
 /// Everything that `ui/src/bevy.ts` describes.
 pub fn register_types(app: &mut App) {
-    app.register_typescript_value::<Beat>()
-        .register_typescript_component::<Composition>()
-        .register_typescript_component::<Tracks>()
-        .register_typescript_component::<TrackName>()
-        .register_typescript_component::<Clips>()
+    app.register_typescript_value::<Slot>()
+        .register_typescript_component::<Inventory>()
+        .register_typescript_component::<Bags>()
+        .register_typescript_component::<BagName>()
+        .register_typescript_component::<Items>()
         .register_typescript_component::<Span>()
-        .register_typescript_resource::<Playing>()
-        .register_typescript_event::<MoveClip>()
+        .register_typescript_resource::<Paused>()
+        .register_typescript_event::<MoveItem>()
         .register_typescript_event::<Rename>();
 }
 
-/// The model: a composition, and the observers that change it.
+/// The model: an inventory, and the observers that change it.
 pub fn model(app: &mut App) {
     register_types(app);
-    app.init_resource::<Playing>()
-        .add_systems(Startup, spawn_composition)
+    app.init_resource::<Paused>()
+        .add_systems(Startup, spawn_inventory)
         .add_observer(
-            |event: On<MoveClip>, mut spans: Query<&mut Span>, mut commands: Commands| {
-                let Ok(mut span) = spans.get_mut(event.clip) else {
+            |event: On<MoveItem>, mut spans: Query<&mut Span>, mut commands: Commands| {
+                let Ok(mut span) = spans.get_mut(event.item) else {
                     return;
                 };
                 let length = span.end.0 - span.start.0;
                 span.start = event.start;
-                span.end = Beat(event.start.0 + length);
-                commands.entity(event.clip).insert(OnTrack(event.track));
+                span.end = Slot(event.start.0 + length);
+                commands.entity(event.item).insert(InBag(event.bag));
             },
         )
-        .add_observer(|event: On<Rename>, mut names: Query<&mut TrackName>| {
+        .add_observer(|event: On<Rename>, mut names: Query<&mut BagName>| {
             if let Ok(mut name) = names.get_mut(event.entity) {
                 name.0.clone_from(&event.name);
             }
         });
 }
 
-fn spawn_composition(mut commands: Commands) {
-    let composition = commands.spawn(Composition).id();
-    let tracks: Vec<_> = (0..TRACKS)
+fn spawn_inventory(mut commands: Commands) {
+    let inventory = commands.spawn(Inventory).id();
+    let bags: Vec<_> = (0..BAGS)
         .map(|i| {
-            let name = TrackName(format!("Track {}", i + 1));
-            commands.spawn((TrackOf(composition), name)).id()
+            let name = BagName(format!("Bag {}", i + 1));
+            commands.spawn((BagOf(inventory), name)).id()
         })
         .collect();
-    for i in 0..CLIPS {
-        let start = (i / TRACKS * 8) as f64;
+    for i in 0..ITEMS {
+        let start = (i / BAGS * 8) as f64;
         commands.spawn((
-            OnTrack(tracks[i % TRACKS]),
+            InBag(bags[i % BAGS]),
             Span {
-                start: Beat(start),
-                end: Beat(start + 6.0),
+                start: Slot(start),
+                end: Slot(start + 6.0),
             },
         ));
     }
@@ -180,4 +186,31 @@ pub fn headless(react: ReactUiPlugin) -> App {
     app.finish();
     app.cleanup();
     app
+}
+
+/// The element with the `name` prop `name`.
+pub fn node(app: &mut App, name: &str) -> Option<Entity> {
+    let name = name.to_owned();
+    let find = move |nodes: ReactNodes| nodes.get(&name);
+    app.world_mut().run_system_once(find).unwrap()
+}
+
+/// Clicks the element with the `name` prop `name`, in the next update.
+pub fn click(app: &mut App, name: &str) {
+    let entity = node(app, name).expect("there is no such element");
+    let location = Location {
+        target: NormalizedRenderTarget::None {
+            width: 100,
+            height: 100,
+        },
+        position: Vec2::ZERO,
+    };
+    app.world_mut().write_message(PointerClick {
+        entity,
+        pointer: Pointer::new(PointerId::Mouse, location),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        duration: Duration::ZERO,
+        count: 1,
+    });
 }

@@ -4,11 +4,6 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy::camera::NormalizedRenderTarget;
-use bevy::ecs::system::RunSystemOnce;
-use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerClick};
-use bevy::picking::pointer::{Location, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::window::RequestRedraw;
 use bevy_react::prelude::*;
@@ -44,11 +39,8 @@ impl Fixture {
         }
     }
 
-    /// The element with the `name` prop `name`.
     fn node(&mut self, name: &str) -> Option<Entity> {
-        let name = name.to_owned();
-        let find = move |nodes: ReactNodes| nodes.get(&name);
-        self.0.world_mut().run_system_once(find).unwrap()
+        node(&mut self.0, name)
     }
 
     fn text(&mut self, name: &str) -> Option<String> {
@@ -56,43 +48,28 @@ impl Fixture {
         self.0.world().get::<Text>(node).map(|text| text.0.clone())
     }
 
-    /// Where a clip is drawn, in pixels.
-    fn left(&mut self, clip: Entity) -> Option<Val> {
-        let node = self.node(&format!("clip {}", clip.to_bits()))?;
+    /// Where an item is drawn, in pixels.
+    fn left(&mut self, item: Entity) -> Option<Val> {
+        let node = self.node(&format!("item {}", item.to_bits()))?;
         self.0.world().get::<Node>(node).map(|node| node.left)
     }
 
-    fn track_name(&mut self, track: Entity) -> Option<String> {
-        self.text(&format!("track {}", track.to_bits()))
+    fn bag_name(&mut self, bag: Entity) -> Option<String> {
+        self.text(&format!("bag {}", bag.to_bits()))
     }
 
     fn click(&mut self, name: &str) {
-        let entity = self.node(name).expect("there is no such element");
-        let location = Location {
-            target: NormalizedRenderTarget::None {
-                width: 100,
-                height: 100,
-            },
-            position: Vec2::ZERO,
-        };
-        self.0.world_mut().write_message(PointerClick {
-            entity,
-            pointer: Pointer::new(PointerId::Mouse, location),
-            button: PointerButton::Primary,
-            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
-            duration: Duration::ZERO,
-            count: 1,
-        });
+        click(&mut self.0, name);
     }
 
-    fn tracks(&mut self) -> Vec<Entity> {
+    fn bags(&mut self) -> Vec<Entity> {
         let world = self.0.world_mut();
-        let mut tracks = world.query::<&Tracks>();
-        tracks.single(world).unwrap().iter().collect()
+        let mut bags = world.query::<&Bags>();
+        bags.single(world).unwrap().iter().collect()
     }
 
-    fn clips(&mut self, track: Entity) -> Vec<Entity> {
-        self.0.world().get::<Clips>(track).unwrap().iter().collect()
+    fn items(&mut self, bag: Entity) -> Vec<Entity> {
+        self.0.world().get::<Items>(bag).unwrap().iter().collect()
     }
 }
 
@@ -104,19 +81,19 @@ fn each_engine(test: fn(JsEngine)) {
 }
 
 #[test]
-fn a_click_moves_the_clip_in_the_same_frame() {
+fn a_click_moves_the_item_in_the_same_frame() {
     each_engine(|engine| {
         let mut f = Fixture::new(engine, bundle(), false);
-        let track = f.tracks()[0];
-        let clip = f.clips(track)[1];
-        assert_eq!(f.left(clip), Some(px(96)));
+        let bag = f.bags()[0];
+        let item = f.items(bag)[1];
+        assert_eq!(f.left(item), Some(px(96)));
 
-        f.click(&format!("clip {}", clip.to_bits()));
+        f.click(&format!("item {}", item.to_bits()));
         f.0.update();
-        let span = *f.0.world().get::<Span>(clip).unwrap();
-        assert_eq!((span.start, span.end), (Beat(9.0), Beat(15.0)));
-        assert_eq!(f.left(clip), Some(px(108)));
-        assert_eq!(f.text("status").as_deref(), Some("Stopped, moved: 1"));
+        let span = *f.0.world().get::<Span>(item).unwrap();
+        assert_eq!((span.start, span.end), (Slot(9.0), Slot(15.0)));
+        assert_eq!(f.left(item), Some(px(108)));
+        assert_eq!(f.text("status").as_deref(), Some("Running, moved: 1"));
     });
 }
 
@@ -124,35 +101,35 @@ fn a_click_moves_the_clip_in_the_same_frame() {
 fn changes_made_in_bevy_are_drawn() {
     each_engine(|engine| {
         let mut f = Fixture::new(engine, bundle(), false);
-        let tracks = f.tracks();
-        let clips = f.clips(tracks[0]);
+        let bags = f.bags();
+        let items = f.items(bags[0]);
 
-        f.0.world_mut().get_mut::<TrackName>(tracks[0]).unwrap().0 = "Bass".into();
-        f.0.world_mut().resource_mut::<Playing>().0 = true;
+        f.0.world_mut().get_mut::<BagName>(bags[0]).unwrap().0 = "Backpack".into();
+        f.0.world_mut().resource_mut::<Paused>().0 = true;
         f.0.update();
-        assert_eq!(f.track_name(tracks[0]).as_deref(), Some("Bass"));
-        assert_eq!(f.text("status").as_deref(), Some("Playing, moved: 0"));
+        assert_eq!(f.bag_name(bags[0]).as_deref(), Some("Backpack"));
+        assert_eq!(f.text("status").as_deref(), Some("Paused, moved: 0"));
 
         let span = Span {
-            start: Beat(100.0),
-            end: Beat(101.0),
+            start: Slot(100.0),
+            end: Slot(101.0),
         };
-        let added = f.0.world_mut().spawn((OnTrack(tracks[0]), span)).id();
+        let added = f.0.world_mut().spawn((InBag(bags[0]), span)).id();
         f.0.update();
         assert_eq!(f.left(added), Some(px(1200)));
 
-        f.0.world_mut().entity_mut(clips[0]).despawn();
-        f.0.world_mut().entity_mut(clips[1]).remove::<OnTrack>();
+        f.0.world_mut().entity_mut(items[0]).despawn();
+        f.0.world_mut().entity_mut(items[1]).remove::<InBag>();
         f.0.update();
-        assert_eq!(f.left(clips[0]), None);
-        assert_eq!(f.left(clips[1]), None);
-        assert!(f.left(clips[2]).is_some());
+        assert_eq!(f.left(items[0]), None);
+        assert_eq!(f.left(items[1]), None);
+        assert!(f.left(items[2]).is_some());
 
-        // Its clips go with it.
-        let others = f.clips(tracks[1]);
-        f.0.world_mut().entity_mut(tracks[1]).despawn();
+        // Its items go with it.
+        let others = f.items(bags[1]);
+        f.0.world_mut().entity_mut(bags[1]).despawn();
         f.0.update();
-        assert_eq!(f.track_name(tracks[1]), None);
+        assert_eq!(f.bag_name(bags[1]), None);
         assert_eq!(f.left(others[0]), None);
     });
 }
@@ -164,20 +141,20 @@ fn an_entity_event_reaches_its_observers() {
 
     each_engine(|engine| {
         let mut f = Fixture::new(engine, bundle(), false);
-        let track = f.tracks()[2];
+        let bag = f.bags()[2];
         f.0.init_resource::<Renamed>();
-        f.0.world_mut().entity_mut(track).observe(
+        f.0.world_mut().entity_mut(bag).observe(
             |rename: On<Rename>, mut renamed: ResMut<Renamed>| {
                 renamed.0.push((rename.entity, rename.name.clone()));
             },
         );
-        f.click(&format!("rename {}", track.to_bits()));
+        f.click(&format!("rename {}", bag.to_bits()));
         f.0.update();
         assert_eq!(
             f.0.world().resource::<Renamed>().0,
-            [(track, "Track 3!".to_string())]
+            [(bag, "Bag 3!".to_string())]
         );
-        assert_eq!(f.track_name(track).as_deref(), Some("Track 3!"));
+        assert_eq!(f.bag_name(bag).as_deref(), Some("Bag 3!"));
     });
 }
 
@@ -202,19 +179,19 @@ fn a_frame_is_asked_for_only_if_something_changed_after_the_pause() {
 
         #[derive(Resource)]
         struct Late;
-        let track = f.tracks()[0];
+        let bag = f.bags()[0];
         f.0.insert_resource(Late).add_systems(
             PostUpdate,
-            (move |mut names: Query<&mut TrackName>, mut commands: Commands| {
-                names.get_mut(track).unwrap().0 = "Late".into();
+            (move |mut names: Query<&mut BagName>, mut commands: Commands| {
+                names.get_mut(bag).unwrap().0 = "Late".into();
                 commands.remove_resource::<Late>();
             })
             .run_if(resource_exists::<Late>),
         );
         assert!(asked(&mut f));
-        assert_eq!(f.track_name(track).as_deref(), Some("Track 1"));
+        assert_eq!(f.bag_name(bag).as_deref(), Some("Bag 1"));
         f.0.update();
-        assert_eq!(f.track_name(track).as_deref(), Some("Late"));
+        assert_eq!(f.bag_name(bag).as_deref(), Some("Late"));
         assert!(!asked(&mut f));
     });
 }
@@ -231,26 +208,26 @@ fn a_hot_reload_keeps_state_and_goes_on_reading() {
         }
         let app_js = dir.join("app.js");
         let mut f = Fixture::new(engine, app_js.clone(), true);
-        let track = f.tracks()[0];
-        let clip = f.clips(track)[0];
-        f.click(&format!("clip {}", clip.to_bits()));
+        let bag = f.bags()[0];
+        let item = f.items(bag)[0];
+        f.click(&format!("item {}", item.to_bits()));
         f.0.update();
-        assert_eq!(f.text("status").as_deref(), Some("Stopped, moved: 1"));
+        assert_eq!(f.text("status").as_deref(), Some("Running, moved: 1"));
 
         let source = std::fs::read_to_string(&app_js).unwrap();
         let edited = source.replace(", moved: ", ", moves: ");
         assert_ne!(edited, source);
         std::fs::write(&app_js, edited).unwrap();
         f.update_until("the reload", |f| {
-            f.text("status").as_deref() == Some("Stopped, moves: 1")
+            f.text("status").as_deref() == Some("Running, moves: 1")
         });
 
-        f.0.world_mut().get_mut::<TrackName>(track).unwrap().0 = "Bass".into();
-        f.click(&format!("clip {}", clip.to_bits()));
+        f.0.world_mut().get_mut::<BagName>(bag).unwrap().0 = "Backpack".into();
+        f.click(&format!("item {}", item.to_bits()));
         f.0.update();
-        assert_eq!(f.track_name(track).as_deref(), Some("Bass"));
-        assert_eq!(f.left(clip), Some(px(24)));
-        assert_eq!(f.text("status").as_deref(), Some("Stopped, moves: 2"));
+        assert_eq!(f.bag_name(bag).as_deref(), Some("Backpack"));
+        assert_eq!(f.left(item), Some(px(24)));
+        assert_eq!(f.text("status").as_deref(), Some("Running, moves: 2"));
         drop(f);
         std::fs::remove_dir_all(&dir).unwrap();
     });

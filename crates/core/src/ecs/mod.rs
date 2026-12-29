@@ -42,7 +42,7 @@ pub trait TypeScriptValue: Reflect + Typed + Sized {
 
     fn to_typescript(&self) -> Self::As;
 
-    /// The error says what is wrong with the value (`-1 is not a beat`): the
+    /// The error says what is wrong with the value (`-1 is not a weight`): the
     /// log puts where it was in front.
     fn from_typescript(value: Self::As) -> Result<Self, String>;
 }
