@@ -22,6 +22,7 @@
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -128,9 +129,10 @@ writeFileSync(
   resolve(dist, "index.html"),
   page.replace("<body>", `<body>\n${loader}`),
 );
-cpSync(resolve(cwd, "../assets"), resolve(dist, "assets"), {
-  recursive: true,
-});
+const assets = resolve(cwd, "../assets");
+if (existsSync(assets)) {
+  cpSync(assets, resolve(dist, "assets"), { recursive: true });
+}
 // Disable Jekyll on GitHub Pages so it serves the files (incl. `assets/`) verbatim.
 writeFileSync(resolve(dist, ".nojekyll"), "");
 console.log(`[web] wrote index.html + assets + .nojekyll → ${dist}`);

@@ -27,7 +27,10 @@ impl Fixture {
             "{} is missing: run `npm run build -w ecs`",
             bundle.display()
         );
-        let mut f = Self(headless(react(bundle, Some(engine)).hot_reload(hot_reload)));
+        let react = ReactUiPlugin::new(bundle)
+            .engine(engine)
+            .hot_reload(hot_reload);
+        let mut f = Self(headless(react));
         f.0.update();
         f.update_until("the UI to show", |f| f.text("status").is_some());
         f

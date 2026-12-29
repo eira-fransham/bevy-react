@@ -1,7 +1,7 @@
 // The host's functions for the ECS, and whether they may be used now.
 
 interface EcsHost {
-  /** Whether the app lends its `World`. */
+  /** Whether the host lends the `World`. An app always does. */
   op_ecs_enabled(): boolean;
   /** Starts watching, and returns a handle. `target` is an entity's digits,
    *  `"resource"` or `"single"`. */
@@ -15,11 +15,12 @@ interface EcsHost {
   op_ecs_hold(): void;
 }
 
-/** Only to be called if `lending`: other hosts may not have these. */
+/** Only to be called if `lending`: a test's host may not have these. */
 export const host = (globalThis as unknown as { __bevyHost: EcsHost })
   .__bevyHost;
 
-/** Whether the app lends its `World`: then React only runs in passes. */
+/** Whether the host lends the `World`, so that React only runs in passes. An
+ *  app always does; tests that drive the JS thread by itself don't. */
 export const lending = host?.op_ecs_enabled?.() ?? false;
 
 /** Whether a pass is running. */

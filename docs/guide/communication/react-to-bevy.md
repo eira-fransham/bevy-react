@@ -11,6 +11,9 @@ through the generated `bevy` proxy, and Bevy deserializes it and triggers it
 as an event for your observers. There is no reply: when React needs an answer,
 use a [request](request-response.md).
 
+If your event is an ordinary Bevy `Event`, `EntityEvent` or `Message`, you can
+[send that itself](ecs.md) instead.
+
 ## Usage
 
 ```tsx

@@ -1,15 +1,12 @@
 //! Tracks of clips that live in the ECS, drawn by React components that read
-//! them there (`ReactUiPlugin::lend_world`).
+//! them there.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use bevy::prelude::*;
-use bevy_react::JsEngine;
 use bevy_react::ecs::TypeScriptValue;
 use bevy_react::prelude::*;
 
-const LIMIT: Duration = Duration::from_millis(8);
 const TRACKS: usize = 8;
 const CLIPS: usize = 50;
 
@@ -146,15 +143,6 @@ pub fn bundle() -> PathBuf {
         return "app.js".into();
     }
     Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/dist/app.js")
-}
-
-/// React's plugin, on `engine` or the default one.
-pub fn react(bundle: PathBuf, engine: Option<JsEngine>) -> ReactUiPlugin {
-    let plugin = ReactUiPlugin::new(bundle).lend_world(LIMIT);
-    match engine {
-        Some(engine) => plugin.engine(engine),
-        None => plugin,
-    }
 }
 
 /// The app without a window.

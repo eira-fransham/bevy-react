@@ -17,11 +17,20 @@ fn main() {
     }
 
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins)
-        .add_plugins(ecs::react(ecs::bundle(), None))
-        .add_systems(Startup, |mut commands: Commands| {
-            commands.spawn(Camera2d);
-        });
+    let window = Window {
+        title: "bevy-react · ecs".into(),
+        // The web build's canvas fills the page (`ui/index.html`).
+        fit_canvas_to_parent: true,
+        ..default()
+    };
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(window),
+        ..default()
+    }))
+    .add_plugins(ReactUiPlugin::new(ecs::bundle()))
+    .add_systems(Startup, |mut commands: Commands| {
+        commands.spawn(Camera2d);
+    });
     ecs::model(&mut app);
     app.run();
 }

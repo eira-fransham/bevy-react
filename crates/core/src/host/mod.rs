@@ -42,11 +42,11 @@ pub struct HostSenders {
     pub request: Sender<RawRequest>,
     /// Shared-value animation commands (`op_animate`).
     pub anim: Sender<AnimationCommand>,
-    /// Answers [`Outbound::Sync`](crate::protocol::outbound::Outbound::Sync).
-    pub synced: Sender<u64>,
-    /// The world on loan, in an app that lends it (see [`crate::ecs`]).
+    /// The world on loan (see [`crate::ecs`]). `ReactUiPlugin` always lends
+    /// it: `None` is for tests that drive the JS thread without an `App`.
     pub loan: Option<crate::ecs::Loan>,
     /// Wakes a sleeping event loop; called after each send.
+    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
     pub waker: crate::redraw::RedrawWaker,
 }
 

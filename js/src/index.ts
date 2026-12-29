@@ -92,9 +92,8 @@ export {
 } from "./canvas";
 export type { CanvasHost, CanvasPainter, DrawCmd } from "./canvas";
 
-// The ECS, in an app that lends its `World` (`ReactUiPlugin::lend_world`): the
-// hooks read it, and `trigger` and `write` send events and messages. The
-// generated `bevy.ts` describes the app's types with `component` and the rest.
+// The ECS: the hooks read it, and `trigger` and `write` send events and
+// messages. The generated `bevy.ts` describes the app's types with `component` and the rest.
 export {
   useWorld,
   useComponent,

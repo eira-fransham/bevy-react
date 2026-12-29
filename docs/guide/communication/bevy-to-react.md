@@ -10,6 +10,9 @@ You declare it as a Rust struct with `#[react_event]`, send it from any system
 with the `ReactEvents` system param, and React listens with `bevy.on(name,
 callback)`. Every listener registered for the name receives the payload.
 
+An event suits something that _happened_. For state, let components
+[read the ECS](ecs.md) instead of sending them copies.
+
 ## Usage
 
 ```tsx
@@ -119,12 +122,8 @@ useEffect(() => {
 - A system that sends at startup can wait for the first applied UI batch, as
   the built-ins do: `.run_if(|s: Res<OpApplyStats>| s.applied_count > 0)`
   (`OpApplyStats` is exported by `bevy_react`).
-- React handles events on its own thread, after Bevy sends them. The render a
-  listener causes reaches Bevy a frame or more later. It lands in the same
-  frame only if it is ready before the frame applies commits, which happens
-  after the pointer, click, hover and keyboard events have been sent.
-  [`same_frame_commits`](../how-it-works.md#same-frame-commits) makes the
-  frame wait for React's answer.
+- React handles an event in the frame it was sent in if the system that sends
+  it runs `.before(ReactSyncSet)`, and in the next one otherwise.
 - Each event costs a JSON round trip and, usually, a React render. Sending one
   every frame works, but UI that has to follow something in the 3D scene
   frame by frame is better served by [`<anchor>`](../elements/anchor.md), and

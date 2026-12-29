@@ -29,7 +29,9 @@ function App() {
   const [moves, setMoves] = useState(0);
   const onMove = useCallback(() => setMoves((n) => n + 1), []);
   return (
-    <node style={{ flexDirection: "column", padding: 16, gap: 4 }}>
+    <node
+      style={{ width: "100%", flexDirection: "column", padding: 16, gap: 4 }}
+    >
       <text name="status">{`${playing ? "Playing" : "Stopped"}, moved: ${moves}`}</text>
       {composition !== undefined && (
         <TrackList composition={composition} onMove={onMove} />

@@ -16,7 +16,7 @@ input, picking and rendering are plain Bevy; nothing is emulated.
 - **The JS side** is your React app plus bevy-react's reconciler, which
   stands in for react-dom. In a native build it runs in an embedded JS
   engine, V8 or QuickJS (see [JS engines](tooling/js-engines.md)), on a
-  dedicated thread, off the game loop: there is no Node and no browser. In a web build
+  dedicated thread: there is no Node and no browser. In a web build
   the same code runs in the browser's own JS engine.
 - **The Bevy side** is `ReactUiPlugin` (part of `ReactPlugins`). It hosts the
   JS runtime, loads your bundle, applies the operations to the ECS and sends
@@ -36,13 +36,9 @@ applies them in order, and then lays out and renders as usual.
 - Every element becomes an entity that carries Bevy components such as
   `Node`, `BackgroundColor`, `Text` or `ImageNode`. Which ones depends on
   the element type and its props.
-- A commit shows up in the first Bevy frame after it was sent. Natively,
-  React renders on its own thread, so a slow render delays the update but
-  never stalls a Bevy frame. On the web the two share the browser's main
-  thread.
 - Within a frame, Bevy sends that frame's input (pointer, clicks, hover,
-  keys) to React before it applies commits, so an answer that is ready by
-  then lands in the same frame. A system that reads the result orders itself
+  keys) to React, waits while React handles it and renders, and then applies
+  the commits. So a slow render delays the frame. A system that reads the result orders itself
   `.after(ReactApplySet)`.
 - Props cross generically. Every prop except `children`, `key` and `ref` is
   sent; a handler such as `onClick` crosses only as a flag, and the function
@@ -186,29 +182,12 @@ runner that updates every frame:
 app.world().resource::<RedrawWaker>().install(wake_my_event_loop);
 ```
 
-## Same-frame commits
+## When React runs
 
-By default React's answer to an input shows up a frame or more later,
-because React renders on its own thread while Bevy carries on. For an
-interaction that has to look immediate, such as dragging something under the
-pointer, `ReactUiPlugin::same_frame_commits(limit)` makes each frame wait for
-React:
-
-```rust
-app.add_plugins(ReactUiPlugin::new("ui/dist/app.js").same_frame_commits(Duration::from_millis(4)));
-```
-
-After sending the frame's input, Bevy waits until React has handled it and
-committed, or until `limit` has passed, and then applies the commits and lays
-out. The frame takes as long as React does, up to `limit`. A render that
-takes longer lands in a later frame, as it would without the option.
-Moves that queue up behind it merge as usual, and the next wait ends once
-React has handled the merged one.
-Commits React makes by itself (timers, `fetch`) are never waited for. It is
-off by default and not available on the web, where the wait would block
-React too. Order a system `.after(ReactSyncSet)` to run once the wait is
-over; `ReactSyncStats` has the time the last frame waited and how many
-frames gave up.
+React runs in a pause in `Update`, on its own thread, while Bevy lends it the
+`World`. So components can read the ECS directly, nothing changes under them,
+and React's answer to an input shows in the same frame. See
+[Reading the ECS](communication/ecs.md#when-react-runs).
 
 ## What this means for performance
 

@@ -1,7 +1,6 @@
-// Passes. While an app lends its `World`, React only runs in one: a message's
-// handler, then the events it sent, then the render, until nothing is left to
-// do. The `World` changes only where a pass applies events, so it never changes
-// under a handler or a render.
+// Passes. React only runs in one: a message's handler, then the events it sent,
+// then the render, until nothing is left to do. The `World` changes only where
+// a pass applies events, so it never changes under a handler or a render.
 
 import { host, lending, pass } from "./host";
 import { invalidate, sweep } from "./store";
@@ -32,8 +31,7 @@ export function write<T>(message: MessageType<T>, ...value: Payload<T>): void {
 }
 
 function send(path: string, value: readonly unknown[]): void {
-  if (!lending)
-    throw new Error("the app doesn't lend its World: see ReactUiPlugin");
+  if (!lending) throw new Error("this host lends no World");
   queue.push({ path, value: encode(value.length === 0 ? true : value[0]) });
   if (!pass.running) host.op_ecs_hold();
 }

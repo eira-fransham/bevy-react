@@ -47,7 +47,7 @@ impl EventLoop {
     }
 }
 
-/// [`Host::next_event`] in an app that lends its world: everything but a
+/// [`Host::next_event`] in an app: everything but a
 /// reload and a shutdown is handled on loan. JS asks for the next message when
 /// its last pass is done, so this is where the loan ends.
 async fn next_on_loan(handles: EventLoop, loan: &Loan) -> Option<Outbound> {
@@ -114,9 +114,6 @@ pub(super) struct OutboundQueue {
     receiver: UnboundedReceiver<Outbound>,
     /// The message that ended the last merge, next in line.
     held: Option<Outbound>,
-    /// The newest same-frame marker the last merge passed, next in line before
-    /// [`Self::held`]. Reaching it stands for the older ones.
-    passed: Option<u64>,
 }
 
 impl OutboundQueue {
@@ -124,16 +121,12 @@ impl OutboundQueue {
         Self {
             receiver,
             held: None,
-            passed: None,
         }
     }
 
     /// The next message, or `None` once every sender is dropped and the queue
     /// is empty. Cancel-safe: nothing is taken before the only `await` is done.
     async fn next(&mut self) -> Option<Outbound> {
-        if let Some(marker) = self.passed.take() {
-            return Some(Outbound::Sync(marker));
-        }
         let message = match self.held.take() {
             Some(held) => held,
             None => self.receiver.recv().await?,
@@ -163,11 +156,6 @@ impl OutboundQueue {
     /// `message` with those after it that carry on the same gesture.
     fn merged(&mut self, mut message: Outbound) -> Outbound {
         while let Ok(later) = self.receiver.try_recv() {
-            // Frames that gave up waiting left their markers between the moves.
-            if let Outbound::Sync(marker) = later {
-                self.passed = Some(marker);
-                continue;
-            }
             self.held = message.merge(later);
             if self.held.is_some() {
                 break;
@@ -257,7 +245,7 @@ impl Host {
         self.senders
             .loan
             .as_ref()
-            .ok_or_else(|| "the app doesn't lend its World: see ReactUiPlugin::lend_world".into())
+            .ok_or_else(|| "this host lends no World".into())
     }
 
     /// Start watching a component or a resource, by its type path.
@@ -295,7 +283,6 @@ impl Host {
     /// dropped). Async so the JS loop parks on it cheaply.
     pub fn next_event(&self) -> impl Future<Output = Option<Outbound>> + use<> {
         let handles = self.event_loop.clone();
-        let synced = self.senders.synced.clone();
         let loan = self.senders.loan.clone();
         async move {
             if let Some(loan) = loan {
@@ -303,19 +290,9 @@ impl Host {
             }
             let mut events = handles.outbound.lock().await;
             let mut reload = handles.reload.lock().await;
-            loop {
-                let event = tokio::select! {
-                    ev = events.next() => ev, // Some(outbound), or None on shutdown
-                    r = reload.recv() => handles.reloaded(r),
-                };
-                let Some(Outbound::Sync(marker)) = event else {
-                    return event;
-                };
-                // Everything sent before the marker has been handled. Yield
-                // once so the engine also drains the microtasks it left behind
-                // (a resolved request's `then`, say) before Bevy goes on.
-                tokio::task::yield_now().await;
-                let _ = synced.send(marker);
+            tokio::select! {
+                ev = events.next() => ev, // Some(outbound), or None on shutdown
+                r = reload.recv() => handles.reloaded(r),
             }
         }
     }
@@ -368,45 +345,4 @@ pub(super) fn now() -> f64 {
     static ORIGIN: std::sync::LazyLock<std::time::Instant> =
         std::sync::LazyLock::new(std::time::Instant::now);
     ORIGIN.elapsed().as_secs_f64() * 1000.0
-}
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
-    use tokio::sync::mpsc::unbounded_channel;
-
-    use super::*;
-    use crate::protocol::outbound::UiEvent;
-
-    /// A marker the merge passed is answered for by its own message, before
-    /// the message that ended the merge, which arrived after it.
-    #[test]
-    fn a_passed_marker_comes_before_the_message_that_ended_the_merge() {
-        let (sender, receiver) = unbounded_channel();
-        let message = |kind: &str| Outbound::UiEvent {
-            event: UiEvent {
-                id: 1,
-                kind: kind.into(),
-                ..Default::default()
-            },
-        };
-        for outbound in [
-            message("pointerMove"),
-            Outbound::Sync(1),
-            message("pointerUp"),
-        ] {
-            sender.send(outbound).unwrap();
-        }
-        let mut queue = OutboundQueue::new(receiver);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap();
-        let order: Vec<_> = (0..3)
-            .map(|_| match runtime.block_on(queue.next()) {
-                Some(Outbound::UiEvent { event }) => event.kind,
-                Some(Outbound::Sync(marker)) => format!("sync {marker}"),
-                other => panic!("unexpected {other:?}"),
-            })
-            .collect();
-        assert_eq!(order, ["pointerMove", "sync 1", "pointerUp"]);
-    }
 }

@@ -22,8 +22,6 @@ pub struct Js {
     pub emits: Receiver<ReactMessage>,
     pub flushes: Receiver<FlushInfo>,
     pub reload: UnboundedSender<()>,
-    /// Answers to [`Self::sync`].
-    pub synced: Receiver<u64>,
     /// What the JS host wakes after queueing work.
     pub waker: RedrawWaker,
     /// The app script: rewrite it, then signal [`Self::reload`].
@@ -53,7 +51,7 @@ impl Js {
         Self::spawn_with(engine, test, app, queued, None)
     }
 
-    /// [`Self::spawn`] in an app that lends its world through `loan`.
+    /// [`Self::spawn`] that is lent a world through `loan`, as in an app.
     pub fn spawn_lending(
         engine: JsEngine,
         test: &str,
@@ -86,7 +84,6 @@ impl Js {
         let (emit_tx, emits) = crossbeam_channel::unbounded();
         let (request_tx, _requests) = crossbeam_channel::unbounded();
         let (anim_tx, _anims) = crossbeam_channel::unbounded();
-        let (synced_tx, synced) = crossbeam_channel::unbounded();
         let (outbound, outbound_rx) = tokio::sync::mpsc::unbounded_channel();
         for message in queued {
             outbound.send(message).expect("the receiver is held");
@@ -102,7 +99,6 @@ impl Js {
             emit: emit_tx,
             request: request_tx,
             anim: anim_tx,
-            synced: synced_tx,
             loan,
             waker: waker.clone(),
         };
@@ -120,7 +116,6 @@ impl Js {
             emits,
             flushes,
             reload,
-            synced,
             waker,
             app: app_path,
             outbound,
@@ -143,13 +138,6 @@ impl Js {
                 ..Default::default()
             },
         });
-    }
-
-    /// Queue a same-frame marker behind everything sent so far.
-    pub fn sync(&self, marker: u64) {
-        self.outbound
-            .send(Outbound::Sync(marker))
-            .expect("JS thread gone");
     }
 
     /// The value of the next emit named `name` (others are skipped); panics

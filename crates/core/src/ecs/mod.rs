@@ -6,8 +6,8 @@
 //! Values cross as JSON made from Bevy's reflection (`value`).
 //!
 //! JS reads the world while Bevy waits, once a frame ([`lend_world`]), so
-//! nothing changes while a handler or a render runs. Turned on with
-//! [`ReactUiPlugin::lend_world`](crate::ReactUiPlugin::lend_world).
+//! nothing changes while a handler or a render runs. For how long is up to
+//! [`ReactUiPlugin::loan_limit`](crate::ReactUiPlugin::loan_limit).
 
 use bevy::prelude::*;
 use bevy::reflect::{FromReflect, Typed};

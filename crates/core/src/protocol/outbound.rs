@@ -145,10 +145,6 @@ pub enum Outbound {
         token: u64,
         finished: bool,
     },
-    /// Same-frame marker (see [`crate::frame_sync`]): the JS host answers it
-    /// itself, so it never reaches JS.
-    #[serde(skip)]
-    Sync(u64),
     /// The start of a loan of the world (see [`crate::ecs`]) that JS has work
     /// for before any message: these handles have changed since JS last read
     /// them, or it held work of its own.

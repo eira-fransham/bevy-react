@@ -155,7 +155,6 @@ impl Harness {
             emit: emit_tx,
             request: request_tx,
             anim: anim_tx,
-            synced: crossbeam_channel::unbounded().0,
             loan: None,
             waker: Default::default(),
         };

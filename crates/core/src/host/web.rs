@@ -1,9 +1,8 @@
 //! Web JS host: React runs in the browser's own JS engine, so there is no
 //! embedded engine, no thread, and no filesystem. We instead expose the op surface on
 //! `globalThis.__bevyHost` (the same methods `bridge.ts` calls), back the JS→Bevy
-//! ops with the shared crossbeam channels, and push Bevy→JS events from a per-frame
-//! Bevy system. In an app that lends its world, that system is [`lend_world`],
-//! which runs React inside the frame.
+//! ops with the shared crossbeam channels, and run React inside the frame, in
+//! [`lend_world`].
 //!
 //! Boot order on web: the wasm module's entry point builds the `App` (this runs in
 //! [`spawn`], installing `__bevyHost`) and starts Bevy; the HTML page then loads
@@ -14,7 +13,7 @@ use std::collections::VecDeque;
 
 use bevy::prelude::*;
 use crossbeam_channel::{Receiver, Sender};
-use js_sys::{Function, Object, Promise, Reflect};
+use js_sys::{Function, Object, Reflect};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -49,14 +48,9 @@ struct WebHost {
     // registry would drop every feature-owned prop key for good. They are
     // held here, in order, and decoded once the slot is filled.
     held_flushes: VecDeque<(String, bool)>,
-    // Bevy → JS: events waiting for a JS `op_next_event` caller, and the `resolve`
-    // callbacks of callers parked on `op_next_event`. At most one side is ever
-    // non-empty — an arriving event resolves a waiter immediately, else it queues.
-    pending_events: VecDeque<JsValue>,
-    waiters: VecDeque<Function>,
-    /// The world on loan, in an app that lends it, and the page's function
-    /// for each message, which then replaces the queue above.
-    loan: Option<Loan>,
+    // Bevy → JS: the world on loan, and the page's function for each message,
+    // once it has given it.
+    loan: Loan,
     on_message: Option<Function>,
 }
 
@@ -68,11 +62,10 @@ thread_local! {
 pub(crate) fn spawn(app: &mut App, config: HostConfig, senders: HostSenders) -> OutboundSender {
     console_error_panic_hook::set_once();
 
-    // Bevy → JS over a crossbeam channel drained each frame (no async needed — the
-    // page's engine runs React on the same thread).
+    // Bevy → JS over a crossbeam channel (no async needed: the page's engine runs
+    // React on the same thread).
     let (outbound_tx, outbound_rx) = crossbeam_channel::unbounded::<Outbound>();
 
-    let lending = senders.loan.is_some();
     HOST.with(|h| {
         *h.borrow_mut() = Some(WebHost {
             ops: senders.ops,
@@ -82,9 +75,7 @@ pub(crate) fn spawn(app: &mut App, config: HostConfig, senders: HostSenders) -> 
             anim: senders.anim,
             ext: config.ext,
             held_flushes: VecDeque::new(),
-            pending_events: VecDeque::new(),
-            waiters: VecDeque::new(),
-            loan: senders.loan,
+            loan: senders.loan.expect("`ReactUiPlugin` lends the world"),
             on_message: None,
         });
     });
@@ -96,10 +87,6 @@ pub(crate) fn spawn(app: &mut App, config: HostConfig, senders: HostSenders) -> 
 
     app.insert_resource(OutboundDrain(outbound_rx))
         .add_systems(First, release_held_flushes);
-    // Otherwise `lend_world` hands the messages over.
-    if !lending {
-        app.add_systems(Last, drain_outbound);
-    }
 
     outbound_tx
 }
@@ -118,7 +105,6 @@ pub fn spawn_lending(app: &mut App, loan: Loan) -> OutboundSender {
         emit: crossbeam_channel::unbounded().0,
         request: crossbeam_channel::unbounded().0,
         anim: crossbeam_channel::unbounded().0,
-        synced: crossbeam_channel::unbounded().0,
         loan: Some(loan),
         waker: default(),
     };
@@ -205,12 +191,6 @@ fn install_host_object() -> Object {
     set_method(&host, "op_animate", animate.as_ref());
     animate.forget();
 
-    // op_next_event() -> Promise<Outbound | null>: Bevy → JS pull. Resolves from the
-    // queue if an event is waiting, else parks until the drain system delivers one.
-    let next = Closure::<dyn Fn() -> Promise>::new(next_event_promise);
-    set_method(&host, "op_next_event", next.as_ref());
-    next.forget();
-
     install_ecs_methods(&host);
     host
 }
@@ -219,9 +199,8 @@ fn install_host_object() -> Object {
 /// [`HOST`] while it uses the world: observers run in `op_ecs_apply`.
 fn install_ecs_methods(host: &Object) {
     fn loan() -> Result<Loan, JsValue> {
-        with_host(|h| h.loan.clone()).ok_or_else(|| {
-            js_error("the app doesn't lend its World: see ReactUiPlugin::lend_world".into())
-        })
+        with_host(|h| Some(h.loan.clone()))
+            .ok_or_else(|| js_error("this host lends no World".into()))
     }
     fn js_error(message: String) -> JsValue {
         js_sys::Error::new(&message).into()
@@ -364,26 +343,7 @@ fn release_held_flushes() {
     }
 }
 
-/// `op_next_event`: hand back the next queued event, or a Promise that the drain
-/// system resolves when one arrives. The `Promise::new` executor runs synchronously,
-/// so the `resolve` handle is captured before we return.
-fn next_event_promise() -> Promise {
-    HOST.with(|h| {
-        let mut guard = h.borrow_mut();
-        let host = guard.as_mut().expect("host installed before op_next_event");
-        if let Some(ev) = host.pending_events.pop_front() {
-            Promise::resolve(&ev)
-        } else {
-            let mut resolve_slot: Option<Function> = None;
-            let promise = Promise::new(&mut |resolve, _reject| resolve_slot = Some(resolve));
-            host.waiters
-                .push_back(resolve_slot.expect("Promise executor runs synchronously"));
-            promise
-        }
-    })
-}
-
-/// The Bevy → JS receiver, drained each frame in `Last`.
+/// The Bevy → JS receiver, drained by [`lend_world`].
 #[derive(Resource)]
 struct OutboundDrain(Receiver<Outbound>);
 
@@ -395,29 +355,6 @@ fn to_js(message: &Outbound) -> Option<JsValue> {
         .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .inspect_err(|e| error(&format!("outbound encode: {e}")))
         .ok()
-}
-
-/// Push every pending Bevy event to the JS side: resolve a parked `op_next_event`
-/// caller if one exists, else queue the event for the next call. `resolve()` only
-/// schedules a microtask, so React handlers run after this system returns (and the
-/// resulting `op_flush` lands next frame) — no re-entrancy into the host borrow.
-fn drain_outbound(drain: Res<OutboundDrain>) {
-    while let Ok(ev) = drain.0.try_recv() {
-        let Some(js) = to_js(&ev) else {
-            continue;
-        };
-        // Pop a waiter (or queue) inside the borrow; call `resolve` after releasing it.
-        let resolve = with_host(|h| match h.waiters.pop_front() {
-            Some(resolve) => Some(resolve),
-            None => {
-                h.pending_events.push_back(js.clone());
-                None
-            }
-        });
-        if let Some(resolve) = resolve {
-            let _ = resolve.call1(&JsValue::NULL, &js);
-        }
-    }
 }
 
 /// Run `f` with the installed host. The host is set in [`spawn`] before any op can

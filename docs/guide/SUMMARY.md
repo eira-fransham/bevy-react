@@ -47,6 +47,7 @@
   - [Interpolation](animations/interpolation.md)
   - [Shared elements](animations/shared-elements.md)
 - Communication
+  - [Reading the ECS](communication/ecs.md)
   - [React to Bevy](communication/react-to-bevy.md)
   - [Bevy to React](communication/bevy-to-react.md)
   - [Request / response](communication/request-response.md)
