@@ -3,7 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
-import { component, event, message, resource, type Color, type Entity, type Vec2 } from "bevy-react";
+import { component, event, message, resource, type Color, type Vec2 } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -11,7 +11,7 @@ import {
   removeEventListener as rawRemoveEventListener,
 } from "bevy-react";
 import type { ReactNode, Ref } from "react";
-import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, DrawCmd, Vec3 } from "bevy-react";
+import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, DrawCmd, Entity, Vec3 } from "bevy-react";
 
 export type BloomParams = { radius: number | string, threshold: number, intensity: number, };
 export type BlurParams = { radius: number | string, };
@@ -257,7 +257,7 @@ declare module "bevy-react" {
 /** The app's own elements' props (`app.add_react_element`). */
 export interface BevyAnchorProps extends BevyAttributes, BevyVariantProps, BevyPointerProps, BevyScrollProps, BevyWheelProps, BevyFocusProps {
   style?: BevyStyle;
-  entity: number | bigint;
+  entity: Entity;
   offset?: Vec3;
   scale?: AnchorScaling;
   children?: ReactNode;

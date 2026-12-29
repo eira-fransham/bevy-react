@@ -147,6 +147,8 @@ never `const`: they are identified by address.
   the version bevy-react uses). `Attribute::with_codec(name, codec)` takes
   the same codecs as a style property (see
   [codecs](custom-styles.md#codecs)).
+- `Attribute<PropEntity>` takes an `Entity` from a
+  [query](../communication/ecs.md): `<anchor>`'s `entity` is one.
 - Attributes are per element. Two elements may declare the same name with
   different types, or share one static. A prop the element doesn't declare is
   dropped with an `unknownProp` warning.

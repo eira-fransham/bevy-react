@@ -17,6 +17,18 @@ fn scaling(min: f32, max: f32, factor: f32, base_distance: f32) -> AnchorScaling
 
 /// Reversed bounds would panic `f32::clamp` every frame; `sanitized` swaps
 /// them instead.
+/// An entity past 2^53 (its slot was reused often) crosses as marked text.
+#[test]
+fn an_entity_with_many_generations_can_be_followed() {
+    install_registry();
+    let bits = (3_000_000u64 << 32) | 7;
+    let props = bevy_react_core::protocol::props::Props::decode_for(
+        "anchor",
+        serde_json::json!({ "entity": format!("\u{1}{bits}") }),
+    );
+    assert_eq!(anchored(&props.attrs).target.to_bits(), bits);
+}
+
 #[test]
 fn sanitize_swaps_reversed_bounds() {
     let s = scaling(2.0, 0.4, 1.0, 24.0).sanitized().expect("kept");
@@ -66,8 +78,8 @@ fn props_deserialize_anchor_attributes() {
             "scale": { "min": 0.4, "max": 2.0, "factor": 1.0, "baseDistance": 24.0 }
         }),
     );
-    let bits = props.attrs.get(&ENTITY).expect("entity present");
-    assert_eq!(*bits as u64, 4_294_967_297);
+    let entity = props.attrs.get(&ENTITY).expect("entity present");
+    assert_eq!(entity.0.to_bits(), 4_294_967_297);
     assert_eq!(props.attrs.get(&OFFSET), Some(&[0.0, 1.0, 0.0]));
     let scale = props.attrs.get(&SCALE).expect("scale present");
     assert_eq!(

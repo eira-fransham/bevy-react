@@ -14,19 +14,16 @@ camera move. It stays an ordinary screen-space node: flat, styled like
 
 ## Usage
 
-React needs the entity's id, `Entity::to_bits()`, from the Bevy side. Here a
-[request](../communication/request-response.md) asks for it:
+Give it an entity, here the one that a
+[query](../communication/ecs.md) finds:
 
 ```tsx
-import { useEffect, useState } from "react";
-import { bevy } from "./bevy";
+import { Entity, useSingle, With } from "bevy-react";
+import { Player } from "./bevy"; // generated
 
 function PlayerLabel() {
-  const [player, setPlayer] = useState<bigint | null>(null);
-  useEffect(() => {
-    bevy.player.entity().then(setPlayer);
-  }, []);
-  if (player === null) return null;
+  const player = useSingle(Entity, With(Player));
+  if (player === undefined) return null;
   return (
     <anchor entity={player} offset={[0, 2, 0]}>
       <text>Player 1</text>
@@ -39,27 +36,13 @@ function PlayerLabel() {
 use bevy::prelude::*;
 use bevy_react::prelude::*;
 
-#[derive(Component)]
+#[derive(Component, Reflect)]
 struct Player;
 
-#[react_request(name = "player.entity", response = u64)]
-struct PlayerEntity;
-
-fn player_entity(
-    req: On<Request<PlayerEntity>>,
-    player: Query<Entity, With<Player>>,
-) {
-    match player.single() {
-        Ok(entity) => req.respond(entity.to_bits()),
-        Err(_) => req.respond_err("no player"),
-    }
-}
-
-// app.add_react_request_handler(player_entity);
+app.register_react_component::<Player>();
 ```
 
-An event works as well, for example one listing every spawned unit with its
-`entity.to_bits()` (see [Bevy to React](../communication/bevy-to-react.md)).
+For a label on every unit, use `useQuery(Entity, With(Unit)).all()`.
 
 `<anchor>` comes from the `anchor` cargo feature, which is on by default and
 adds `AnchorPlugin` to `ReactPlugins`. Without it, an `<anchor>` mounts as a
@@ -68,11 +51,11 @@ plain node and reports a `featureMissing` warning (see
 
 ## Attributes
 
-| Attribute | Type                 | Default     | Effect                                            |
-| --------- | -------------------- | ----------- | ------------------------------------------------- |
-| `entity`  | `number` or `bigint` | required    | The entity to follow, as `Entity::to_bits()`      |
-| `offset`  | `[x, y, z]`          | `[0, 0, 0]` | World-space offset added to the entity's position |
-| `scale`   | `AnchorScaling`      | none        | Scale the overlay with camera distance            |
+| Attribute | Type            | Default     | Effect                                            |
+| --------- | --------------- | ----------- | ------------------------------------------------- |
+| `entity`  | `Entity`        | required    | The entity to follow                              |
+| `offset`  | `[x, y, z]`     | `[0, 0, 0]` | World-space offset added to the entity's position |
+| `scale`   | `AnchorScaling` | none        | Scale the overlay with camera distance            |
 
 All three are plain props: change them from React state and the anchor
 follows the new values.
@@ -94,7 +77,7 @@ follows the new values.
   `.before(bevy_react::anchor::position_anchored_nodes)`. (An entity with a
   `GlobalTransform` but no `Transform` is read as stored.)
 - The overlay is hidden while the entity doesn't exist (not spawned yet,
-  despawned, or an invalid `entity` value) and while the point is behind the
+  or despawned) and while the point is behind the
   camera or beyond its far plane. A point off to the side of the screen keeps
   the overlay positioned off-screen. A new anchor is also hidden until its
   first layout, so it never flashes at the wrong place.

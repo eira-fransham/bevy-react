@@ -31,7 +31,7 @@
 //! ([`bevy_react_core::ext`]):
 //!
 //! - [`ANCHOR`] is a registered [`Element`] with three attributes —
-//!   [`ENTITY`] (the followed entity's `Entity::to_bits()`, required),
+//!   [`ENTITY`] (the entity to follow, required),
 //!   [`OFFSET`] (a world-space offset), and [`SCALE`] (distance scaling,
 //!   [`AnchorScaling`]) — and one writer ([`ANCHOR_WRITER`]) turning them into
 //!   the [`Anchored`] binding.
