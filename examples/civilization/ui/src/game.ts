@@ -77,7 +77,7 @@ export function useEmpires(): Empire[] {
   const player = usePlayer();
   const civs = useQuery([Entity, Civ, History, Cities]).all();
   const cities = useQuery([City, Yields]);
-  return civs.map(([entity, civ, history, own]) => {
+  const empires = civs.map(([entity, civ, history, own]) => {
     const rows = own.map((city) => cities.get(city)!);
     return {
       ...civ,
@@ -88,6 +88,7 @@ export function useEmpires(): Empire[] {
       ...sumCities(rows),
     };
   });
+  return empires.sort((a, b) => Number(b.isPlayer) - Number(a.isPlayer));
 }
 
 export function sumCities(rows: (readonly [City, Yields])[]) {
