@@ -25,7 +25,7 @@ use bevy::prelude::*;
 use bevy::window::RequestRedraw;
 
 use super::queue;
-use super::value::TypeScriptRegistry;
+use super::value::ReactTypeRegistry;
 use super::watch::Watches;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::frame_sync::ReactSyncStats;
@@ -169,7 +169,7 @@ impl Loan {
     pub(crate) fn watch(&self, target: &str, path: &str) -> Result<u32, String> {
         self.with_world(|world, watches| {
             let registry = world
-                .get_resource::<TypeScriptRegistry>()
+                .get_resource::<ReactTypeRegistry>()
                 .ok_or("no types are registered for TypeScript")?;
             watches.add(registry, target, path)
         })

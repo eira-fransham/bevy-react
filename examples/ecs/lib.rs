@@ -10,7 +10,7 @@ use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick};
 use bevy::picking::pointer::{Location, PointerButton, PointerId};
 use bevy::prelude::*;
-use bevy_react::ecs::TypeScriptValue;
+use bevy_react::ecs::ReactValue;
 use bevy_react::prelude::*;
 
 const BAGS: usize = 8;
@@ -21,14 +21,14 @@ const ITEMS: usize = 50;
 #[reflect(opaque)]
 pub struct Slot(pub f64);
 
-impl TypeScriptValue for Slot {
+impl ReactValue for Slot {
     type As = f64;
 
-    fn to_typescript(&self) -> f64 {
+    fn to_react(&self) -> f64 {
         self.0
     }
 
-    fn from_typescript(slots: f64) -> Result<Self, String> {
+    fn from_react(slots: f64) -> Result<Self, String> {
         if slots >= 0.0 && slots.is_finite() {
             Ok(Self(slots))
         } else {
@@ -89,15 +89,15 @@ pub struct Rename {
 
 /// Everything that `ui/src/bevy.ts` describes.
 pub fn register_types(app: &mut App) {
-    app.register_typescript_value::<Slot>()
-        .register_typescript_component::<Inventory>()
-        .register_typescript_component::<Bags>()
-        .register_typescript_component::<BagName>()
-        .register_typescript_component::<Items>()
-        .register_typescript_component::<Span>()
-        .register_typescript_resource::<Paused>()
-        .register_typescript_event::<MoveItem>()
-        .register_typescript_event::<Rename>();
+    app.register_react_value::<Slot>()
+        .register_react_component::<Inventory>()
+        .register_react_component::<Bags>()
+        .register_react_component::<BagName>()
+        .register_react_component::<Items>()
+        .register_react_component::<Span>()
+        .register_react_resource::<Paused>()
+        .register_react_event::<MoveItem>()
+        .register_react_event::<Rename>();
 }
 
 /// The model: an inventory, and the observers that change it.

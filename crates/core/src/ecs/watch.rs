@@ -7,7 +7,7 @@ use bevy::ecs::component::ComponentId;
 use bevy::ecs::entity_disabling::DefaultQueryFilters;
 use bevy::prelude::*;
 
-use super::value::{ReadFn, TypeScriptRegistry, Use, to_json};
+use super::value::{ReactTypeRegistry, ReadFn, Use, to_json};
 
 /// What JS watches, by the handles it knows them by.
 #[derive(Default)]
@@ -47,7 +47,7 @@ impl Watches {
     /// `target` is an entity's bits in decimal, `resource` or `single`.
     pub fn add(
         &mut self,
-        registry: &TypeScriptRegistry,
+        registry: &ReactTypeRegistry,
         target: &str,
         path: &str,
     ) -> Result<u32, String> {
@@ -91,10 +91,10 @@ impl Watches {
             return Ok(None);
         };
         if let Target::Single = watch.target {
-            return to_json(&entity, world.resource::<TypeScriptRegistry>()).map(Some);
+            return to_json(&entity, world.resource::<ReactTypeRegistry>()).map(Some);
         }
         (watch.read)(world.entity(entity))
-            .map(|value| to_json(value, world.resource::<TypeScriptRegistry>()))
+            .map(|value| to_json(value, world.resource::<ReactTypeRegistry>()))
             .transpose()
     }
 
@@ -184,9 +184,9 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.register_typescript_component::<Label>()
-                .register_typescript_component::<Items>()
-                .register_typescript_resource::<Paused>();
+            app.register_react_component::<Label>()
+                .register_react_component::<Items>()
+                .register_react_resource::<Paused>();
             Self {
                 world: std::mem::take(app.world_mut()),
                 watches: Watches::default(),
@@ -194,7 +194,7 @@ mod tests {
         }
 
         fn watch<T: TypePath>(&mut self, target: &str) -> u32 {
-            let registry = self.world.resource::<TypeScriptRegistry>();
+            let registry = self.world.resource::<ReactTypeRegistry>();
             self.watches.add(registry, target, T::type_path()).unwrap()
         }
 
@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn only_what_is_registered_can_be_watched() {
         let f = Fixture::new();
-        let registry = f.world.resource::<TypeScriptRegistry>();
+        let registry = f.world.resource::<ReactTypeRegistry>();
         let mut watches = Watches::default();
         for (target, path) in [
             ("1", "nowhere::Nothing"),

@@ -536,9 +536,9 @@ fn with_reserved<'a, R>(
     merged
 }
 
-/// Adds what `register_typescript_*` registered (see [`crate::ecs`]). Panics
+/// Adds what `register_react_*` registered (see [`crate::ecs`]). Panics
 /// with everything that has no TypeScript type.
-fn with_ecs_types(contents: String, registry: &crate::ecs::TypeScriptRegistry) -> String {
+fn with_ecs_types(contents: String, registry: &crate::ecs::ReactTypeRegistry) -> String {
     const DECLARATIONS: [&str; 4] = ["type ", "interface ", "const ", "function "];
     let mut taken = BTreeSet::from(["component", "event", "message", "resource", "Entity"]);
     taken.extend(contents.lines().filter_map(|line| {
@@ -596,7 +596,7 @@ pub(crate) fn export(world: &World, path: &Path) -> std::io::Result<()> {
             .get_resource::<crate::ext::ExtRegistry>()
             .unwrap_or(&ext),
     );
-    if let Some(registry) = world.get_resource::<crate::ecs::TypeScriptRegistry>() {
+    if let Some(registry) = world.get_resource::<crate::ecs::ReactTypeRegistry>() {
         contents = with_ecs_types(contents, registry);
     }
     // Create any missing parent directories so callers can point at a path whose
@@ -1062,7 +1062,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("bevy-react-once-{}.ts", std::process::id()));
         let mut app = App::new();
         app.add_react_element(&PROBE)
-            .register_typescript_component::<Target>();
+            .register_react_component::<Target>();
         app.export_react_typescript(&path).unwrap();
         let ts = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
@@ -1073,7 +1073,7 @@ mod tests {
         assert_eq!(imports.count(), 1, "{ts}");
     }
 
-    /// `register_typescript_*` types join the file, and the rest stays as it is.
+    /// `register_react_*` types join the file, and the rest stays as it is.
     #[test]
     fn registered_ecs_types_are_added() {
         use crate::ecs::ReactEcsAppExt;
@@ -1090,7 +1090,7 @@ mod tests {
         };
         let mut app = App::new();
         let before = exported(&app);
-        app.register_typescript_component::<Loudness>();
+        app.register_react_component::<Loudness>();
         let after = exported(&app);
         std::fs::remove_file(&path).unwrap();
 

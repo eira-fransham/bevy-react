@@ -25,8 +25,8 @@ struct Heal {
     amount: u32,
 }
 
-app.register_typescript_component::<Health>()
-    .register_typescript_event::<Heal>()
+app.register_react_component::<Health>()
+    .register_react_event::<Heal>()
     .add_observer(|heal: On<Heal>, mut health: Query<&mut Health>| {
         if let Ok(mut health) = health.get_mut(heal.entity) {
             health.0 += heal.amount;
@@ -50,13 +50,13 @@ function HealthBar({ entity }: { entity: Entity }) {
 
 ## Registering types
 
-| In Rust                              | In TypeScript                                          |
-| ------------------------------------ | ------------------------------------------------------ |
-| `register_typescript_component::<T>` | `useComponent`, `useRelationship`, `useQuery` and more |
-| `register_typescript_resource::<T>`  | `useResource`                                          |
-| `register_typescript_event::<T>`     | `trigger`, for an `Event` or an `EntityEvent`          |
-| `register_typescript_message::<T>`   | `write`, for a `Message`                               |
-| `register_typescript_value::<T>`     | `T` crosses as another type, and may refuse a value    |
+| In Rust                         | In TypeScript                                          |
+| ------------------------------- | ------------------------------------------------------ |
+| `register_react_component::<T>` | `useComponent`, `useRelationship`, `useQuery` and more |
+| `register_react_resource::<T>`  | `useResource`                                          |
+| `register_react_event::<T>`     | `trigger`, for an `Event` or an `EntityEvent`          |
+| `register_react_message::<T>`   | `write`, for a `Message`                               |
+| `register_react_value::<T>`     | `T` crosses as another type, and may refuse a value    |
 
 The types need `#[derive(Reflect)]` and nothing else. Exporting the bindings
 writes each one's TypeScript type, with its doc comments, into `bevy.ts`.

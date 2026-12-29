@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use serde::Deserialize;
 
 use super::ReactEventsApplied;
-use super::value::{TypeScriptRegistry, Use, from_json, short_name};
+use super::value::{ReactTypeRegistry, Use, from_json, short_name};
 
 #[derive(Deserialize)]
 struct Sent {
@@ -35,7 +35,7 @@ pub(crate) fn apply(world: &mut World, json: &str) -> Result<(), String> {
 }
 
 fn send(world: &mut World, sent: &Sent) -> Result<(), String> {
-    let registry = world.resource::<TypeScriptRegistry>();
+    let registry = world.resource::<ReactTypeRegistry>();
     let (info, send) = match registry
         .get(&sent.path)
         .map(|entry| (entry.info, entry.used))
@@ -77,9 +77,9 @@ mod tests {
     fn app() -> App {
         let mut app = App::new();
         app.init_resource::<Log>()
-            .register_typescript_event::<Add>()
-            .register_typescript_event::<Mark>()
-            .register_typescript_message::<Note>()
+            .register_react_event::<Add>()
+            .register_react_event::<Mark>()
+            .register_react_message::<Note>()
             .add_observer(
                 |add: On<Add>, notes: Res<Messages<Note>>, mut log: ResMut<Log>| {
                     log.0.push(format!("add {} after {}", add.0, notes.len()));

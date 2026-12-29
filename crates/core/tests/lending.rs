@@ -51,9 +51,9 @@ impl Fixture {
         let waker = RedrawWaker::default();
         let loan = Loan::new(limit, waker.clone());
         let mut app = App::new();
-        app.register_typescript_resource::<Count>()
-            .register_typescript_event::<Add>()
-            .register_typescript_event::<Explode>()
+        app.register_react_resource::<Count>()
+            .register_react_event::<Add>()
+            .register_react_event::<Explode>()
             .insert_resource(Count(0))
             .insert_resource(loan.clone())
             .add_systems(Update, lend_world)

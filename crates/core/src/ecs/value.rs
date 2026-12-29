@@ -27,7 +27,7 @@ use bevy::reflect::{
 };
 use serde_json::Value;
 
-use super::TypeScriptValue;
+use super::ReactValue;
 
 /// Starts a string that stands for something else.
 pub(crate) const MARK: char = '\u{1}';
@@ -64,7 +64,7 @@ pub(crate) struct Entry {
     pub used: Use,
 }
 
-/// A [`TypeScriptValue`], for its type erased.
+/// A [`ReactValue`], for its type erased.
 #[derive(Clone, Copy)]
 pub(crate) struct ValueType {
     pub as_info: &'static TypeInfo,
@@ -74,13 +74,13 @@ pub(crate) struct ValueType {
 
 /// The types that TypeScript may use.
 #[derive(Resource, Default)]
-pub(crate) struct TypeScriptRegistry {
+pub(crate) struct ReactTypeRegistry {
     /// By type path, which is what TypeScript names them by.
     entries: HashMap<&'static str, Entry>,
     values: HashMap<TypeId, ValueType>,
 }
 
-impl TypeScriptRegistry {
+impl ReactTypeRegistry {
     pub fn add(&mut self, info: &'static TypeInfo, used: Use) {
         let entry = self
             .entries
@@ -96,18 +96,18 @@ impl TypeScriptRegistry {
         );
     }
 
-    pub fn add_value<T: TypeScriptValue>(&mut self) {
+    pub fn add_value<T: ReactValue>(&mut self) {
         self.values.insert(
             TypeId::of::<T>(),
             ValueType {
                 as_info: <T::As as Typed>::type_info(),
                 to: |value| {
                     let value = value.try_downcast_ref::<T>()?;
-                    Some(Box::new(value.to_typescript()))
+                    Some(Box::new(value.to_react()))
                 },
                 from: |value| {
                     let value = T::As::from_reflect(&*value).ok_or("it has the wrong shape")?;
-                    Ok(Box::new(T::from_typescript(value)?))
+                    Ok(Box::new(T::from_react(value)?))
                 },
             },
         );
@@ -198,7 +198,7 @@ pub(crate) fn no_type(path: &str, type_path: &str) -> String {
 /// `value` as JSON. The error names the field that can't cross.
 pub(crate) fn to_json(
     value: &dyn PartialReflect,
-    registry: &TypeScriptRegistry,
+    registry: &ReactTypeRegistry,
 ) -> Result<String, String> {
     let mut writer = Writer {
         out: String::new(),
@@ -216,7 +216,7 @@ struct Writer<'a> {
     out: String,
     /// Where the value being written is, for errors.
     path: String,
-    registry: &'a TypeScriptRegistry,
+    registry: &'a ReactTypeRegistry,
 }
 
 type Written = Result<(), String>;
@@ -389,7 +389,7 @@ pub(crate) fn has_no_data(info: &EnumInfo) -> bool {
 pub(crate) fn from_json(
     info: &'static TypeInfo,
     json: &Value,
-    registry: &TypeScriptRegistry,
+    registry: &ReactTypeRegistry,
     path: &str,
 ) -> Converted {
     if let Some(convert) = registry.value(info.type_id()) {
@@ -643,21 +643,21 @@ mod tests {
     use std::borrow::Cow;
 
     use super::*;
-    use crate::ecs::{ReactEcsAppExt, TypeScriptValue};
+    use crate::ecs::{ReactEcsAppExt, ReactValue};
 
     /// A weight, which can't be negative.
     #[derive(Reflect, Clone, Debug, PartialEq)]
     #[reflect(opaque)]
     struct Weight(f64);
 
-    impl TypeScriptValue for Weight {
+    impl ReactValue for Weight {
         type As = f64;
 
-        fn to_typescript(&self) -> f64 {
+        fn to_react(&self) -> f64 {
             self.0
         }
 
-        fn from_typescript(n: f64) -> Result<Self, String> {
+        fn from_react(n: f64) -> Result<Self, String> {
             if n.is_finite() && n >= 0.0 {
                 Ok(Self(n))
             } else {
@@ -732,11 +732,11 @@ mod tests {
         small: u8,
     }
 
-    fn registry() -> TypeScriptRegistry {
+    fn registry() -> ReactTypeRegistry {
         let mut app = App::new();
-        app.register_typescript_value::<Weight>();
+        app.register_react_value::<Weight>();
         app.world_mut()
-            .remove_resource::<TypeScriptRegistry>()
+            .remove_resource::<ReactTypeRegistry>()
             .unwrap()
     }
 
@@ -910,7 +910,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "MoveItems is already registered as an event")]
     fn a_type_cannot_be_registered_as_two_kinds() {
-        let mut registry = TypeScriptRegistry::default();
+        let mut registry = ReactTypeRegistry::default();
         let info = MoveItems::type_info();
         assert_eq!(info.type_id(), TypeId::of::<MoveItems>());
         let nothing = |_: &mut World, _: Box<dyn PartialReflect>| Ok(());

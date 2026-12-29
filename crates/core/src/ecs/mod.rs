@@ -25,7 +25,7 @@ pub use loan::Loan;
 #[cfg(not(target_arch = "wasm32"))]
 pub use loan::lend_world;
 pub use prop::PropEntity;
-pub(crate) use value::TypeScriptRegistry;
+pub(crate) use value::ReactTypeRegistry;
 use value::Use;
 
 /// Triggered when events and messages that JS sent have been applied: once for
@@ -35,16 +35,16 @@ pub struct ReactEventsApplied;
 
 /// A type that TypeScript sees as another, and that may refuse a value from
 /// TypeScript. Register it with
-/// [`register_typescript_value`](ReactEcsAppExt::register_typescript_value).
-pub trait TypeScriptValue: Reflect + Typed + Sized {
+/// [`register_react_value`](ReactEcsAppExt::register_react_value).
+pub trait ReactValue: Reflect + Typed + Sized {
     /// What TypeScript sees instead, such as `f64`.
     type As: FromReflect + Typed;
 
-    fn to_typescript(&self) -> Self::As;
+    fn to_react(&self) -> Self::As;
 
     /// The error says what is wrong with the value (`-1 is not a weight`): the
     /// log puts where it was in front.
-    fn from_typescript(value: Self::As) -> Result<Self, String>;
+    fn from_react(value: Self::As) -> Result<Self, String>;
 }
 
 /// Lets TypeScript use components, resources, events and messages. They need
@@ -54,35 +54,35 @@ pub trait TypeScriptValue: Reflect + Typed + Sized {
 /// panics.
 pub trait ReactEcsAppExt {
     /// Lets TypeScript read `C`.
-    fn register_typescript_component<C: Component + Reflect + Typed>(&mut self) -> &mut Self;
+    fn register_react_component<C: Component + Reflect + Typed>(&mut self) -> &mut Self;
 
     /// Lets TypeScript read `R`.
-    fn register_typescript_resource<R: Resource + Reflect + Typed>(&mut self) -> &mut Self;
+    fn register_react_resource<R: Resource + Reflect + Typed>(&mut self) -> &mut Self;
 
     /// Lets TypeScript trigger `E`, which may be an [`EntityEvent`].
-    fn register_typescript_event<E>(&mut self) -> &mut Self
+    fn register_react_event<E>(&mut self) -> &mut Self
     where
         E: FromReflect + Typed + for<'a> Event<Trigger<'a>: Default>;
 
     /// Adds `M` to the app, and lets TypeScript write it.
-    fn register_typescript_message<M: Message + FromReflect + Typed>(&mut self) -> &mut Self;
+    fn register_react_message<M: Message + FromReflect + Typed>(&mut self) -> &mut Self;
 
-    /// Makes `T` cross as [`TypeScriptValue::As`], wherever it is used.
-    fn register_typescript_value<T: TypeScriptValue>(&mut self) -> &mut Self;
+    /// Makes `T` cross as [`ReactValue::As`], wherever it is used.
+    fn register_react_value<T: ReactValue>(&mut self) -> &mut Self;
 }
 
 impl ReactEcsAppExt for App {
-    fn register_typescript_component<C: Component + Reflect + Typed>(&mut self) -> &mut Self {
+    fn register_react_component<C: Component + Reflect + Typed>(&mut self) -> &mut Self {
         let id = self.world_mut().register_component::<C>();
         add(self, C::type_info(), Use::Component(id, read::<C>))
     }
 
-    fn register_typescript_resource<R: Resource + Reflect + Typed>(&mut self) -> &mut Self {
+    fn register_react_resource<R: Resource + Reflect + Typed>(&mut self) -> &mut Self {
         let id = self.world_mut().register_component::<R>();
         add(self, R::type_info(), Use::Resource(id, read::<R>))
     }
 
-    fn register_typescript_event<E>(&mut self) -> &mut Self
+    fn register_react_event<E>(&mut self) -> &mut Self
     where
         E: FromReflect + Typed + for<'a> Event<Trigger<'a>: Default>,
     {
@@ -93,7 +93,7 @@ impl ReactEcsAppExt for App {
         add(self, E::type_info(), Use::Event(trigger))
     }
 
-    fn register_typescript_message<M: Message + FromReflect + Typed>(&mut self) -> &mut Self {
+    fn register_react_message<M: Message + FromReflect + Typed>(&mut self) -> &mut Self {
         self.add_message::<M>();
         let write = |world: &mut World, message: Box<dyn PartialReflect>| {
             world.write_message(take::<M>(message)?);
@@ -102,9 +102,9 @@ impl ReactEcsAppExt for App {
         add(self, M::type_info(), Use::Message(write))
     }
 
-    fn register_typescript_value<T: TypeScriptValue>(&mut self) -> &mut Self {
+    fn register_react_value<T: ReactValue>(&mut self) -> &mut Self {
         self.world_mut()
-            .get_resource_or_init::<TypeScriptRegistry>()
+            .get_resource_or_init::<ReactTypeRegistry>()
             .add_value::<T>();
         self
     }
@@ -112,7 +112,7 @@ impl ReactEcsAppExt for App {
 
 fn add<'a>(app: &'a mut App, info: &'static bevy::reflect::TypeInfo, used: Use) -> &'a mut App {
     app.world_mut()
-        .get_resource_or_init::<TypeScriptRegistry>()
+        .get_resource_or_init::<ReactTypeRegistry>()
         .add(info, used);
     app
 }

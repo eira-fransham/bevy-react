@@ -849,7 +849,7 @@ impl Plugin for ReactUiPlugin {
                 .after(crate::keyboard::collect_keyboard_events),
         );
         app.insert_resource(loan)
-            .init_resource::<crate::ecs::TypeScriptRegistry>()
+            .init_resource::<crate::ecs::ReactTypeRegistry>()
             .init_resource::<crate::frame_sync::ReactSyncStats>()
             .add_systems(First, crate::ecs::loan::expect_loan)
             .add_systems(Last, crate::ecs::loan::request_next_loan)

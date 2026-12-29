@@ -49,6 +49,7 @@ cargo test -p bevy_react_core --lib ts_codegen::tests::exports_typescript   # a 
 cargo test -p bevy_react_svg               # a feature crate (its op-path tests run on core's `test_util` harness)
 cargo test -p bevy_react_anchor -p bevy_react_canvas -p bevy_react_portal -p bevy_react_surface
 cargo test -p bevy-react --features bevy/x11   # the facade (group + KNOWN_FEATURES pins, macros without serde/ts-rs deps)
+cargo test -p ecs                    # React reading the ECS, end to end (needs `npm run build -w ecs`)
 cargo test -p demos --test roundtrip   # headless end-to-end bridge test (real JS runtime)
 BEVY_REACT_SHUFFLE_SEED=7 cargo test --workspace --lib --features bevy_react_core/schedule_shuffle   # shuffled system order in the test harnesses (a second Bevy build: `bevy/debug`)
 ```
@@ -124,6 +125,20 @@ The Rust binding structs are the **single source of truth**. `App::export_react_
 - The example exposes this via `cargo run -p demos -- --export-bindings <path>` (a flag handled in `examples/demos/main.rs` that builds a bare `App`, runs the shared `register_react_bindings` aggregating every demo's bindings, exports, and returns without `app.run()`). The npm convenience is `npm run bevy:generate -w demos`.
 - **After changing any `#[react_message]`/`#[react_request]`/`#[react_event]`/`#[react_filter]`/`#[react_morph_filter]` type — or registering/unregistering a filter — regenerate** and commit `bevy.ts`. Output is deterministic (sorted); the CI guarantee is regenerate-then-`git diff --exit-code`. `bevy.ts` is `.prettierignore`d so prettier never fights the generator.
 - App code imports the typed surface from `./bevy` (e.g. `import { bevy, emit } from "./bevy"`), **not** the untyped functions from `"bevy-react"`.
+
+## Architecture: React reads the ECS (`crates/core/src/ecs/`, `js/src/ecs/`)
+
+Components read the ECS directly. **This is the canonical way to get state into React**; the typed messaging above carries the built-in events and whatever isn't state. The example is `examples/ecs` (`-- --bench` measures it), the guide page `docs/guide/communication/ecs.md`. None of this is upstream's: the two `ecs` folders, `js/src/testing.ts`, `crates/core/tests/{lending,web_lending}.rs` and `examples/ecs` are this branch's own.
+
+- **What TypeScript may use** is registered once, in Rust, from `Reflect` alone: `app.register_react_{component,resource,event,message,value}::<T>()`. `export_react_typescript` writes a type and a descriptor for each into `bevy.ts` (`types.rs`), with the doc comments. `ReactValue` makes a type cross as another, and may refuse a value (`value.rs`).
+- **In React:** `useComponent`, `useRelationship`, `useHas`, `useSingle`, `useResource`, `useQuery`, and `useWorld` for several reads at once. Each re-renders only if what it read has changed (`js/src/ecs/store.ts`). `world.get` reads in a handler. `trigger` and `write` send events and messages. Entities are opaque bigints.
+- **The loan** (`loan.rs`): once a frame, in `ReactSyncSet`, Bevy lends JS its `World` and waits. JS works in **passes**: one message's handler, then the events it sent, applied together and in order, then the render and commit, until nothing is left. So nothing changes under a handler or a render, and a click is drawn in its own frame. The limit (`ReactUiPlugin::loan_limit`, 8 ms by default) is only checked _between_ passes: whatever is left waits for the next frame, and a pass that has begun is never cut off. Outside a pass, reading throws, and what is sent waits for the next one.
+- **Change tracking** (`watch.rs`): each value that JS has read is a watch, compared against Bevy's change ticks. Changes made since the last loan start the next one with an `Outbound::Pause`, and `request_next_loan` in `Last` asks for a frame if something changed after this frame's.
+- **React's scheduler is held** (`hold-scheduler.ts`), so that it can't render outside a pass.
+- **In the browser** (`host/web.rs`), whose tests need `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner cargo test -p bevy_react_core --target wasm32-unknown-unknown --test web_lending`, JS shares Bevy's thread: `lend_world` calls the page's function for each pass, and JS calls back in. No borrow of `HOST` may be held meanwhile.
+- **Testing a component without Bevy:** `TestWorld` in `bevy-react/testing`.
+- `ReactEventsApplied` is triggered after each batch of JS's events.
+- `HostSenders::loan` is `None` only in tests that drive the JS thread without an `App`; there `lending` is false in JS and React isn't confined to passes.
 
 ## Architecture: named nodes (the Bevy escape hatch)
 

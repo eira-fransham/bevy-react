@@ -69,11 +69,11 @@ impl Fixture {
     fn new(limit: Duration, script: &str) -> Self {
         let loan = Loan::new(limit, RedrawWaker::default());
         let mut app = App::new();
-        app.register_typescript_resource::<Count>()
-            .register_typescript_resource::<Big>()
-            .register_typescript_event::<Add>()
-            .register_typescript_event::<Double>()
-            .register_typescript_event::<Resize>()
+        app.register_react_resource::<Count>()
+            .register_react_resource::<Big>()
+            .register_react_event::<Add>()
+            .register_react_event::<Double>()
+            .register_react_event::<Resize>()
             .insert_resource(Count(0))
             .insert_resource(Big(u64::MAX))
             .init_resource::<Size>()

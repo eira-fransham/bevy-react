@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use bevy::reflect::enums::{EnumInfo, VariantInfo};
 use bevy::reflect::{NamedField, TypeInfo, UnnamedField};
 
-use super::value::{Entry, Scalar, TypeScriptRegistry, camel_case, has_no_data, is_option};
+use super::value::{Entry, ReactTypeRegistry, Scalar, camel_case, has_no_data, is_option};
 use super::value::{no_type, short_name};
 
 /// What goes into `bevy.ts`. Both are empty if nothing is registered.
@@ -22,7 +22,7 @@ const MAX_TUPLE: usize = 16;
 /// Declares every registered type and the types inside them. `taken` are the
 /// names that the file already uses. The error lists everything that is wrong.
 pub(crate) fn render(
-    registry: &TypeScriptRegistry,
+    registry: &ReactTypeRegistry,
     taken: &BTreeSet<String>,
 ) -> Result<EcsTypes, Vec<String>> {
     let mut entries: Vec<&Entry> = registry.entries().collect();
@@ -79,7 +79,7 @@ pub(crate) fn render(
 }
 
 struct Types<'a> {
-    registry: &'a TypeScriptRegistry,
+    registry: &'a ReactTypeRegistry,
     taken: &'a BTreeSet<String>,
     /// By name: the type's path and its declaration.
     declared: BTreeMap<&'static str, (&'static str, String)>,
@@ -237,7 +237,7 @@ impl Types<'_> {
                 }
                 text
             }
-            // `register_typescript_*` takes any reflected type.
+            // `register_react_*` takes any reflected type.
             _ => self.expression(Some(info), info.type_path(), name).text,
         }
     }
@@ -384,21 +384,21 @@ mod tests {
     use bevy::prelude::*;
 
     use super::*;
-    use crate::ecs::{ReactEcsAppExt, TypeScriptValue};
+    use crate::ecs::{ReactEcsAppExt, ReactValue};
 
     /// A slot.
     #[derive(Reflect, Clone)]
     #[reflect(opaque)]
     struct Slot(f64);
 
-    impl TypeScriptValue for Slot {
+    impl ReactValue for Slot {
         type As = f64;
 
-        fn to_typescript(&self) -> f64 {
+        fn to_react(&self) -> f64 {
             self.0
         }
 
-        fn from_typescript(n: f64) -> Result<Self, String> {
+        fn from_react(n: f64) -> Result<Self, String> {
             Ok(Self(n))
         }
     }
@@ -453,21 +453,21 @@ mod tests {
 
     fn rendered(register: impl FnOnce(&mut App)) -> Result<EcsTypes, Vec<String>> {
         let mut app = App::new();
-        app.register_typescript_value::<Slot>();
+        app.register_react_value::<Slot>();
         register(&mut app);
         let taken = BTreeSet::from(["ReactEvents".to_string()]);
-        render(app.world().resource::<TypeScriptRegistry>(), &taken)
+        render(app.world().resource::<ReactTypeRegistry>(), &taken)
     }
 
     #[test]
     fn declares_types_and_descriptors() {
         let types = rendered(|app| {
-            app.register_typescript_component::<ItemSpan>()
-                .register_typescript_component::<Items>()
-                .register_typescript_component::<Equipped>()
-                .register_typescript_resource::<Paused>()
-                .register_typescript_event::<Resize>()
-                .register_typescript_message::<Counted>();
+            app.register_react_component::<ItemSpan>()
+                .register_react_component::<Items>()
+                .register_react_component::<Equipped>()
+                .register_react_resource::<Paused>()
+                .register_react_event::<Resize>()
+                .register_react_message::<Counted>();
         })
         .unwrap();
         assert_eq!(
@@ -521,12 +521,12 @@ export type Slot = number;
     #[test]
     fn output_does_not_depend_on_registration_order() {
         let one = rendered(|app| {
-            app.register_typescript_component::<ItemSpan>()
-                .register_typescript_event::<Resize>();
+            app.register_react_component::<ItemSpan>()
+                .register_react_event::<Resize>();
         });
         let other = rendered(|app| {
-            app.register_typescript_event::<Resize>()
-                .register_typescript_component::<ItemSpan>();
+            app.register_react_event::<Resize>()
+                .register_react_component::<ItemSpan>();
         });
         assert_eq!(one, other);
     }
@@ -561,13 +561,13 @@ export type Slot = number;
         }
 
         let errors = rendered(|app| {
-            app.register_typescript_component::<Picture>()
-                .register_typescript_component::<Holder<u8>>()
-                .register_typescript_resource::<ReactEvents>()
-                .register_typescript_component::<Twice>()
-                .register_typescript_component::<Kinds>()
-                .register_typescript_component::<Equipped>()
-                .register_typescript_component::<other::Equipped>();
+            app.register_react_component::<Picture>()
+                .register_react_component::<Holder<u8>>()
+                .register_react_resource::<ReactEvents>()
+                .register_react_component::<Twice>()
+                .register_react_component::<Kinds>()
+                .register_react_component::<Equipped>()
+                .register_react_component::<other::Equipped>();
         })
         .unwrap_err();
         let has = |parts: &[&str]| {
