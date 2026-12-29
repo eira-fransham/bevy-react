@@ -10,7 +10,7 @@ import { trigger, Entity, useMessage, useQuery, With } from "bevy-react";
 import {
   GamepadAxisChangedEvent,
   GamepadButtonChangedEvent,
-  Controller,
+  Gamepad,
   Rumble,
 } from "@/bevy";
 import { Example } from "@/components";
@@ -28,7 +28,7 @@ import {
   type NavAction,
   type NavState,
 } from "./menuNav";
-import { inputName, usePads } from "./usePads";
+import { inputName } from "./padInputs";
 
 const MENU_TSX = `import { trigger, useMessage } from "bevy-react";
 import { GamepadButtonChangedEvent, Rumble } from "./bevy"; // generated
@@ -168,7 +168,7 @@ export function GamepadDemo() {
     }
   });
 
-  const pads = useQuery(Entity, With(Controller)).all();
+  const pads = useQuery(Entity, With(Gamepad)).all();
 
   // A pad that disconnects stops sending events; kill its held repeats.
   useEffect(() => {
@@ -215,17 +215,14 @@ export function GamepadDemo() {
   );
 }
 
-const PADS_TSX = `import { Entity, useQuery, With } from "bevy-react";
-import { Controller, Name } from "./bevy"; // generated
+const PADS_TSX = `import { Entity, useQuery } from "bevy-react";
+import { Gamepad, Name } from "./bevy"; // generated
 
-const pads = useQuery([Entity, Name], With(Controller)).all();`;
+const pads = useQuery([Entity, Name, Gamepad]).all();
+const held = pads.map(([, , pad]) => pad.digital.pressed);`;
 
-const PADS_RUST = `/// On every gamepad, for the UI to find them by.
-#[derive(Component, Reflect, Default)]
-struct Controller;
-
-app.register_required_components::<Gamepad, Controller>();
-app.register_react_component::<Controller>()
+const PADS_RUST = `// Bevy's own components work like the app's.
+app.register_react_component::<Gamepad>()
     .register_react_component::<Name>();`;
 
 function DetectedControllersExample() {
@@ -237,17 +234,13 @@ function DetectedControllersExample() {
           <Paragraph>
             Every detected controller renders as a live canvas schematic —
             buttons light up, triggers fill, stick dots follow the axes. A pad
-            is an entity, so a query lists those that are connected.
+            is an entity with Bevy's <InlineCode>Gamepad</InlineCode>, so a
+            query lists those that are connected, with their buttons and axes.
           </Paragraph>
           <CodeTabs tsx={PADS_TSX} rust={PADS_RUST} />
         </>
       }
-      demo={DetectedControllersCard}
+      demo={PadVisualizer}
     />
   );
-}
-
-function DetectedControllersCard() {
-  const pads = usePads();
-  return <PadVisualizer pads={pads} />;
 }

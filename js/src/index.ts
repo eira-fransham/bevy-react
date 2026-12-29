@@ -99,18 +99,19 @@ export type { CanvasHost, CanvasPainter, DrawCmd } from "./canvas";
 export {
   useWorld,
   useComponent,
-  useRelationship,
+  useRelated,
+  useRelationshipSources,
   useHas,
   useSingle,
   useResource,
   useQuery,
   useMessage,
 } from "./ecs/hooks";
-export { With, Without } from "./ecs/query";
+export { Has, Option, With, Without } from "./ecs/query";
 export type { Query, QueryData, QueryFilter, QueryRow } from "./ecs/query";
 export { world } from "./ecs/store";
 export type { WorldReader } from "./ecs/store";
-export { trigger, write } from "./ecs/pass";
+export { runInPass, trigger, write } from "./ecs/pass";
 export { component, resource, event, message, Entity } from "./ecs/values";
 export type {
   Component,

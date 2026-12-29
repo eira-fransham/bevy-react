@@ -793,13 +793,6 @@ export const Bounces = component<Bounces>("demos::scenes::bouncing_ball::Bounces
 /** The current "press" state of an element */
 export type ButtonState = "pressed" | "released";
 
-/**
- * On every gamepad, for the UI to find them by. `Gamepad` itself can't cross:
- * its fields are maps.
- */
-export type Controller = true;
-export const Controller = component<Controller>("demos::gamepads::Controller");
-
 /** Puts text on the system clipboard. */
 export type CopyToClipboard = string;
 export const CopyToClipboard = event<CopyToClipboard>("demos::clipboard::CopyToClipboard");
@@ -826,6 +819,58 @@ export const FollowAnother = event<FollowAnother>("demos::scenes::crowded_cubes:
  */
 export type FollowLive = boolean;
 export const FollowLive = resource<FollowLive>("demos::scenes::crowded_cubes::FollowLive");
+
+/**
+ * Stores a connected gamepad's metadata such as the name and its [`GamepadButton`] and [`GamepadAxis`].
+ *
+ * An entity with this component is spawned automatically after [`GamepadConnectionEvent`]
+ * and updated by [`gamepad_event_processing_system`].
+ *
+ * See also [`GamepadSettings`] for configuration.
+ *
+ * # Examples
+ *
+ * ```
+ * # use bevy_input::gamepad::{Gamepad, GamepadAxis, GamepadButton};
+ * # use bevy_ecs::system::Query;
+ * # use bevy_ecs::name::Name;
+ * #
+ * fn gamepad_usage_system(gamepads: Query<(&Name, &Gamepad)>) {
+ * for (name, gamepad) in &gamepads {
+ * println!("{name}");
+ *
+ * if gamepad.just_pressed(GamepadButton::North) {
+ * println!("{} just pressed North", name)
+ * }
+ *
+ * if let Some(left_stick_x) = gamepad.get(GamepadAxis::LeftStickX)  {
+ * println!("left stick X: {}", left_stick_x)
+ * }
+ * }
+ * }
+ * ```
+ */
+export type Gamepad = {
+  /** The USB vendor ID as assigned by the USB-IF, if available. */
+  readonly vendorId: number | null;
+  /** The USB product ID as assigned by the [vendor][Self::vendor_id], if available. */
+  readonly productId: number | null;
+  /** [`ButtonInput`] of [`GamepadButton`] representing their digital state. */
+  readonly digital: {
+    /** A collection of every button that is currently being pressed. */
+    readonly pressed: readonly GamepadButton[];
+    /** A collection of every button that has just been pressed. */
+    readonly justPressed: readonly GamepadButton[];
+    /** A collection of every button that has just been released. */
+    readonly justReleased: readonly GamepadButton[];
+  };
+  /** [`Axis`] of [`GamepadButton`] representing their analog state. */
+  readonly analog: {
+    /** The position data of the input devices. */
+    readonly axisData: readonly (readonly [GamepadInput, number])[];
+  };
+};
+export const Gamepad = component<Gamepad>("bevy_input::gamepad::Gamepad");
 
 /**
  * Represents gamepad input types that are mapped in the range [-1.0, 1.0].
@@ -938,6 +983,13 @@ export type GamepadButtonChangedEvent = {
   readonly value: number;
 };
 export const GamepadButtonChangedEvent = message<GamepadButtonChangedEvent>("bevy_input::gamepad::GamepadButtonChangedEvent");
+
+/** Encapsulation over [`GamepadAxis`] and [`GamepadButton`]. */
+export type GamepadInput =
+  /** A [`GamepadAxis`]. */
+  | { readonly kind: "axis"; readonly value: GamepadAxis }
+  /** A [`GamepadButton`]. */
+  | { readonly kind: "button"; readonly value: GamepadButton };
 
 /**
  * Component used to identify an entity. Stores a hash for faster comparisons.

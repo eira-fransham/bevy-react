@@ -1,10 +1,10 @@
 import { memo, type ReactNode, useEffect, useRef } from "react";
 import {
+  Has,
+  Option,
   Entity,
   interpolate,
   trigger,
-  useComponent,
-  useHas,
   useQuery,
   useResource,
   useSharedValue,
@@ -74,10 +74,14 @@ export const NodeCard = memo(function NodeCard({
   gliding: boolean;
   api: CardApi;
 }) {
-  const [module, [x, y], stack] = useQuery([Module, Place, Stack]).get(entity)!;
-  const entrance = useComponent(Entrance, entity) ?? 0;
-  const selected = useHas(Selected, entity);
-  const leaving = useHas(Leaving, entity);
+  const [module, [x, y], stack, entrance = 0, selected, leaving] = useQuery([
+    Module,
+    Place,
+    Stack,
+    Option(Entrance),
+    Has(Selected),
+    Has(Leaving),
+  ]).get(entity)!;
   const wired = useQuery(Wire)
     .all()
     .some((w) => w.from.module === entity || w.to.module === entity);

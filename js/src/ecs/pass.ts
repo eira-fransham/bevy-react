@@ -36,6 +36,14 @@ function send(path: string, value: readonly unknown[]): void {
   if (!pass.running) host.op_ecs_hold();
 }
 
+/** Runs `work` in a pass, where it may read the `World`: for after an `await`
+ *  or in a timer. It runs in the next pass, or, if one is running, later in
+ *  that one, once the events sent so far are applied. */
+export function runInPass(work: () => void): void {
+  if (!lending) throw new Error("this host lends no World");
+  hold(work);
+}
+
 /** Keeps `work` for a later round of the running pass, or for the next pass. */
 export function hold(work: () => void): void {
   held.push(work);

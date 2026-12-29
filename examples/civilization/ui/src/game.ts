@@ -1,4 +1,4 @@
-import { Entity, useQuery, useSingle, With } from "bevy-react";
+import { Entity, Has, useQuery, useSingle, With } from "bevy-react";
 import { Cities, City, Civ, History, Player, Yields } from "./bevy";
 import { C } from "./theme";
 import type { IconName } from "./ui/Icon";
@@ -74,16 +74,15 @@ export interface Empire extends Civ {
 
 /** Every civilization, the player's first. */
 export function useEmpires(): Empire[] {
-  const player = usePlayer();
-  const civs = useQuery([Entity, Civ, History, Cities]).all();
+  const civs = useQuery([Entity, Civ, History, Cities, Has(Player)]).all();
   const cities = useQuery([City, Yields]);
-  const empires = civs.map(([entity, civ, history, own]) => {
+  const empires = civs.map(([entity, civ, history, own, isPlayer]) => {
     const rows = own.map((city) => cities.get(city)!);
     return {
       ...civ,
       entity,
       history,
-      isPlayer: entity === player,
+      isPlayer,
       cities: own.length,
       ...sumCities(rows),
     };

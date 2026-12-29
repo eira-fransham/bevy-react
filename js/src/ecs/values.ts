@@ -6,6 +6,10 @@ declare const entityBrand: unique symbol;
 /** A Bevy entity. The same entity is always `===`, and works as a React key. */
 export type Entity = bigint & { readonly [entityBrand]: true };
 
+/** An entity, if there is one: what reads an entity takes this, and finds
+ *  nothing on a missing one. */
+export type MaybeEntity = Entity | null | undefined;
+
 /** Stands for the entity itself in a query. */
 export interface EntityType {
   readonly kind: "entity";
@@ -61,6 +65,9 @@ export function message<T>(path: string): MessageType<T> {
 }
 
 const MARK = "\u0001";
+/** The only key of an object that stands for a `Map` or a `Set`. */
+const MAP = `${MARK}map`;
+const SET = `${MARK}set`;
 
 /** `value` as JSON text. */
 export function encode(value: unknown): string {
@@ -68,6 +75,8 @@ export function encode(value: unknown): string {
     if (typeof v === "bigint") return MARK + v;
     if (typeof v === "number" && !Number.isFinite(v)) return MARK + v;
     if (typeof v === "string" && v.startsWith(MARK)) return MARK + v;
+    if (v instanceof Map) return { [MAP]: [...v] };
+    if (v instanceof Set) return { [SET]: [...v] };
     return v;
   }) as string | undefined;
   if (text === undefined)
@@ -80,6 +89,10 @@ export function decode(text: string): unknown {
   // Most values have no mark, which JSON always writes as an escape.
   if (!text.includes("\\u0001")) return JSON.parse(text);
   return JSON.parse(text, (_key, v: unknown) => {
+    if (typeof v === "object" && v !== null) {
+      if (MAP in v) return new Map(v[MAP] as [unknown, unknown][]);
+      if (SET in v) return new Set(v[SET] as unknown[]);
+    }
     if (typeof v !== "string" || !v.startsWith(MARK)) return v;
     const rest = v.slice(1);
     if (rest.startsWith(MARK)) return rest;

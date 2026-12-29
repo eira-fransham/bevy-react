@@ -1,15 +1,16 @@
 // Schematic controller painter for the <canvas> in each pad box: body
 // outline, ABXY cluster, d-pad cross, stick rings with live dots, bumpers,
 // analog trigger fill bars, and the select/start/mode buttons. A pure
-// function of PadState — the visualizer memoizes the returned painter per pad
-// object, so the surface replays exactly when that pad's state changes.
+// function of Bevy's `Gamepad` — the visualizer memoizes the returned painter
+// per value, so the surface replays exactly when that pad's state changes.
 //
 // Canvas constraints (js/src/canvas.ts): circular arc only (no ellipse /
 // roundRect / text / transforms); circles are full arcs.
 
 import type { CanvasContext } from "bevy-react";
 import { Colors } from "@/theme";
-import type { PadState } from "./usePads";
+import type { Gamepad } from "@/bevy";
+import { isPressed, valueOf } from "./padInputs";
 
 export const PAD_CANVAS_W = 280;
 export const PAD_CANVAS_H = 180;
@@ -31,10 +32,10 @@ const ABXY_COLORS: Record<string, string> = {
   north: Colors.amber,
 };
 
-export function makePadPainter(pad: PadState): (ctx: CanvasContext) => void {
-  const pressed = (name: string) => pad.buttons[name]?.pressed ?? false;
-  const value = (name: string) => pad.buttons[name]?.value ?? 0;
-  const axis = (name: string) => pad.axes[name] ?? 0;
+export function makePadPainter(pad: Gamepad): (ctx: CanvasContext) => void {
+  const pressed = (name: string) => isPressed(pad, name);
+  const value = (name: string) => valueOf(pad, "button", name);
+  const axis = (name: string) => valueOf(pad, "axis", name);
 
   return (ctx) => {
     const detail = (on: boolean, onColor: string = LIT) => {

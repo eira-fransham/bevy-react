@@ -6,19 +6,21 @@ import {
   useComponent,
   useMessage,
   useQuery,
-  useRelationship,
+  useRelated,
+  useRelationshipSources,
   useResource,
   useSingle,
   useWorld,
 } from "./hooks";
 import { trigger, write } from "./pass";
-import { With, Without } from "./query";
+import { Has, Option, With, Without } from "./query";
 import { component, Entity, event, message, resource } from "./values";
 
 type Span = { readonly start: number; readonly end: number };
 const Span = component<Span>("Span");
 const BagName = component<string>("BagName");
 const Bags = component<readonly Entity[]>("Bags");
+const BagOf = component<Entity>("BagOf");
 const Equipped = component<true>("Equipped");
 const Paused = resource<boolean>("Paused");
 const Move = event<{ readonly item: Entity }>("Move");
@@ -28,7 +30,7 @@ const Heal = message<number>("Heal");
 
 export function Reads({ entity }: { entity: Entity }) {
   const name: string | undefined = useComponent(BagName, entity);
-  const bags: readonly Entity[] = useRelationship(Bags, entity);
+  const bags: readonly Entity[] = useRelationshipSources(Bags, entity);
   const row = useQuery([Span, BagName]).get(entity);
   if (row) {
     const [span, title] = row;
@@ -43,6 +45,17 @@ export function Reads({ entity }: { entity: Entity }) {
     [entity],
   );
 
+  const owner: Entity | undefined = useRelated(BagOf, entity);
+  const ownerName: string | undefined = useComponent(BagName, owner);
+  const missing: string | undefined = useQuery(BagName).get(null);
+  const mixed: readonly (readonly [string, Span | undefined, boolean])[] =
+    useQuery([BagName, Option(Span), Has(Equipped)]).all();
+  void [ownerName, missing, mixed];
+
+  // @ts-expect-error an optional component may be missing
+  void useQuery(Option(Span)).all()[0].start;
+  // @ts-expect-error a list of entities isn't one
+  useRelated(Bags, entity);
   // @ts-expect-error a plain bigint isn't an entity
   useComponent(BagName, 5n);
   // @ts-expect-error the component may be missing
@@ -51,8 +64,8 @@ export function Reads({ entity }: { entity: Entity }) {
   useWorld((world) => (world.get(Span, entity)!.start = 1), []);
   // @ts-expect-error a resource isn't a component
   useComponent(Paused, entity);
-  // @ts-expect-error this component isn't a relationship
-  useRelationship(BagName, entity);
+  // @ts-expect-error this component has no list of entities
+  useRelationshipSources(BagName, entity);
   const names: readonly string[] = useQuery(BagName).all();
   const locked: readonly Entity[] = useQuery(Entity, With(Equipped)).all();
   const both: readonly (readonly [Entity, string])[] = useQuery(

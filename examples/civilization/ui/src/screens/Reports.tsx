@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   useQuery,
-  useRelationship,
+  useRelationshipSources,
   useResource,
   type Entity,
 } from "bevy-react";
@@ -232,7 +232,9 @@ const TABLE_W = COLS.reduce((n, c) => n + c.width, 0);
 
 function CityTable({ width }: { width: number }) {
   const rows = useQuery([City, Yields]);
-  const cities = useRelationship(Cities, usePlayer()).map((c) => rows.get(c)!);
+  const cities = useRelationshipSources(Cities, usePlayer()).map(
+    (c) => rows.get(c)!,
+  );
   const sum = sumCities(cities);
   const money = useResource(Ledger);
   // Categorical steps validated for neighbors around the ring (the last

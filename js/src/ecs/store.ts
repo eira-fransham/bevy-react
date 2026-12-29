@@ -4,17 +4,31 @@ import { host, pass } from "./host";
 import { QueryShape } from "./query";
 import type { Query, QueryData, QueryFilter } from "./query";
 import { decode } from "./values";
-import type { Component, Entity, MessageType, Resource } from "./values";
+import type {
+  Component,
+  Entity,
+  MaybeEntity,
+  MessageType,
+  Resource,
+} from "./values";
 
-/** Reads the `World`. What it gives can't change it, and may be kept. */
+/** Reads the `World`. What it gives can't change it, and may be kept. A missing
+ *  entity has no components. */
 export interface WorldReader {
   /** The component's value, or `undefined` if `entity` doesn't have it. */
-  get<T>(component: Component<T>, entity: Entity): T | undefined;
-  has(component: Component<unknown>, entity: Entity): boolean;
-  /** The entities in a relationship, or none if `entity` doesn't have it. */
+  get<T>(component: Component<T>, entity: MaybeEntity): T | undefined;
+  has(component: Component<unknown>, entity: MaybeEntity): boolean;
+  /** The entity that `entity` points to with a `Relationship`, such as the
+   *  parent with `ChildOf`. */
   related(
-    relationship: Component<readonly Entity[]>,
-    entity: Entity,
+    relationship: Component<Entity>,
+    entity: MaybeEntity,
+  ): Entity | undefined;
+  /** The entities that point to `entity`, from its `RelationshipTarget`, such
+   *  as its `Children`. None if it doesn't have it. */
+  relationshipSources(
+    target: Component<readonly Entity[]>,
+    entity: MaybeEntity,
   ): readonly Entity[];
   /** Finds entities by their components: `world.query([Entity, Health],
    *  With(Player)).all()`. */
@@ -190,13 +204,38 @@ export function sweep(): void {
 
 const NONE: readonly Entity[] = Object.freeze([]);
 
+/** Whether a `useWorld` is choosing what to read. */
+let selecting = false;
+
+/** Runs `select`, which may only read through the reader that it was given. */
+export function whileSelecting<T>(select: () => T): T {
+  const outer = selecting;
+  selecting = true;
+  try {
+    return select();
+  } finally {
+    selecting = outer;
+  }
+}
+
 class Reader implements WorldReader, Reads {
   /** `note` gets each cell that is read, with its value. */
   constructor(private readonly note?: (cell: Cell, value: unknown) => void) {}
 
-  private read(target: string, path: string): unknown {
+  /** Throws where reading would go wrong. */
+  private check(): void {
     if (!pass.running)
-      throw new Error("the World can only be read during a React pass");
+      throw new Error(
+        "the World can only be read during a React pass: after a wait, use runInPass",
+      );
+    if (selecting && !this.note)
+      throw new Error(
+        "a useWorld function must read the World that it is given: nothing follows what is read through the global `world`",
+      );
+  }
+
+  private read(target: string, path: string): unknown {
+    this.check();
     const key = `${target} ${path}`;
     const cell = cells.get(key) ?? new Cell(key, target, path);
     const value = cell.read();
@@ -204,19 +243,28 @@ class Reader implements WorldReader, Reads {
     return value;
   }
 
-  get<T>(component: Component<T>, entity: Entity): T | undefined {
+  get<T>(component: Component<T>, entity: MaybeEntity): T | undefined {
+    this.check();
+    if (entity == null) return undefined;
     return this.read(`${entity}`, component.path) as T | undefined;
   }
 
-  has(component: Component<unknown>, entity: Entity): boolean {
+  has(component: Component<unknown>, entity: MaybeEntity): boolean {
     return this.get(component, entity) !== undefined;
   }
 
   related(
-    relationship: Component<readonly Entity[]>,
-    entity: Entity,
+    relationship: Component<Entity>,
+    entity: MaybeEntity,
+  ): Entity | undefined {
+    return this.get(relationship, entity);
+  }
+
+  relationshipSources(
+    target: Component<readonly Entity[]>,
+    entity: MaybeEntity,
   ): readonly Entity[] {
-    return this.get(relationship, entity) ?? NONE;
+    return this.get(target, entity) ?? NONE;
   }
 
   matching(components: string): readonly Entity[] {
@@ -251,7 +299,7 @@ class Reader implements WorldReader, Reads {
 
 /** Reads the `World` in a handler or an effect. It follows nothing: to draw
  *  something from the `World`, use the hooks. Throws outside a React pass, such
- *  as after an `await`. */
+ *  as after an `await`: go through `runInPass` there. */
 export const world: WorldReader = new Reader();
 
 /** A reader that puts what it reads into `cells`. */

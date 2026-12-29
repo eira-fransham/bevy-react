@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   trigger,
   useComponent,
-  useRelationship,
+  useRelationshipSources,
   type Entity,
 } from "bevy-react";
 import { Dismiss, Notice, Notices, type Topic } from "../bevy";
@@ -26,7 +26,7 @@ const COLORS: Record<Topic, string> = {
 /** The stack of round notices down the right edge. New ones slide in on
  *  top and push the rest down; hover one to read it, click to dismiss. */
 export function Notifications() {
-  const notices = useRelationship(Notices, usePlayer());
+  const notices = useRelationshipSources(Notices, usePlayer());
   return (
     <node
       style={{

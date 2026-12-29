@@ -10,9 +10,21 @@ import {
 } from "react";
 import { QueryShape } from "./query";
 import type { Query, QueryData, QueryFilter, QueryRow } from "./query";
-import { cellsReplaced, listen, subscribe, trackingReader } from "./store";
+import {
+  cellsReplaced,
+  listen,
+  subscribe,
+  trackingReader,
+  whileSelecting,
+} from "./store";
 import type { Cell, Reading, Reads, WorldReader } from "./store";
-import type { Component, Entity, MessageType, Resource } from "./values";
+import type {
+  Component,
+  Entity,
+  MaybeEntity,
+  MessageType,
+  Resource,
+} from "./values";
 
 /** What `select` makes of the `World`. It runs again when something it read
  *  has changed, or one of `deps` has: list what it uses that isn't in the
@@ -33,26 +45,43 @@ export function useWorld<T>(
   return value;
 }
 
-/** The component's value, or `undefined` if `entity` doesn't have it. */
+/** The component's value, or `undefined` if `entity` doesn't have it, or is
+ *  missing itself. */
 export function useComponent<T>(
   component: Component<T>,
-  entity: Entity,
+  entity: MaybeEntity,
 ): T | undefined {
   return useWorld((world) => world.get(component, entity), [component, entity]);
 }
 
-/** The entities in a relationship, or none if `entity` doesn't have it. */
-export function useRelationship(
-  relationship: Component<readonly Entity[]>,
-  entity: Entity,
-): readonly Entity[] {
+/** The entity that `entity` points to with a `Relationship`: the parent, for
+ *  `useRelated(ChildOf, child)`. */
+export function useRelated(
+  relationship: Component<Entity>,
+  entity: MaybeEntity,
+): Entity | undefined {
   return useWorld(
     (world) => world.related(relationship, entity),
     [relationship, entity],
   );
 }
 
-export function useHas(component: Component<unknown>, entity: Entity): boolean {
+/** The entities that point to `entity`, from its `RelationshipTarget`: the
+ *  children, for `useRelationshipSources(Children, parent)`. */
+export function useRelationshipSources(
+  target: Component<readonly Entity[]>,
+  entity: MaybeEntity,
+): readonly Entity[] {
+  return useWorld(
+    (world) => world.relationshipSources(target, entity),
+    [target, entity],
+  );
+}
+
+export function useHas(
+  component: Component<unknown>,
+  entity: MaybeEntity,
+): boolean {
   return useWorld((world) => world.has(component, entity), [component, entity]);
 }
 
@@ -68,7 +97,9 @@ export function useResource<T>(resource: Resource<T>): T {
  *  - `useQuery(Health).get(entity)`: the entity's `Health`,
  *  - `useQuery([Entity, Health]).all()`: every entity that has it, with its
  *    value,
- *  - `useQuery(Entity, With(Health)).all()`: only which entities have it.
+ *  - `useQuery(Entity, With(Health)).all()`: only which entities have it,
+ *  - `useQuery([Health, Option(Shield), Has(Poisoned)]).all()`: every entity
+ *    with `Health`, whether or not it has the others.
  *
  *  The query is the same object until then, so it can be a dependency. */
 export function useQuery<const D extends QueryData>(
@@ -144,7 +175,7 @@ class Answers implements Query<QueryData> {
     return this.answer("all", (reads) => this.live.shape.all(reads)) as never;
   }
 
-  get(entity: Entity) {
+  get(entity: MaybeEntity) {
     return this.answer(`${entity}`, (reads) =>
       this.live.shape.get(reads, entity),
     ) as never;
@@ -216,7 +247,7 @@ class Selection<T> implements Reading {
   readonly snapshot = (): T => {
     if (this.result && areCurrent(this.cells)) return this.result.value;
     const cells = new Map<Cell, unknown>();
-    const value = this.select(trackingReader(cells));
+    const value = whileSelecting(() => this.select(trackingReader(cells)));
     const last = this.result ?? this.last.current;
     this.result = last && isSame(last.value, value) ? last : { value };
     this.cells = cells;

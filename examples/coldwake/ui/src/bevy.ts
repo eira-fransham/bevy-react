@@ -552,7 +552,7 @@ export const Equip = event<Equip>("coldwake::game::Equip");
 export type Gear = "cutter" | "pulse" | "rail" | "rig";
 export const Gear = component<Gear>("coldwake::game::bench::Gear");
 
-/** GlitchHolo a hologram for a moment: a hit, a refused action. */
+/** Glitches a hologram for a moment: a hit, a refused action. */
 export type GlitchHolo = Surface;
 export const GlitchHolo = message<GlitchHolo>("coldwake::holo::GlitchHolo");
 

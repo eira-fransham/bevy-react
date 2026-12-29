@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use bevy::reflect::enums::{EnumInfo, VariantInfo};
+use bevy::reflect::enums::VariantInfo;
 use bevy::reflect::{NamedField, TypeInfo, UnnamedField};
 
 use super::value::{Entry, ReactTypeRegistry, Scalar, camel_case, has_no_data, is_option};
-use super::value::{no_type, short_name};
+use super::value::{no_type, option_field, short_name};
 
 /// What goes into `bevy.ts`.
 #[derive(Debug, PartialEq)]
@@ -45,6 +45,7 @@ pub(crate) fn render(
         checked: HashSet::new(),
         errors: Vec::new(),
         imported: BTreeSet::new(),
+        inside: Vec::new(),
     };
     let mut descriptors = BTreeMap::new();
     let mut makers = BTreeSet::new();
@@ -108,6 +109,8 @@ struct Types<'a> {
     errors: Vec<String>,
     /// Those that the package declares.
     imported: BTreeSet<&'static str>,
+    /// The generic types that are being written.
+    inside: Vec<&'static str>,
 }
 
 /// A TypeScript type expression.
@@ -224,7 +227,29 @@ impl Types<'_> {
             {
                 self.named(info)
             }
+            TypeInfo::Struct(_) | TypeInfo::TupleStruct(_) | TypeInfo::Enum(_) => {
+                self.generic(info, at)
+            }
             TypeInfo::Tuple(tuple) => self.tuple(tuple.iter(), at),
+            TypeInfo::Map(map) => {
+                let at = item_at(at);
+                let key = self.expression(map.key_info(), map.key_ty().path(), &at);
+                let value = self.expression(map.value_info(), map.value_ty().path(), &at);
+                if self.registry.is_key(map.key_info()) {
+                    Expression::simple(format!("ReadonlyMap<{}, {}>", key.text, value.text))
+                } else {
+                    array(tuple_of(&[key.text, value.text]))
+                }
+            }
+            TypeInfo::Set(set) => {
+                let info = self.registry.info(set.value_ty().id());
+                let item = self.expression(info, set.value_ty().path(), &item_at(at));
+                if self.registry.is_key(info) {
+                    Expression::simple(format!("ReadonlySet<{}>", item.text))
+                } else {
+                    array(item)
+                }
+            }
             TypeInfo::List(list) => {
                 let item = self.expression(list.item_info(), list.item_ty().path(), &item_at(at));
                 array(item)
@@ -240,6 +265,24 @@ impl Types<'_> {
                 self.errors.push(no_type(at, info.type_path()));
                 Expression::simple("never")
             }
+        }
+    }
+
+    /// A generic type has no name in TypeScript, so it is written out.
+    fn generic(&mut self, info: &'static TypeInfo, at: &str) -> Expression {
+        let path = info.type_path();
+        if self.inside.contains(&path) {
+            self.errors.push(format!(
+                "{at}: {path} contains itself, which a generic type can't in TypeScript"
+            ));
+            return Expression::simple("never");
+        }
+        self.inside.push(path);
+        let text = self.shape(info, at);
+        self.inside.pop();
+        Expression {
+            compound: !text.starts_with('{'),
+            text,
         }
     }
 
@@ -321,6 +364,8 @@ impl Types<'_> {
                 .text;
             documented |= field.docs().is_some();
             let inner = format!("{indent}  ");
+            // A generic type inside may span lines.
+            let ty = ty.replace('\n', &format!("\n{inner}"));
             members.push((docs(field.docs(), &inner), format!("readonly {name}: {ty}")));
         }
         if !documented {
@@ -366,13 +411,6 @@ impl Types<'_> {
     }
 }
 
-fn option_field(info: &'static EnumInfo) -> &'static UnnamedField {
-    match info.variant("Some") {
-        Some(VariantInfo::Tuple(some)) => some.field_at(0).unwrap(),
-        _ => unreachable!("an Option has Some"),
-    }
-}
-
 fn variant_name(variant: &VariantInfo) -> String {
     format!("{:?}", camel_case(variant.name()))
 }
@@ -414,7 +452,10 @@ fn docs(text: Option<&str>, indent: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use bevy::prelude::*;
+    use bevy::reflect::{FromReflect, GetTypeRegistration, Typed};
 
     use super::*;
     use crate::ecs::{ReactEcsAppExt, ReactValue};
@@ -558,6 +599,77 @@ export type Slot = number;
     }
 
     #[test]
+    fn maps_and_sets_have_types() {
+        #[derive(Reflect, PartialEq, Eq, Hash)]
+        enum Suit {
+            Hearts,
+            Spades,
+        }
+        #[derive(Component, Reflect)]
+        struct Deck {
+            left: HashSet<Suit>,
+            owners: HashMap<Entity, Vec<u64>>,
+            optional: HashMap<Option<u8>, bool>,
+            pairs: HashMap<(u8, u8), Suit>,
+            cards: HashSet<(Suit, u8)>,
+        }
+        let types = rendered(|app| {
+            app.register_react_component::<Deck>();
+        })
+        .unwrap();
+        let expected = "export type Deck = { \
+            readonly left: ReadonlySet<Suit>; \
+            readonly owners: ReadonlyMap<Entity, readonly bigint[]>; \
+            readonly optional: ReadonlyMap<number | null, boolean>; \
+            readonly pairs: readonly (readonly [readonly [number, number], Suit])[]; \
+            readonly cards: readonly (readonly [Suit, number])[] };";
+        assert!(types.body.contains(expected), "{}", types.body);
+    }
+
+    #[test]
+    fn a_generic_type_is_written_where_it_is_used() {
+        #[derive(Reflect)]
+        struct Range<T> {
+            low: T,
+            high: T,
+        }
+        #[derive(Component, Reflect)]
+        struct Limits {
+            speed: Range<f32>,
+            names: Vec<Range<String>>,
+        }
+        let types = rendered(|app| {
+            app.register_react_component::<Limits>()
+                .register_react_component::<Gamepad>();
+        })
+        .unwrap();
+        let expected = "export type Limits = { \
+            readonly speed: { readonly low: number; readonly high: number }; \
+            readonly names: readonly { readonly low: string; readonly high: string }[] };";
+        assert!(types.body.contains(expected), "{}", types.body);
+        let nested = "  readonly digital: {
+    /** A collection";
+        assert!(types.body.contains(nested), "{}", types.body);
+    }
+
+    #[test]
+    fn a_generic_type_that_contains_itself_is_refused() {
+        #[derive(Reflect)]
+        #[reflect(no_field_bounds)]
+        struct Tree<T: FromReflect + Typed + GetTypeRegistration> {
+            value: T,
+            branches: Vec<Tree<T>>,
+        }
+        #[derive(Component, Reflect)]
+        struct Forest(Tree<u8>);
+        let errors = rendered(|app| {
+            app.register_react_component::<Forest>();
+        })
+        .unwrap_err();
+        assert!(errors[0].contains("contains itself"), "{errors:?}");
+    }
+
+    #[test]
     fn output_does_not_depend_on_registration_order() {
         let one = rendered(|app| {
             app.register_react_component::<ItemSpan>()
@@ -653,12 +765,13 @@ export type Slot = number;
                 "{parts:?} in {errors:#?}"
             );
         };
-        has(&["Picture.image: ", "Handle", "has no TypeScript type"]);
+        has(&["Picture.image.strong: ", "has no TypeScript type"]);
+        has(&["Picture.image.uuid: ", "has no TypeScript type"]);
         has(&["Holder<u8>: a generic type"]);
         has(&["`bevy.ts` already has a type ReactEvents"]);
         has(&["Twice: ", "`null`"]);
         has(&["Kinds.one.kind: "]);
         has(&["tests::Equipped", "other::Equipped", "both called Equipped"]);
-        assert_eq!(errors.len(), 6, "{errors:#?}");
+        assert_eq!(errors.len(), 7, "{errors:#?}");
     }
 }

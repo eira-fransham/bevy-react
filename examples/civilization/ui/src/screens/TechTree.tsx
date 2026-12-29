@@ -1,11 +1,11 @@
 import { useState } from "react";
 import {
   Entity,
+  Has,
   trigger,
   useComponent,
   useQuery,
   useResource,
-  With,
 } from "bevy-react";
 import {
   History,
@@ -53,24 +53,24 @@ const at = (t: Tech, row: number) => ({
  *  it needs. Click one you can study to research it. Scroll with the
  *  wheel. */
 export function TechTree({ width, height }: { width: number; height: number }) {
-  const techs = useQuery([Entity, Tech, Requires, Studied]);
-  const known = new Set(useQuery(Entity, With(Known)).all());
+  const techs = useQuery([Entity, Tech, Requires, Studied, Has(Known)]);
+  const known = (tech: Entity) => techs.get(tech)![4];
   const research = useResource(Research);
   const history = useComponent(History, usePlayer());
   const row = rowFor(height);
   const max = Math.max(0, WIDTH - width);
   const [scroll, setScroll] = useState(() => {
-    const [, current] = (research !== null && techs.get(research)) || [];
+    const [, current] = techs.get(research) ?? [];
     const x = current ? at(current, row).x : WIDTH * 0.7;
     return Math.min(max, Math.max(0, x - width * 0.45));
   });
   const science = history?.science.at(-1) ?? 0;
   const state = (tech: Entity, requires: Requires): State =>
-    known.has(tech)
+    known(tech)
       ? "done"
       : tech === research
         ? "current"
-        : requires.every((r) => known.has(r))
+        : requires.every(known)
           ? "open"
           : "locked";
   return (
@@ -109,7 +109,7 @@ export function TechTree({ width, height }: { width: number; height: number }) {
                 from={techs.get(r)![1]}
                 to={tech}
                 row={row}
-                lit={known.has(r)}
+                lit={known(r)}
               />
             )),
           )}

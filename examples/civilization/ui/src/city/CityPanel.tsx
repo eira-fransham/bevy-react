@@ -1,4 +1,11 @@
-import { Entity, trigger, useQuery, useResource } from "bevy-react";
+import {
+  Entity,
+  trigger,
+  useComponent,
+  useQuery,
+  useRelated,
+  useResource,
+} from "bevy-react";
 import {
   Built,
   City,
@@ -32,13 +39,12 @@ const WIDTH = 360;
 /** The city screen, down the left side: its yields from the tiles it
  *  works, its growth, what it is building and what it could build next. */
 export function CityPanel({ city }: { city: Entity }) {
-  const row = useQuery([City, Yields, CityOf]).get(city);
-  const civs = useQuery(Civ);
+  const row = useQuery([City, Yields]).get(city);
+  const civ = useComponent(Civ, useRelated(CityOf, city));
   const turn = useResource(Turn);
   const enter = useSlideIn(-80, 0);
-  if (!row) return null;
-  const [{ name, capital, population, housing, tiles }, yields, owner] = row;
-  const civ = civs.get(owner)!;
+  if (!row || !civ) return null;
+  const [{ name, capital, population, housing, tiles }, yields] = row;
   const surplus = yields.food - population * 2;
   const amenities = 2 + (capital ? 2 : 0);
   const unhappy = Math.ceil(population / 2);

@@ -35,7 +35,7 @@ test("only what read a change renders", async () => {
   function App() {
     render("App");
     return lib
-      .useRelationship(Bags, inventory)
+      .useRelationshipSources(Bags, inventory)
       .map((bag) => h(Bag, { bag, key: bag }));
   }
   start(h(App));
@@ -91,7 +91,9 @@ test("a list follows its members", async () => {
     render("List");
     const visible = lib.useWorld(
       (world) =>
-        world.related(Items, bag).filter((item) => world.get(Start, item) < 10),
+        world
+          .relationshipSources(Items, bag)
+          .filter((item) => world.get(Start, item) < 10),
       [bag],
     );
     return visible.map((item) => h(MemoItem, { item, key: item }));
@@ -133,7 +135,7 @@ test("a deleted entity's component never renders", async () => {
   function App() {
     render("App");
     return lib
-      .useRelationship(Bags, inventory)
+      .useRelationshipSources(Bags, inventory)
       .map((bag) => h(Bag, { key: bag }));
   }
   start(h(App));
@@ -283,6 +285,130 @@ test("a query of entities ignores their values, and one of values doesn't", asyn
   world.spawn([Name, "Satchel"]);
   world.frame();
   assert.deepEqual(texts(), ["1", "Pouch,Satchel"]);
+});
+
+test("a missing entity has nothing", async () => {
+  const { lib, h, world, start, texts } = await tracking();
+  const Name = lib.component("test::Name");
+  const BagOf = lib.component("test::BagOf");
+  const Bags = lib.component("test::Bags");
+  const owner = world.spawn([Name, "Ada"]);
+  const bag = world.spawn([Name, "Backpack"]);
+  function App() {
+    const of = lib.useRelated(BagOf, bag);
+    const name = lib.useComponent(Name, of);
+    const row = lib.useQuery([Name]).get(of);
+    const bags = lib.useRelationshipSources(Bags, null);
+    const none = lib.useRelated(BagOf, of);
+    const read = lib.useWorld((world) => world.get(Name, of), [of]);
+    return h(
+      "text",
+      null,
+      `${name} ${row} ${lib.useHas(Name, of)} ${bags.length} ${none} ${read}`,
+    );
+  }
+  start(h(App));
+  assert.deepEqual(texts(), [
+    "undefined undefined false 0 undefined undefined",
+  ]);
+  world.insert(bag, BagOf, owner);
+  world.frame();
+  assert.deepEqual(texts(), ["Ada Ada true 0 undefined Ada"]);
+  world.remove(bag, BagOf);
+  world.frame();
+  assert.deepEqual(texts(), [
+    "undefined undefined false 0 undefined undefined",
+  ]);
+});
+
+test("a query's optional components may be missing", async () => {
+  const { lib, h, world, start, texts, render, rendered } = await tracking();
+  const Name = lib.component("test::Name");
+  const Price = lib.component("test::Price");
+  const Locked = lib.component("test::Locked");
+  const sword = world.spawn([Name, "Sword"], [Price, null]);
+  const map = world.spawn([Name, "Map"], [Locked, true]);
+  world.spawn([Price, 5]);
+  function App() {
+    render("App");
+    const items = lib.useQuery([Name, lib.Option(Price), lib.Has(Locked)]);
+    return items
+      .all()
+      .map((row) => h("text", { key: row[0] }, row.map(String).join()));
+  }
+  start(h(App));
+  assert.deepEqual(texts(), ["Sword,null,false", "Map,undefined,true"]);
+  rendered();
+  world.insert(map, Price, 3);
+  world.remove(map, Locked);
+  world.frame();
+  assert.deepEqual(texts(), ["Sword,null,false", "Map,3,false"]);
+  assert.deepEqual(rendered(), ["App"]);
+  world.insert(map, Locked, true);
+  world.insert(map, Locked, false);
+  world.remove(sword, Name);
+  world.frame();
+  assert.deepEqual(texts(), ["Map,3,true"]);
+});
+
+test("a query of optional components finds only what exists", async () => {
+  const { lib, h, world, start } = await tracking();
+  const Name = lib.component("test::Name");
+  const bare = world.spawn();
+  const gone = world.spawn();
+  world.despawn(gone);
+  const seen = [];
+  function App() {
+    const names = lib.useQuery(lib.Option(Name));
+    const locked = lib.useQuery([lib.Entity, lib.Has(Name)]);
+    seen.push([names.all(), locked.get(bare), locked.get(gone)]);
+    return null;
+  }
+  start(h(App));
+  assert.deepEqual(seen, [[[undefined], [bare, false], undefined]]);
+});
+
+test("the global world can't be read in useWorld", async () => {
+  const { lib, h, world, start } = await tracking();
+  const Paused = lib.resource("test::Paused");
+  world.insertResource(Paused, true);
+  function App() {
+    lib.useWorld(() => lib.world.resource(Paused), []);
+    return null;
+  }
+  const [error] = await errors(() => start(h(App)));
+  assert.match(error, /useWorld.*must read the World that it is given/);
+});
+
+test("runInPass reads the World after a wait", async () => {
+  const { lib, h, world, start, texts, click, log } = await tracking();
+  const Paused = lib.resource("test::Paused");
+  const Toggle = lib.event("test::Toggle");
+  world.insertResource(Paused, false);
+  world.observe(Toggle, (to) => world.insertResource(Paused, to));
+  const seen = [];
+  const read = () => seen.push(lib.world.resource(Paused));
+  function App() {
+    const paused = lib.useResource(Paused);
+    const toggle = () => {
+      lib.trigger(Toggle, true);
+      read();
+      lib.runInPass(read);
+    };
+    return h("button", { onClick: toggle }, h("text", null, `${paused}`));
+  }
+  start(h(App));
+  lib.runInPass(() => {
+    read();
+    lib.trigger(Toggle, false);
+  });
+  assert.deepEqual(seen, [], "no pass is running");
+  world.frame();
+  assert.deepEqual(seen.splice(0), [false]);
+  click();
+  assert.deepEqual(seen, [false, true], "once its events are applied");
+  assert.deepEqual(texts(), ["true"]);
+  assert.ok(log.length > 0);
 });
 
 test("a query is a new object only when what was read has changed", async () => {

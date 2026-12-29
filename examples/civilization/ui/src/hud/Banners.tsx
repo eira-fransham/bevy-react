@@ -3,6 +3,7 @@ import {
   trigger,
   useComponent,
   useQuery,
+  useRelated,
   useResource,
   useSingle,
   With,
@@ -55,16 +56,15 @@ export function Banners() {
 }
 
 function CityBanner({ city }: { city: Entity }) {
-  const row = useQuery([City, Yields, CityOf]).get(city);
-  const civs = useQuery(Civ);
-  const items = useQuery(Item);
+  const row = useQuery([City, Yields]).get(city);
+  const civ = useComponent(Civ, useRelated(CityOf, city));
   const producing = useComponent(Production, city);
+  const it = useComponent(Item, producing?.item);
   const turn = useResource(Turn);
   const selected = useResource(Selected) === city;
-  if (!row) return null;
-  const [{ name, capital, population }, yields, owner] = row;
-  const { color } = civs.get(owner)!;
-  const it = producing && items.get(producing.item);
+  if (!row || !civ) return null;
+  const [{ name, capital, population }, yields] = row;
+  const { color } = civ;
   return (
     <anchor
       entity={city}
@@ -132,7 +132,7 @@ function CityBanner({ city }: { city: Entity }) {
           {name.toUpperCase()}
         </text>
       </button>
-      {it && (
+      {producing && it && (
         <node
           style={{
             flexDirection: "column",
@@ -184,12 +184,11 @@ function CityBanner({ city }: { city: Entity }) {
 }
 
 function UnitFlag({ unit }: { unit: Entity }) {
-  const row = useQuery([UnitKind, UnitOf]).get(unit);
-  const civs = useQuery(Civ);
+  const kind = useComponent(UnitKind, unit);
+  const civ = useComponent(Civ, useRelated(UnitOf, unit));
   const selected = useResource(Selected) === unit;
-  if (!row) return null;
-  const [kind, owner] = row;
-  const { color } = civs.get(owner)!;
+  if (!kind || !civ) return null;
+  const { color } = civ;
   return (
     <anchor entity={unit} offset={[0, 1.0, 0]} scale={ANCHOR_SCALING}>
       <button
@@ -221,14 +220,11 @@ function UnitFlag({ unit }: { unit: Entity }) {
  *  on the tile under the pointer, which knows what is there. */
 export function TileTooltip() {
   const hovered = useSingle([Entity, HoveredTile]);
-  const cities = useQuery([City, CityOf]);
-  const civs = useQuery(Civ);
-  const units = useQuery(UnitKind);
+  const city = useComponent(City, hovered?.[1].city);
+  const civ = useComponent(Civ, useRelated(CityOf, hovered?.[1].city));
+  const unit = useComponent(UnitKind, hovered?.[1].unit);
   if (!hovered) return null;
   const [ring, tile] = hovered;
-  const [city, owner] = (tile.city !== null && cities.get(tile.city)) || [];
-  const civ = owner !== undefined ? civs.get(owner) : undefined;
-  const unit = tile.unit !== null ? units.get(tile.unit) : undefined;
   const yields = YIELDS.filter((y) => tile.yields[y.key] > 0);
   return (
     <anchor entity={ring} style={{ width: 2, height: 2, globalZIndex: 1 }}>

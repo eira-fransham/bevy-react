@@ -1,4 +1,4 @@
-import { trigger, useQuery, type Entity } from "bevy-react";
+import { trigger, useComponent, useRelated, type Entity } from "bevy-react";
 import { Civ, Select, UnitKind, UnitOf } from "../bevy";
 import { usePlayer } from "../game";
 import { useSlideIn } from "../hooks";
@@ -82,14 +82,13 @@ export const UNITS: Record<
 /** Bottom left, while a unit is selected: its portrait, numbers and
  *  orders. (Orders just dismiss it: nothing is played here.) */
 export function UnitPanel({ unit }: { unit: Entity }) {
-  const row = useQuery([UnitKind, UnitOf]).get(unit);
-  const civs = useQuery(Civ);
+  const kind = useComponent(UnitKind, unit);
+  const owner = useRelated(UnitOf, unit);
+  const civ = useComponent(Civ, owner);
   const player = usePlayer();
   const enter = useSlideIn(0, 70);
-  if (!row) return null;
-  const [kind, owner] = row;
+  if (!kind || !civ) return null;
   const def = UNITS[kind];
-  const civ = civs.get(owner)!;
   const mine = owner === player;
   const close = () => trigger(Select, null);
   return (

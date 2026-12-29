@@ -11,6 +11,7 @@ import {
   withRepeat,
   withTiming,
   world,
+  runInPass,
 } from "bevy-react";
 import {
   Add,
@@ -59,23 +60,22 @@ function stage() {
   return { x: INSET.left + w / 2, y: INSET.top + h / 2, w, h };
 }
 
-/** A glide to a view that shows `boxes` whole, at most at zoom 1. It is
- *  worked out now, to start at any time: a timer can't read the `World`. */
-function framing(boxes: Box[], glide: number) {
+/** Glides to a view that shows `boxes` whole, at most at zoom 1. */
+function frame(boxes: Box[], glide: number) {
   const b = bounds(boxes);
-  if (!b) return () => {};
+  if (!b) return;
   const { x, y, w, h } = stage();
   // On a 1/64 grid (the wheel's steps snap back onto powers of 1.12).
   const zoom = Math.min(1, Math.floor(Math.min(w / b.w, h / b.h) * 64) / 64);
   const [px, py] = [x - (b.x + b.w / 2) * zoom, y - (b.y + b.h / 2) * zoom];
-  return () => setView(px, py, zoom, glide);
+  setView(px, py, zoom, glide);
 }
 
 const fit = () =>
-  framing(
+  frame(
     allCards().map(([, module, place]) => cardBox(module.kind, place)),
     520,
-  )();
+  );
 
 /** Add a module with its corner at a window point. */
 const add = (k: Kind, x: number, y: number) =>
@@ -103,15 +103,15 @@ export function App() {
     clearTimeout(timer.current);
     const { bpm, patch, boxes } = PRESETS[i];
     const old = allCards().map(([entity]) => entity);
-    const frame = framing(boxes, 650);
     trigger(Delete, old);
     setTransport({ bpm });
     setPreset(i);
     timer.current = setTimeout(
-      () => {
-        trigger(Load, patch);
-        frame();
-      },
+      () =>
+        runInPass(() => {
+          trigger(Load, patch);
+          frame(boxes, 650);
+        }),
       old.length ? 240 : 0,
     );
   };
@@ -123,17 +123,17 @@ export function App() {
 
   const arrange = () => {
     const to = [...arranged()];
-    const frame = framing(
-      to.map(([card, at]) => cardBox(world.get(Module, card)!.kind, at)),
-      700,
+    const boxes = to.map(([card, at]) =>
+      cardBox(world.get(Module, card)!.kind, at),
     );
     setGliding(true);
     // A frame later, so the cards hold `transition: { layout }` before
     // their rects change.
-    setTimeout(() => {
+    const move = () => {
       trigger(Move, to);
-      frame();
-    }, 40);
+      frame(boxes, 700);
+    };
+    setTimeout(() => runInPass(move), 40);
     setTimeout(() => setGliding(false), 1400);
   };
 

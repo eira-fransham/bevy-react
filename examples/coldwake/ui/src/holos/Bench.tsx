@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Entity, trigger, useQuery } from "bevy-react";
+import { Entity, Option, trigger, useQuery } from "bevy-react";
 import { Circuit, Gear, Gun, Install, Name, Play } from "../bevy";
 import { useDebug } from "../hooks";
 import { useCarried } from "../items";
@@ -12,16 +12,15 @@ import { Corners, Rule, Shell, Tabs } from "./shared/kit";
  *  nodes with power cells (one each, next to a powered node), watch the
  *  stats move. Hovering a node previews what it would do. */
 export function Bench() {
-  const bench = useQuery([Entity, Name, Gear, Circuit]);
-  const guns = useQuery(Gun);
+  const bench = useQuery([Entity, Name, Gear, Circuit, Option(Gun)]);
   const cells = useCarried("powerCell");
   const [picked, setPicked] = useState(() => bench.all()[0][0]);
   const [hover, setHover] = useState<number | null>(null);
   const [, name, gear, circuit] = bench.get(picked)!;
   const locked = bench
     .all()
-    .map(([entity]) => entity)
-    .filter((entity) => guns.get(entity)?.owned === false);
+    .filter(([, , , , gun]) => gun?.owned === false)
+    .map(([entity]) => entity);
 
   const pick = (next: Entity) => {
     if (next === picked) return;

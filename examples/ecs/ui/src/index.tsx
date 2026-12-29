@@ -4,7 +4,7 @@ import {
   mount,
   trigger,
   useComponent,
-  useRelationship,
+  useRelationshipSources,
   useResource,
   useSingle,
   world,
@@ -48,13 +48,13 @@ function BagList({
   inventory: Entity;
   onMove: () => void;
 }) {
-  const bags = useRelationship(Bags, inventory);
+  const bags = useRelationshipSources(Bags, inventory);
   return bags.map((bag) => <Bag key={bag} bag={bag} onMove={onMove} />);
 }
 
 function Bag({ bag, onMove }: { bag: Entity; onMove: () => void }) {
   const name = useComponent(BagName, bag);
-  const items = useRelationship(Items, bag);
+  const items = useRelationshipSources(Items, bag);
   return (
     <node style={{ height: BAG_HEIGHT, alignItems: "center" }}>
       <button

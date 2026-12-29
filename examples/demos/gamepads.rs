@@ -1,4 +1,4 @@
-//! The gamepad page: Bevy's own gamepad messages, and an event that rumbles.
+//! The gamepad page: Bevy's own gamepads and their messages, and an event that rumbles.
 
 use std::time::Duration;
 
@@ -8,11 +8,6 @@ use bevy::input::gamepad::{
 };
 use bevy::prelude::*;
 use bevy_react::prelude::*;
-
-/// On every gamepad, for the UI to find them by. `Gamepad` itself can't cross:
-/// its fields are maps.
-#[derive(Component, Reflect, Default)]
-struct Controller;
 
 /// Rumbles a gamepad.
 #[derive(EntityEvent, Reflect)]
@@ -27,8 +22,7 @@ struct Rumble {
 
 /// Shared by the live app and the `--export-bindings` exporter.
 pub fn register_bindings(app: &mut App) {
-    app.register_required_components::<Gamepad, Controller>();
-    app.register_react_component::<Controller>()
+    app.register_react_component::<Gamepad>()
         .register_react_component::<Name>()
         .register_react_message::<GamepadButtonChangedEvent>()
         .register_react_message::<GamepadAxisChangedEvent>()

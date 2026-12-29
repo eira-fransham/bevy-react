@@ -16,7 +16,7 @@ export function Trackers({ onResearch }: { onResearch: () => void }) {
   if (!history) return null;
   const science = history.science.at(-1)!;
   const culture = history.culture.at(-1)!;
-  const [tech, studied = 0] = (research !== null && techs.get(research)) || [];
+  const [tech, studied = 0] = techs.get(research) ?? [];
   return (
     <node
       style={{

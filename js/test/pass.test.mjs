@@ -229,6 +229,23 @@ test("entities survive nested in props and events", async () => {
   assert.deepEqual(world.sent[0].value, { items: [big], count: 5n });
 });
 
+test("maps and sets survive encoding", async () => {
+  const { lib, world } = await newApp();
+  const entity = world.spawn();
+  const value = {
+    prices: new Map([
+      ["\u0001map", 1n],
+      ["b", new Map([[entity, new Set(["\u0001set", NaN])]])],
+    ]),
+    empty: [new Map(), new Set()],
+    list: ["\u0001map", "\u0001set"],
+  };
+  const text = lib.encode(value);
+  assert.ok(text.includes('{"\\u0001map":['), text);
+  assert.deepEqual(lib.decode(text), value);
+  assert.deepEqual(lib.decode('{"\\u0001set":["end"]}'), new Set(["end"]));
+});
+
 test("values survive encoding", async () => {
   const { lib } = await newApp();
   const values = [

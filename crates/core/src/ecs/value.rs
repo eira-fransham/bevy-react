@@ -9,6 +9,10 @@
 //! | `Entity`, and integers of 64 bits or more | the mark and the decimal digits; `Entity` as its bits |
 //! | `NaN`, `inf`, `-inf` | the mark and `NaN`, `Infinity`, `-Infinity` |
 //! | Text that starts with the mark | the text, with one more in front |
+//!
+//! A map is an object with one key, the mark and `map`, that has its entries, and
+//! a set likewise. If the keys would be objects in JavaScript, which its `Map`
+//! can't look up, they are arrays instead.
 
 use std::any::TypeId;
 use std::borrow::Cow;
@@ -19,11 +23,14 @@ use bevy::prelude::*;
 use bevy::reflect::array::DynamicArray;
 use bevy::reflect::enums::{DynamicEnum, DynamicVariant, EnumInfo, VariantInfo, VariantType};
 use bevy::reflect::list::DynamicList;
+use bevy::reflect::map::{DynamicMap, Map};
+use bevy::reflect::set::{DynamicSet, Set};
 use bevy::reflect::structs::DynamicStruct;
 use bevy::reflect::tuple::DynamicTuple;
 use bevy::reflect::tuple_struct::DynamicTupleStruct;
 use bevy::reflect::{
-    FromReflect, NamedField, PartialReflect, ReflectRef, TypeInfo, Typed, UnnamedField,
+    FromReflect, GetTypeRegistration, NamedField, PartialReflect, ReflectRef, TypeInfo,
+    TypeRegistry, Typed, UnnamedField,
 };
 use serde_json::Value;
 use smol_str::SmolStr;
@@ -33,6 +40,8 @@ use super::watch::Inbox;
 
 /// Starts a string that stands for something else.
 pub(crate) const MARK: char = '\u{1}';
+const MAP: &str = "\u{1}map";
+const SET: &str = "\u{1}set";
 
 pub(crate) type ReadFn = for<'w> fn(EntityRef<'w>) -> Option<&'w dyn PartialReflect>;
 /// Gives an event or a message to the world, or says why it can't.
@@ -87,6 +96,9 @@ pub(crate) struct ReactTypeRegistry {
     /// By type path, which is what TypeScript names them by.
     entries: HashMap<&'static str, Entry>,
     values: HashMap<TypeId, ValueType>,
+    /// The types inside the others. Bevy's description of a set only names the
+    /// type of its items.
+    infos: HashMap<TypeId, &'static TypeInfo>,
 }
 
 impl ReactTypeRegistry {
@@ -105,7 +117,47 @@ impl ReactTypeRegistry {
         );
     }
 
+    /// Keeps the descriptions of `T` and of the types inside it.
+    pub fn learn<T: GetTypeRegistration>(&mut self) {
+        let mut types = TypeRegistry::empty();
+        types.register::<T>();
+        self.infos
+            .extend(types.iter().map(|ty| (ty.type_id(), ty.type_info())));
+    }
+
+    pub fn info(&self, id: TypeId) -> Option<&'static TypeInfo> {
+        self.infos.get(&id).copied()
+    }
+
+    /// Whether JavaScript finds a value of this type again in a `Map` or a
+    /// `Set`, as it doesn't with an object.
+    pub fn is_key(&self, info: Option<&'static TypeInfo>) -> bool {
+        let Some(info) = info else {
+            return false;
+        };
+        if let Some(value) = self.value(info.type_id()) {
+            return self.is_key(Some(value.as_info));
+        }
+        if Scalar::of(info.type_id()).is_some() {
+            return true;
+        }
+        match info {
+            TypeInfo::Struct(fields) => fields.field_len() == 0,
+            TypeInfo::TupleStruct(fields) => match fields.field_len() {
+                0 => true,
+                1 => self.is_key(fields.field_at(0).and_then(UnnamedField::type_info)),
+                _ => false,
+            },
+            TypeInfo::Enum(variants) if is_option(info) => {
+                self.is_key(option_field(variants).type_info())
+            }
+            TypeInfo::Enum(variants) => has_no_data(variants),
+            _ => false,
+        }
+    }
+
     pub fn add_value<T: ReactValue>(&mut self) {
+        self.learn::<T::As>();
         self.values.insert(
             TypeId::of::<T>(),
             ValueType {
@@ -135,6 +187,7 @@ impl ReactTypeRegistry {
     pub fn extend(&mut self, other: &Self) {
         self.entries.extend(&other.entries);
         self.values.extend(&other.values);
+        self.infos.extend(&other.infos);
     }
 
     /// What `other` lacks.
@@ -194,6 +247,14 @@ impl Scalar {
 pub(crate) fn is_option(info: &TypeInfo) -> bool {
     let path = info.type_path_table();
     path.module_path() == Some("core::option") && path.ident() == Some("Option")
+}
+
+/// What `Some` holds.
+pub(crate) fn option_field(info: &'static EnumInfo) -> &'static UnnamedField {
+    match info.variant("Some") {
+        Some(VariantInfo::Tuple(some)) => some.field_at(0).unwrap(),
+        _ => unreachable!("an Option has Some"),
+    }
 }
 
 /// `rope_length` or `RopeLength` as `ropeLength`.
@@ -281,6 +342,32 @@ impl Writer<'_> {
             ReflectRef::Tuple(fields) => self.items(fields.iter_fields())?,
             ReflectRef::List(items) => self.items(items.iter())?,
             ReflectRef::Array(items) => self.items(items.iter())?,
+            ReflectRef::Map(map) => {
+                let key = map
+                    .get_represented_map_info()
+                    .and_then(|map| map.key_info());
+                let mut entries = Vec::with_capacity(map.len());
+                for (i, (key, value)) in map.iter().enumerate() {
+                    entries.push(self.apart(|writer| {
+                        writer.inside(&format!("[{i}]"), &|writer| {
+                            writer.items([key, value].into_iter())
+                        })
+                    })?);
+                }
+                self.collection(entries, info, self.registry.is_key(key).then_some(MAP));
+            }
+            ReflectRef::Set(set) => {
+                let item = match info {
+                    TypeInfo::Set(set) => self.registry.info(set.value_ty().id()),
+                    _ => None,
+                };
+                let mut items = Vec::with_capacity(set.len());
+                for (i, item) in set.iter().enumerate() {
+                    let write = |writer: &mut Self| writer.value(item);
+                    items.push(self.apart(|writer| writer.inside(&format!("[{i}]"), &write))?);
+                }
+                self.collection(items, info, self.registry.is_key(item).then_some(SET));
+            }
             ReflectRef::Enum(variant) if is_option(info) => match variant.field_at(0) {
                 Some(value) => self.value(value)?,
                 None => self.out.push_str("null"),
@@ -317,6 +404,30 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// What `write` writes, by itself.
+    fn apart(&mut self, write: impl FnOnce(&mut Self) -> Written) -> Result<String, String> {
+        let before = std::mem::take(&mut self.out);
+        write(self)?;
+        Ok(std::mem::replace(&mut self.out, before))
+    }
+
+    /// The items of a map or a set. `kind` is the key of the object that they go
+    /// in, if any.
+    fn collection(&mut self, mut items: Vec<String>, info: &TypeInfo, kind: Option<&str>) {
+        // A hash map's order says nothing, and may differ for the same content.
+        if matches!(info.type_path_table().ident(), Some("HashMap" | "HashSet")) {
+            items.sort_unstable();
+        }
+        let items = format!("[{}]", items.join(","));
+        match kind {
+            Some(kind) => {
+                let object = format!("{{{}:{items}}}", json_text(kind));
+                self.out.push_str(&object);
+            }
+            None => self.out.push_str(&items),
+        }
+    }
+
     fn comma(&mut self, index: usize) {
         if index > 0 {
             self.out.push(',');
@@ -327,23 +438,23 @@ impl Writer<'_> {
         let name = camel_case(name);
         self.out.push_str(&json_text(&name));
         self.out.push(':');
-        self.inside(&format!(".{name}"), value)
+        self.inside(&format!(".{name}"), &|writer| writer.value(value))
     }
 
     fn items<'v>(&mut self, items: impl Iterator<Item = &'v dyn PartialReflect>) -> Written {
         self.out.push('[');
         for (i, item) in items.enumerate() {
             self.comma(i);
-            self.inside(&format!("[{i}]"), item)?;
+            self.inside(&format!("[{i}]"), &|writer| writer.value(item))?;
         }
         self.out.push(']');
         Ok(())
     }
 
-    fn inside(&mut self, step: &str, value: &dyn PartialReflect) -> Written {
+    fn inside(&mut self, step: &str, write: &dyn Fn(&mut Self) -> Written) -> Written {
         let len = self.path.len();
         self.path.push_str(step);
-        self.value(value)?;
+        write(self)?;
         self.path.truncate(len);
         Ok(())
     }
@@ -518,15 +629,57 @@ pub(crate) fn from_json(
                 Box::new(items.into_iter().collect::<DynamicList>())
             }
         }
+        TypeInfo::Map(map) => {
+            let kind = registry.is_key(map.key_info()).then_some(MAP);
+            let mut value = DynamicMap::default();
+            for (i, entry) in entries(json, kind)
+                .ok_or_else(|| expected("a map"))?
+                .iter()
+                .enumerate()
+            {
+                let path = format!("{path}[{i}]");
+                let Some([key, of_key]) = entry.as_array().map(Vec::as_slice) else {
+                    return Err(format!("{path}: {entry} is not a key and a value"));
+                };
+                let key = item(
+                    map.key_info(),
+                    map.key_ty().path(),
+                    key,
+                    format!("{path}[0]"),
+                )?;
+                let of_key = item(
+                    map.value_info(),
+                    map.value_ty().path(),
+                    of_key,
+                    format!("{path}[1]"),
+                )?;
+                can_be_key(&*key, map.key_ty().path(), &path)?;
+                value.insert_boxed(key, of_key);
+            }
+            Box::new(value)
+        }
+        TypeInfo::Set(set) => {
+            let ty = registry.info(set.value_ty().id());
+            let kind = registry.is_key(ty).then_some(SET);
+            let mut value = DynamicSet::default();
+            for (i, json) in entries(json, kind)
+                .ok_or_else(|| expected("a set"))?
+                .iter()
+                .enumerate()
+            {
+                let path = format!("{path}[{i}]");
+                let key = item(ty, set.value_ty().path(), json, path.clone())?;
+                can_be_key(&*key, set.value_ty().path(), &path)?;
+                value.insert_boxed(key);
+            }
+            Box::new(value)
+        }
         TypeInfo::Enum(variants) if is_option(info) => {
-            let Some(VariantInfo::Tuple(some)) = variants.variant("Some") else {
-                unreachable!("an Option has Some");
-            };
             if json.is_null() {
                 Box::new(DynamicEnum::new("None", DynamicVariant::Unit))
             } else {
                 let mut value = DynamicTuple::default();
-                value.insert_boxed(unnamed(some.field_at(0).unwrap(), json, path.into())?);
+                value.insert_boxed(unnamed(option_field(variants), json, path.into())?);
                 Box::new(DynamicEnum::new("Some", value))
             }
         }
@@ -576,6 +729,25 @@ pub(crate) fn from_json(
         }
         _ => return Err(no_type(path, info.type_path())),
     })
+}
+
+/// The items of a map or a set, see [`Writer::collection`].
+fn entries<'j>(json: &'j Value, kind: Option<&str>) -> Option<&'j Vec<Value>> {
+    match kind {
+        Some(kind) => json.get(kind)?.as_array(),
+        None => json.as_array(),
+    }
+}
+
+/// Bevy panics on a key that it can't hash.
+fn can_be_key(key: &dyn PartialReflect, type_path: &str, path: &str) -> Result<(), String> {
+    if key.reflect_hash().is_some() && key.reflect_partial_eq(key) == Some(true) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{path}: a key of type {type_path} can't be sent from TypeScript"
+        ))
+    }
 }
 
 fn scalar_from_json(info: &TypeInfo, json: &Value) -> Converted {
@@ -672,6 +844,9 @@ fn no_type_here(info: &TypeInfo) -> String {
 mod tests {
     use std::any::TypeId;
     use std::borrow::Cow;
+    use std::collections::{BTreeMap, HashSet};
+
+    use serde_json::json;
 
     use super::*;
     use crate::ecs::{ReactEcsAppExt, ReactValue};
@@ -697,7 +872,7 @@ mod tests {
         }
     }
 
-    #[derive(Reflect, Clone, Copy, Debug, PartialEq)]
+    #[derive(Reflect, Clone, Copy, Debug, PartialEq, Eq, Hash)]
     enum Edge {
         Start,
         End,
@@ -921,6 +1096,118 @@ mod tests {
         );
         assert!(read::<Marker>("false").is_err());
         assert!(read::<[i16; 3]>("[1,2]").is_err());
+    }
+
+    #[derive(Reflect, Debug, PartialEq, Default)]
+    struct Collections {
+        prices: HashMap<String, u32>,
+        owners: HashMap<Entity, Vec<Option<i64>>>,
+        edges: HashSet<Edge>,
+        sorted: BTreeMap<u32, bool>,
+        empty: HashSet<Entity>,
+        /// Its keys are objects in TypeScript, which a `Map` can't look up.
+        places: HashMap<Place, f32>,
+        visited: HashSet<Place>,
+        nothing: HashSet<Place>,
+    }
+
+    #[derive(Reflect, Clone, Debug, PartialEq, Eq, Hash)]
+    #[reflect(Hash, PartialEq)]
+    enum Place {
+        Town(u8),
+    }
+
+    fn collections() -> ReactTypeRegistry {
+        let mut registry = registry();
+        registry.learn::<Collections>();
+        registry
+    }
+
+    #[test]
+    fn maps_and_sets_cross_both_ways() {
+        let entity = far_entity();
+        let value = Collections {
+            prices: [("sword".into(), 30), ("\u{1}map".into(), 5)].into(),
+            owners: [(entity, vec![Some(i64::MIN), None])].into(),
+            edges: [Edge::End, Edge::Start].into(),
+            sorted: [(10, true), (9, false)].into(),
+            ..default()
+        };
+        let json = to_json(&value, &collections()).unwrap();
+        for part in [
+            r#""prices":{"\u0001map":[["\u0001\u0001map",5],["sword",30]]}"#,
+            r#""edges":{"\u0001set":["end","start"]}"#,
+            r#""sorted":{"\u0001map":[[9,false],[10,true]]}"#,
+            r#""empty":{"\u0001set":[]}"#,
+            r#""places":[],"visited":[],"nothing":[]"#,
+        ] {
+            assert!(json.contains(part), "{part} in {json}");
+        }
+        let json = serde_json::from_str(&json).unwrap();
+        let back = from_json(Collections::type_info(), &json, &collections(), "it").unwrap();
+        assert_eq!(Collections::from_reflect(&*back).unwrap(), value);
+    }
+
+    #[test]
+    fn keys_that_are_objects_cross_as_arrays() {
+        let value = Collections {
+            places: [(Place::Town(2), 0.5)].into(),
+            visited: [Place::Town(2), Place::Town(1)].into(),
+            ..default()
+        };
+        let json = to_json(&value, &collections()).unwrap();
+        let town = |n| format!(r#"{{"kind":"town","value":{n}}}"#);
+        let part = format!(
+            r#""places":[[{},0.5]],"visited":[{},{}]"#,
+            town(2),
+            town(1),
+            town(2)
+        );
+        assert!(json.contains(&part), "{part} in {json}");
+        let json = serde_json::from_str(&json).unwrap();
+        let back = from_json(Collections::type_info(), &json, &collections(), "it").unwrap();
+        assert_eq!(Collections::from_reflect(&*back).unwrap(), value);
+    }
+
+    #[test]
+    fn bevys_gamepad_crosses() {
+        let mut registry = registry();
+        registry.learn::<Gamepad>();
+        let mut pad = Gamepad::default();
+        pad.digital_mut().press(GamepadButton::South);
+        pad.analog_mut().set(GamepadAxis::LeftStickX, 0.5);
+        let json: Value = serde_json::from_str(&to_json(&pad, &registry).unwrap()).unwrap();
+        let south = json!([{ "kind": "south" }]);
+        assert_eq!(json["digital"]["pressed"], south);
+        let axes = json["analog"]["axisData"].as_array().unwrap();
+        let stick = json!({ "kind": "axis", "value": { "kind": "leftStickX" } });
+        assert!(axes.contains(&json!([stick, 0.5])), "{axes:?}");
+    }
+
+    #[test]
+    fn a_bad_map_is_refused_by_name() {
+        let read = |json: &str| {
+            let json = serde_json::from_str(json).unwrap();
+            let info = <HashMap<String, u32>>::type_info();
+            from_json(info, &json, &collections(), "Prices").unwrap_err()
+        };
+        assert_eq!(read("5"), "Prices: 5 is not a map");
+        assert_eq!(
+            read(r#"{"\u0001map":[["sword",-1]]}"#),
+            "Prices[0][1]: -1 does not fit in a u32"
+        );
+        // A key that Bevy can't hash.
+        #[derive(Reflect, PartialEq, Eq, Hash)]
+        struct Id(u8);
+        let info = <HashSet<Id>>::type_info();
+        let mut registry = registry();
+        registry.learn::<HashSet<Id>>();
+        let json = serde_json::from_str(r#"{"\u0001set":[1]}"#).unwrap();
+        let error = from_json(info, &json, &registry, "Ids").unwrap_err();
+        assert!(
+            error.starts_with("Ids[0]: ") && error.contains("key"),
+            "{error}"
+        );
     }
 
     #[test]

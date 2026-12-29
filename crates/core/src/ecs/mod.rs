@@ -10,7 +10,7 @@
 //! [`ReactUiPlugin::frame_wait`](crate::ReactUiPlugin::frame_wait).
 
 use bevy::prelude::*;
-use bevy::reflect::{FromReflect, Typed};
+use bevy::reflect::{FromReflect, GetTypeRegistration, Typed};
 
 mod color;
 pub(crate) mod loan;
@@ -45,7 +45,7 @@ pub struct ReactEventsApplied;
 /// arrays.
 pub trait ReactValue: Reflect + Typed + Sized {
     /// What TypeScript sees instead, such as `f64`.
-    type As: FromReflect + Typed;
+    type As: FromReflect + Typed + GetTypeRegistration;
 
     /// The documentation of the type in TypeScript, if Rust's doesn't fit.
     const DOCS: Option<&'static str> = None;
@@ -64,18 +64,24 @@ pub trait ReactValue: Reflect + Typed + Sized {
 /// panics.
 pub trait ReactEcsAppExt {
     /// Lets TypeScript read `C`.
-    fn register_react_component<C: Component + Reflect + Typed>(&mut self) -> &mut Self;
+    fn register_react_component<C: Component + Reflect + Typed + GetTypeRegistration>(
+        &mut self,
+    ) -> &mut Self;
 
     /// Lets TypeScript read `R`.
-    fn register_react_resource<R: Resource + Reflect + Typed>(&mut self) -> &mut Self;
+    fn register_react_resource<R: Resource + Reflect + Typed + GetTypeRegistration>(
+        &mut self,
+    ) -> &mut Self;
 
     /// Lets TypeScript trigger `E`, which may be an [`EntityEvent`].
     fn register_react_event<E>(&mut self) -> &mut Self
     where
-        E: FromReflect + Typed + for<'a> Event<Trigger<'a>: Default>;
+        E: FromReflect + Typed + GetTypeRegistration + for<'a> Event<Trigger<'a>: Default>;
 
     /// Adds `M` to the app, and lets TypeScript write it and hear of it.
-    fn register_react_message<M: Message + FromReflect + Typed>(&mut self) -> &mut Self;
+    fn register_react_message<M: Message + FromReflect + Typed + GetTypeRegistration>(
+        &mut self,
+    ) -> &mut Self;
 
     /// Lets TypeScript name `T`, which crosses as [`ReactValue::As`] wherever
     /// it is used.
@@ -83,35 +89,41 @@ pub trait ReactEcsAppExt {
 }
 
 impl ReactEcsAppExt for App {
-    fn register_react_component<C: Component + Reflect + Typed>(&mut self) -> &mut Self {
+    fn register_react_component<C: Component + Reflect + Typed + GetTypeRegistration>(
+        &mut self,
+    ) -> &mut Self {
         let id = self.world_mut().register_component::<C>();
-        add(self, C::type_info(), Use::Component(id, read::<C>))
+        add::<C>(self, Use::Component(id, read::<C>))
     }
 
-    fn register_react_resource<R: Resource + Reflect + Typed>(&mut self) -> &mut Self {
+    fn register_react_resource<R: Resource + Reflect + Typed + GetTypeRegistration>(
+        &mut self,
+    ) -> &mut Self {
         let id = self.world_mut().register_component::<R>();
-        add(self, R::type_info(), Use::Resource(id, read::<R>))
+        add::<R>(self, Use::Resource(id, read::<R>))
     }
 
     fn register_react_event<E>(&mut self) -> &mut Self
     where
-        E: FromReflect + Typed + for<'a> Event<Trigger<'a>: Default>,
+        E: FromReflect + Typed + GetTypeRegistration + for<'a> Event<Trigger<'a>: Default>,
     {
         let trigger = |world: &mut World, event: Box<dyn PartialReflect>| {
             world.trigger(take::<E>(event)?);
             Ok(())
         };
-        add(self, E::type_info(), Use::Event(trigger))
+        add::<E>(self, Use::Event(trigger))
     }
 
-    fn register_react_message<M: Message + FromReflect + Typed>(&mut self) -> &mut Self {
+    fn register_react_message<M: Message + FromReflect + Typed + GetTypeRegistration>(
+        &mut self,
+    ) -> &mut Self {
         self.add_message::<M>();
         let write = |world: &mut World, message: Box<dyn PartialReflect>| {
             world.write_message(take::<M>(message)?);
             Ok(())
         };
         let inbox = watch::Inbox::new::<M>;
-        add(self, M::type_info(), Use::Message { write, inbox })
+        add::<M>(self, Use::Message { write, inbox })
     }
 
     fn register_react_type<T: ReactValue>(&mut self) -> &mut Self {
@@ -122,10 +134,10 @@ impl ReactEcsAppExt for App {
     }
 }
 
-fn add<'a>(app: &'a mut App, info: &'static bevy::reflect::TypeInfo, used: Use) -> &'a mut App {
-    app.world_mut()
-        .get_resource_or_init::<ReactTypeRegistry>()
-        .add(info, used);
+fn add<T: Typed + GetTypeRegistration>(app: &mut App, used: Use) -> &mut App {
+    let mut registry = app.world_mut().get_resource_or_init::<ReactTypeRegistry>();
+    registry.learn::<T>();
+    registry.add(T::type_info(), used);
     app
 }
 

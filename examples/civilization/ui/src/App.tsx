@@ -50,10 +50,8 @@ function Civilization() {
   const [width, height] = useResource(UiSize);
   const research = useResource(Research);
   const selected = useResource(Selected);
-  const cities = useQuery(Entity, With(City));
-  const units = useQuery(Entity, With(UnitKind));
-  const city = selected !== null ? cities.get(selected) : undefined;
-  const unit = selected !== null ? units.get(selected) : undefined;
+  const city = useQuery(Entity, With(City)).get(selected);
+  const unit = useQuery(Entity, With(UnitKind)).get(selected);
   const [screen, setScreen] = useState<ScreenId | null>(null);
   const [tabs, setTabs] = useState({
     reports: REPORT_TABS[0],
