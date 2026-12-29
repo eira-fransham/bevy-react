@@ -94,6 +94,8 @@ bevy = { workspace = true, features = [
     "mouse",
     "touch",
     "gamepad",
+    # Doc comments of the types in `crate::ecs`, for the generated `bevy.ts`.
+    "reflect_documentation",
     # Not referenced by the code, but bevy-react is broken without them at
     # runtime: no UI pointer hits (no clicks/hover), invisible text unless a
     # font is configured, and `<editableText>` copy/paste confined to the app.

@@ -8,6 +8,7 @@
 use bevy::prelude::*;
 use bevy::reflect::{FromReflect, Typed};
 
+pub(crate) mod types;
 mod value;
 
 pub(crate) use value::TypeScriptRegistry;

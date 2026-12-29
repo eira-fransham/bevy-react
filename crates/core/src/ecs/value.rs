@@ -195,7 +195,7 @@ pub(crate) fn short_name(info: &TypeInfo) -> &'static str {
     path.ident().unwrap_or(path.short_path())
 }
 
-fn no_type(path: &str, type_path: &str) -> String {
+pub(crate) fn no_type(path: &str, type_path: &str) -> String {
     format!("{path}: {type_path} has no TypeScript type")
 }
 

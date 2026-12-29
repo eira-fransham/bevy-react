@@ -1,0 +1,587 @@
+//! TypeScript for the registered types, from their [`TypeInfo`]: a type and,
+//! for what TypeScript uses by name, a descriptor.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use bevy::reflect::enums::{EnumInfo, VariantInfo};
+use bevy::reflect::{NamedField, TypeInfo, UnnamedField};
+
+use super::value::{Entry, Scalar, TypeScriptRegistry, camel_case, has_no_data, is_option};
+use super::value::{no_type, short_name};
+
+/// What goes into `bevy.ts`. Both are empty if nothing is registered.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct EcsTypes {
+    pub imports: String,
+    pub body: String,
+}
+
+/// Longer arrays are typed without their length.
+const MAX_TUPLE: usize = 16;
+
+/// Declares every registered type and the types inside them. `taken` are the
+/// names that the file already uses. The error lists everything that is wrong.
+pub(crate) fn render(
+    registry: &TypeScriptRegistry,
+    taken: &BTreeSet<String>,
+) -> Result<EcsTypes, Vec<String>> {
+    let mut entries: Vec<&Entry> = registry.entries().collect();
+    entries.sort_by_key(|entry| entry.info.type_path());
+    if entries.is_empty() {
+        return Ok(EcsTypes::default());
+    }
+
+    let mut types = Types {
+        registry,
+        taken,
+        declared: BTreeMap::new(),
+        checked: HashSet::new(),
+        errors: Vec::new(),
+        uses_entity: false,
+    };
+    let mut descriptors = BTreeMap::new();
+    let mut imports = BTreeSet::new();
+    for entry in entries {
+        let info = entry.info;
+        types.named(info);
+        let (name, maker) = (short_name(info), entry.used.name());
+        imports.insert(maker);
+        descriptors.insert(
+            name,
+            format!(
+                "export const {name} = {maker}<{name}>({:?});\n",
+                info.type_path()
+            ),
+        );
+    }
+    if !types.errors.is_empty() {
+        types.errors.sort();
+        types.errors.dedup();
+        return Err(types.errors);
+    }
+
+    if types.uses_entity {
+        imports.insert("type Entity");
+    }
+    let imports: Vec<_> = imports.into_iter().collect();
+    let mut body = String::new();
+    for (name, (_, declaration)) in &types.declared {
+        body.push('\n');
+        body.push_str(declaration);
+        if let Some(descriptor) = descriptors.get(name) {
+            body.push_str(descriptor);
+        }
+    }
+    Ok(EcsTypes {
+        imports: format!("import {{ {} }} from \"bevy-react\";\n", imports.join(", ")),
+        body,
+    })
+}
+
+struct Types<'a> {
+    registry: &'a TypeScriptRegistry,
+    taken: &'a BTreeSet<String>,
+    /// By name: the type's path and its declaration.
+    declared: BTreeMap<&'static str, (&'static str, String)>,
+    checked: HashSet<&'static str>,
+    errors: Vec<String>,
+    uses_entity: bool,
+}
+
+/// A TypeScript type expression.
+struct Expression {
+    text: String,
+    /// Whether it needs parentheses before a `[]`.
+    compound: bool,
+}
+
+impl Expression {
+    fn simple(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            compound: false,
+        }
+    }
+
+    fn compound(text: String) -> Self {
+        Self {
+            text,
+            compound: true,
+        }
+    }
+}
+
+impl Types<'_> {
+    /// Declares `info` under its own name, with what it contains.
+    fn named(&mut self, info: &'static TypeInfo) -> Expression {
+        let (name, path) = (short_name(info), info.type_path());
+        if !self.checked.insert(path) {
+            return Expression::simple(name);
+        }
+        if !info.generics().is_empty() {
+            self.errors
+                .push(format!("{path}: a generic type has no TypeScript name"));
+            return Expression::simple(name);
+        }
+        if self.taken.contains(name) {
+            self.errors
+                .push(format!("{path}: `bevy.ts` already has a type {name}"));
+        }
+        // In its place before what it contains, which may contain it again.
+        if let Some((other, _)) = self.declared.insert(name, (path, String::new())) {
+            let mut paths = [other, path];
+            paths.sort();
+            self.errors.push(format!(
+                "{} and {} are both called {name}",
+                paths[0], paths[1]
+            ));
+        }
+        let shape = match self.registry.value(info.type_id()) {
+            Some(value) => self.expression(Some(value.as_info), path, name).text,
+            None => self.shape(info, name),
+        };
+        let docs = docs(info.docs(), "");
+        // An enum with data starts on its own line.
+        let space = if shape.starts_with('\n') { "" } else { " " };
+        let declaration = format!("{docs}export type {name} ={space}{shape};\n");
+        self.declared.insert(name, (path, declaration));
+        Expression::simple(name)
+    }
+
+    /// The type of a field or an item. `at` is where it is, for errors.
+    fn expression(
+        &mut self,
+        info: Option<&'static TypeInfo>,
+        type_path: &str,
+        at: &str,
+    ) -> Expression {
+        let Some(info) = info else {
+            self.errors.push(no_type(at, type_path));
+            return Expression::simple("never");
+        };
+        if self.registry.value(info.type_id()).is_some() {
+            return self.named(info);
+        }
+        if let Some(scalar) = Scalar::of(info.type_id()) {
+            return Expression::simple(match scalar {
+                Scalar::Bool => "boolean",
+                Scalar::Number => "number",
+                Scalar::BigInt => "bigint",
+                Scalar::Text => "string",
+                Scalar::Entity => {
+                    self.uses_entity = true;
+                    "Entity"
+                }
+            });
+        }
+        match info {
+            TypeInfo::Enum(variants) if is_option(info) => {
+                let field = option_field(variants);
+                if field
+                    .type_info()
+                    .is_some_and(|inner| self.can_be_null(inner))
+                {
+                    self.errors.push(format!(
+                        "{at}: {} can't tell its two kinds of `null` apart",
+                        info.type_path()
+                    ));
+                }
+                let inner = self.field(field, at).text;
+                Expression::compound(format!("{inner} | null"))
+            }
+            TypeInfo::Struct(_) | TypeInfo::TupleStruct(_) | TypeInfo::Enum(_)
+                if info.generics().is_empty() =>
+            {
+                self.named(info)
+            }
+            TypeInfo::Tuple(tuple) => self.tuple(tuple.iter(), at),
+            TypeInfo::List(list) => {
+                let item = self.expression(list.item_info(), list.item_ty().path(), &item_at(at));
+                array(item)
+            }
+            TypeInfo::Array(items) => {
+                let item = self.expression(items.item_info(), items.item_ty().path(), &item_at(at));
+                match items.capacity() {
+                    len @ ..=MAX_TUPLE => tuple_of(&vec![item.text; len]),
+                    _ => array(item),
+                }
+            }
+            _ => {
+                self.errors.push(no_type(at, info.type_path()));
+                Expression::simple("never")
+            }
+        }
+    }
+
+    /// What a type with its own name stands for.
+    fn shape(&mut self, info: &'static TypeInfo, name: &str) -> String {
+        match info {
+            TypeInfo::Struct(fields) if fields.field_len() == 0 => "true".into(),
+            TypeInfo::Struct(fields) => self.object(None, fields.iter(), name, ""),
+            TypeInfo::TupleStruct(fields) => match fields.field_len() {
+                0 => "true".into(),
+                1 => self.field(fields.field_at(0).unwrap(), name).text,
+                _ => self.tuple(fields.iter(), name).text,
+            },
+            TypeInfo::Enum(variants) if has_no_data(variants) => {
+                let names: Vec<_> = variants.iter().map(variant_name).collect();
+                names.join(" | ")
+            }
+            TypeInfo::Enum(variants) => {
+                let mut text = String::new();
+                for variant in variants.iter() {
+                    text.push_str("\n  ");
+                    text.push_str(&docs(variant.docs(), "  "));
+                    text.push_str("| ");
+                    text.push_str(&self.variant(variant, name));
+                }
+                text
+            }
+            // `register_typescript_*` takes any reflected type.
+            _ => self.expression(Some(info), info.type_path(), name).text,
+        }
+    }
+
+    fn variant(&mut self, variant: &'static VariantInfo, name: &str) -> String {
+        let kind = format!("readonly kind: {}", variant_name(variant));
+        let at = format!("{name}.{}", camel_case(variant.name()));
+        match variant {
+            VariantInfo::Unit(_) => format!("{{ {kind} }}"),
+            VariantInfo::Struct(fields) => {
+                if fields
+                    .iter()
+                    .any(|field| camel_case(field.name()) == "kind")
+                {
+                    self.errors
+                        .push(format!("{at}.kind: `kind` already names the variant"));
+                }
+                self.object(Some(kind), fields.iter(), &at, "    ")
+            }
+            VariantInfo::Tuple(fields) => {
+                let value = match fields.field_len() {
+                    1 => self.field(fields.field_at(0).unwrap(), &at),
+                    _ => self.tuple(fields.iter(), &at),
+                };
+                format!("{{ {kind}; readonly value: {} }}", value.text)
+            }
+        }
+    }
+
+    /// On one line, unless a field has documentation.
+    fn object<'f>(
+        &mut self,
+        kind: Option<String>,
+        fields: impl Iterator<Item = &'f NamedField>,
+        at: &str,
+        indent: &str,
+    ) -> String {
+        let mut documented = false;
+        let mut members: Vec<_> = kind.map(|kind| (String::new(), kind)).into_iter().collect();
+        for field in fields {
+            let name = camel_case(field.name());
+            let ty = self
+                .expression(
+                    field.type_info(),
+                    field.type_path(),
+                    &format!("{at}.{name}"),
+                )
+                .text;
+            documented |= field.docs().is_some();
+            let inner = format!("{indent}  ");
+            members.push((docs(field.docs(), &inner), format!("readonly {name}: {ty}")));
+        }
+        if !documented {
+            let members: Vec<_> = members.into_iter().map(|(_, member)| member).collect();
+            return format!("{{ {} }}", members.join("; "));
+        }
+        let mut text = String::from("{\n");
+        for (docs, member) in members {
+            text.push_str(&format!("{indent}  {docs}{member};\n"));
+        }
+        text.push_str(&format!("{indent}}}"));
+        text
+    }
+
+    fn field(&mut self, field: &UnnamedField, at: &str) -> Expression {
+        self.expression(field.type_info(), field.type_path(), at)
+    }
+
+    fn tuple<'f>(
+        &mut self,
+        fields: impl Iterator<Item = &'f UnnamedField>,
+        at: &str,
+    ) -> Expression {
+        let items: Vec<_> = fields
+            .enumerate()
+            .map(|(i, field)| self.field(field, &format!("{at}[{i}]")).text)
+            .collect();
+        tuple_of(&items)
+    }
+
+    /// Whether `null` is one of the type's own values.
+    fn can_be_null(&self, info: &'static TypeInfo) -> bool {
+        if let Some(value) = self.registry.value(info.type_id()) {
+            return self.can_be_null(value.as_info);
+        }
+        match info {
+            TypeInfo::TupleStruct(fields) if fields.field_len() == 1 => fields
+                .field_at(0)
+                .and_then(|field| field.type_info())
+                .is_some_and(|inner| self.can_be_null(inner)),
+            _ => is_option(info),
+        }
+    }
+}
+
+fn option_field(info: &'static EnumInfo) -> &'static UnnamedField {
+    match info.variant("Some") {
+        Some(VariantInfo::Tuple(some)) => some.field_at(0).unwrap(),
+        _ => unreachable!("an Option has Some"),
+    }
+}
+
+fn variant_name(variant: &VariantInfo) -> String {
+    format!("{:?}", camel_case(variant.name()))
+}
+
+fn item_at(at: &str) -> String {
+    format!("{at}[]")
+}
+
+fn array(item: Expression) -> Expression {
+    Expression::compound(if item.compound {
+        format!("readonly ({})[]", item.text)
+    } else {
+        format!("readonly {}[]", item.text)
+    })
+}
+
+fn tuple_of(items: &[String]) -> Expression {
+    Expression::compound(format!("readonly [{}]", items.join(", ")))
+}
+
+/// Rust's doc comment as TypeScript's, ready to go before what it is about.
+fn docs(text: Option<&str>, indent: &str) -> String {
+    let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) else {
+        return String::new();
+    };
+    let text = text.replace("*/", "*\\/");
+    let lines: Vec<_> = text.lines().map(str::trim).collect();
+    if let [line] = lines[..] {
+        return format!("/** {line} */\n{indent}");
+    }
+    let mut out = String::from("/**\n");
+    for line in lines {
+        out.push_str(format!("{indent} * {line}").trim_end());
+        out.push('\n');
+    }
+    out.push_str(&format!("{indent} */\n{indent}"));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::*;
+
+    use super::*;
+    use crate::ecs::{ReactEcsAppExt, TypeScriptValue};
+
+    /// A beat.
+    #[derive(Reflect, Clone)]
+    #[reflect(opaque)]
+    struct Beat(f64);
+
+    impl TypeScriptValue for Beat {
+        type As = f64;
+
+        fn to_typescript(&self) -> f64 {
+            self.0
+        }
+
+        fn from_typescript(n: f64) -> Result<Self, String> {
+            Ok(Self(n))
+        }
+    }
+
+    /// A clip's extent.
+    #[derive(Component, Reflect)]
+    struct ClipSpan {
+        start: Beat,
+        end: Beat,
+    }
+
+    #[derive(Reflect)]
+    enum Edge {
+        Start,
+        End,
+    }
+
+    #[derive(Reflect)]
+    enum Join {
+        None,
+        Cut(Edge),
+        Fade { with: Entity, before_edge: f32 },
+    }
+
+    #[derive(Component, Reflect)]
+    struct Clips(Vec<Entity>);
+
+    #[derive(Component, Reflect)]
+    struct Warped;
+
+    #[derive(Resource, Reflect)]
+    struct Playing(bool);
+
+    /// Trims a clip.
+    ///
+    /// Its joins stay.
+    #[derive(EntityEvent, Reflect)]
+    struct Trim {
+        entity: Entity,
+        /// Which end moves.
+        edge: Edge,
+        note: Option<String>,
+        joins: Vec<Option<Join>>,
+    }
+
+    #[derive(Message, Reflect)]
+    struct Counted {
+        total: u64,
+        pair: (f32, [u8; 2]),
+        rows: Vec<Vec<bool>>,
+    }
+
+    fn rendered(register: impl FnOnce(&mut App)) -> Result<EcsTypes, Vec<String>> {
+        let mut app = App::new();
+        app.register_typescript_value::<Beat>();
+        register(&mut app);
+        let taken = BTreeSet::from(["ReactEvents".to_string()]);
+        render(app.world().resource::<TypeScriptRegistry>(), &taken)
+    }
+
+    #[test]
+    fn declares_types_and_descriptors() {
+        let types = rendered(|app| {
+            app.register_typescript_component::<ClipSpan>()
+                .register_typescript_component::<Clips>()
+                .register_typescript_component::<Warped>()
+                .register_typescript_resource::<Playing>()
+                .register_typescript_event::<Trim>()
+                .register_typescript_message::<Counted>();
+        })
+        .unwrap();
+        assert_eq!(
+            types.imports,
+            "import { component, event, message, resource, type Entity } from \"bevy-react\";\n"
+        );
+        let expected = r#"
+/** A beat. */
+export type Beat = number;
+
+/** A clip's extent. */
+export type ClipSpan = { readonly start: Beat; readonly end: Beat };
+export const ClipSpan = component<ClipSpan>("bevy_react_core::ecs::types::tests::ClipSpan");
+
+export type Clips = readonly Entity[];
+export const Clips = component<Clips>("bevy_react_core::ecs::types::tests::Clips");
+
+export type Counted = { readonly total: bigint; readonly pair: readonly [number, readonly [number, number]]; readonly rows: readonly (readonly boolean[])[] };
+export const Counted = message<Counted>("bevy_react_core::ecs::types::tests::Counted");
+
+export type Edge = "start" | "end";
+
+export type Join =
+  | { readonly kind: "none" }
+  | { readonly kind: "cut"; readonly value: Edge }
+  | { readonly kind: "fade"; readonly with: Entity; readonly beforeEdge: number };
+
+export type Playing = boolean;
+export const Playing = resource<Playing>("bevy_react_core::ecs::types::tests::Playing");
+
+/**
+ * Trims a clip.
+ *
+ * Its joins stay.
+ */
+export type Trim = {
+  readonly entity: Entity;
+  /** Which end moves. */
+  readonly edge: Edge;
+  readonly note: string | null;
+  readonly joins: readonly (Join | null)[];
+};
+export const Trim = event<Trim>("bevy_react_core::ecs::types::tests::Trim");
+
+export type Warped = true;
+export const Warped = component<Warped>("bevy_react_core::ecs::types::tests::Warped");
+"#;
+        assert_eq!(types.body, expected, "\n{}", types.body);
+    }
+
+    #[test]
+    fn output_does_not_depend_on_registration_order() {
+        let one = rendered(|app| {
+            app.register_typescript_component::<ClipSpan>()
+                .register_typescript_event::<Trim>();
+        });
+        let other = rendered(|app| {
+            app.register_typescript_event::<Trim>()
+                .register_typescript_component::<ClipSpan>();
+        });
+        assert_eq!(one, other);
+    }
+
+    #[test]
+    fn nothing_registered_adds_nothing() {
+        assert_eq!(rendered(|_| {}).unwrap(), EcsTypes::default());
+    }
+
+    mod other {
+        use bevy::prelude::*;
+
+        #[derive(Component, Reflect)]
+        pub struct Warped(pub f32);
+    }
+
+    #[test]
+    fn all_problems_are_reported_together() {
+        #[derive(Component, Reflect)]
+        struct Picture {
+            image: Handle<Image>,
+        }
+        #[derive(Component, Reflect)]
+        struct Holder<T: Reflect + TypePath>(T);
+        #[derive(Resource, Reflect)]
+        struct ReactEvents(bool);
+        #[derive(Component, Reflect)]
+        struct Twice(Option<Option<u8>>);
+        #[derive(Component, Reflect)]
+        enum Kinds {
+            One { kind: u8 },
+        }
+
+        let errors = rendered(|app| {
+            app.register_typescript_component::<Picture>()
+                .register_typescript_component::<Holder<u8>>()
+                .register_typescript_resource::<ReactEvents>()
+                .register_typescript_component::<Twice>()
+                .register_typescript_component::<Kinds>()
+                .register_typescript_component::<Warped>()
+                .register_typescript_component::<other::Warped>();
+        })
+        .unwrap_err();
+        let has = |parts: &[&str]| {
+            assert!(
+                errors.iter().any(|e| parts.iter().all(|p| e.contains(p))),
+                "{parts:?} in {errors:#?}"
+            );
+        };
+        has(&["Picture.image: ", "Handle", "has no TypeScript type"]);
+        has(&["Holder<u8>: a generic type"]);
+        has(&["`bevy.ts` already has a type ReactEvents"]);
+        has(&["Twice: ", "`null`"]);
+        has(&["Kinds.one.kind: "]);
+        has(&["tests::Warped", "other::Warped", "both called Warped"]);
+        assert_eq!(errors.len(), 6, "{errors:#?}");
+    }
+}
