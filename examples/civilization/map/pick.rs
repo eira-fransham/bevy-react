@@ -1,18 +1,17 @@
-//! The pointer on the map: the tile under it (a ring marks it, and React
-//! pins its tooltip to that ring), what a click lands on, and the ring
-//! marking whatever React selected.
+//! The pointer on the map: the tile under it (a ring marks it, which knows
+//! what is there and which React pins its tooltip to), and the city or unit
+//! that is selected, with a ring of its own.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_react::{PointerCapture, ReactEvents, react_event, react_message};
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use bevy_react::PointerCapture;
 
 use super::hex;
 use super::mesh::rim;
-use super::world::{CIVS, Feature, Relief, World, Yields};
-use super::{city_id, unit_id};
-use crate::camera::{MainCamera, ground_at};
+use super::world::{Feature, Relief, World};
+use super::{OnTile, Spawned};
+use crate::camera::{MainCamera, Rig, ground_at};
+use crate::game::{City, Yields};
 
 /// A click that moves the pointer further than this is a drag (it pans).
 const CLICK_SLOP: f32 = 6.0;
@@ -23,48 +22,28 @@ pub enum Ring {
     Select,
 }
 
-#[derive(Serialize, Deserialize, TS, Clone, Copy, PartialEq, Debug)]
-pub struct TilePos {
-    pub col: i32,
-    pub row: i32,
-}
-
-/// One tile, as the tooltip and the panels show it.
-#[derive(Serialize, TS, Clone, PartialEq, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct TileInfo {
-    pub col: i32,
-    pub row: i32,
-    /// Explored: of an unexplored tile, nothing else is known.
-    pub revealed: bool,
-    pub terrain: String,
-    pub hills: bool,
-    pub mountains: bool,
-    /// `"woods"`, `"rainforest"`.
-    pub feature: Option<String>,
+/// What the ring under the pointer lies on.
+#[derive(Component, Reflect, Clone, PartialEq, Debug)]
+pub struct HoveredTile {
+    /// Its terrain: `Grassland · Hills · Woods`.
+    pub name: String,
+    /// Of an unexplored tile, nothing else should be shown.
+    pub explored: bool,
+    pub passable: bool,
     pub yields: Yields,
     pub farm: bool,
-    /// The civ whose borders it lies in.
-    pub owner: Option<String>,
     /// The city whose territory it is.
-    pub city: Option<String>,
-    /// The city standing on it.
-    pub settlement: Option<String>,
-    pub unit: Option<String>,
+    pub city: Option<Entity>,
+    pub unit: Option<Entity>,
 }
 
-/// Bevy → React: the pointer moved onto another tile (`null`: off the map,
-/// or over the UI).
-#[react_event(name = "map.hover")]
-pub struct HoverTile(pub Option<TileInfo>);
+/// The selected city or unit.
+#[derive(Resource, Reflect, Default)]
+pub struct Selected(pub Option<Entity>);
 
-/// Bevy → React: a click on the map (not a drag).
-#[react_event(name = "map.click")]
-pub struct ClickTile(pub TileInfo);
-
-/// React → Bevy: ring the selected city or unit's tile (`null` clears it).
-#[react_message(name = "map.select")]
-pub struct Select(pub Option<TilePos>);
+/// Select a city or a unit, or nothing. The camera flies to a city.
+#[derive(Event, Reflect)]
+pub struct Select(pub Option<Entity>);
 
 #[derive(Resource, Default)]
 pub struct Pointer {
@@ -75,30 +54,31 @@ pub struct Pointer {
     pub pinned: Option<Option<IVec2>>,
 }
 
-pub fn info(world: &World, t: IVec2) -> TileInfo {
+fn describe(world: &World, spawned: &Spawned, t: IVec2) -> HoveredTile {
     let tile = world.tile(t).unwrap();
-    let known = tile.revealed;
-    TileInfo {
-        col: t.x,
-        row: t.y,
-        revealed: known,
-        terrain: tile.terrain.name().into(),
-        hills: tile.relief == Relief::Hills,
-        mountains: tile.relief == Relief::Mountains,
-        feature: match tile.feature {
-            Feature::Woods => Some("woods".into()),
-            Feature::Rainforest => Some("rainforest".into()),
-            Feature::None => None,
-        },
+    let explored = tile.revealed;
+    let relief = match tile.relief {
+        Relief::Flat => None,
+        Relief::Hills => Some("Hills"),
+        Relief::Mountains => Some("Mountains"),
+    };
+    let feature = match tile.feature {
+        Feature::None => None,
+        Feature::Woods => Some("Woods"),
+        Feature::Rainforest => Some("Rainforest"),
+    };
+    let name: Vec<&str> = [Some(tile.terrain.name()), relief, feature]
+        .into_iter()
+        .flatten()
+        .collect();
+    HoveredTile {
+        name: name.join(" · "),
+        explored,
+        passable: tile.relief != Relief::Mountains,
         yields: world.yields(t),
-        farm: known && world.farm(t),
-        owner: world.owner(t).map(|civ| CIVS[civ].id.into()),
-        city: tile.city.map(|c| city_id(world, c)),
-        settlement: world.city_at(t).map(|c| city_id(world, c)),
-        unit: world
-            .unit_at(t)
-            .filter(|_| known)
-            .map(|u| unit_id(world, u)),
+        farm: world.farm(t),
+        city: tile.city.map(|c| spawned.cities[c]),
+        unit: world.unit_at(t).map(|u| spawned.units[u]),
     }
 }
 
@@ -125,14 +105,15 @@ fn place(
 
 #[allow(clippy::too_many_arguments)]
 pub fn track_pointer(
+    mut commands: Commands,
     world: Res<World>,
+    spawned: Res<Spawned>,
     mut pointer: ResMut<Pointer>,
     capture: Res<PointerCapture>,
     buttons: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
-    mut rings: Query<(&Ring, &mut Transform, &mut Visibility)>,
-    events: ReactEvents,
+    mut rings: Query<(Entity, &Ring, &mut Transform, &mut Visibility)>,
 ) {
     let cursor = window.cursor_position();
     let (camera, eye) = *camera;
@@ -145,12 +126,16 @@ pub fn track_pointer(
 
     if tile != pointer.tile {
         pointer.tile = tile;
-        for (ring, mut transform, mut visibility) in &mut rings {
+        for (entity, ring, mut transform, mut visibility) in &mut rings {
             if matches!(ring, Ring::Hover) {
                 place(&world, tile, (&mut transform, &mut visibility));
+                let mut ring = commands.entity(entity);
+                match tile {
+                    Some(t) => ring.insert(describe(&world, &spawned, t)),
+                    None => ring.remove::<HoveredTile>(),
+                };
             }
         }
-        events.send(&HoverTile(tile.map(|t| info(&world, t))));
     }
 
     // A click is a press and release on the map that didn't drag.
@@ -166,7 +151,12 @@ pub fn track_pointer(
     if let (Some((_, travel)), Some(t)) = (press, over_map)
         && travel < CLICK_SLOP
     {
-        events.send(&ClickTile(info(&world, t)));
+        let city = world.city_at(t).map(|c| spawned.cities[c]);
+        let unit = world
+            .unit_at(t)
+            .filter(|_| world.tile(t).is_some_and(|tile| tile.revealed))
+            .map(|u| spawned.units[u]);
+        commands.trigger(Select(city.or(unit)));
     }
     if !buttons.pressed(MouseButton::Left) {
         pointer.press = None;
@@ -175,13 +165,21 @@ pub fn track_pointer(
 
 pub fn on_select(
     select: On<Select>,
+    mut selected: ResMut<Selected>,
     world: Res<World>,
+    places: Query<(&OnTile, Has<City>)>,
     mut rings: Query<(&Ring, &mut Transform, &mut Visibility)>,
+    mut rig: ResMut<Rig>,
 ) {
-    let t = select.event().0.map(|p| IVec2::new(p.col, p.row));
+    selected.0 = select.0;
+    let place_of = select.0.and_then(|entity| places.get(entity).ok());
+    let tile = place_of.map(|(on, _)| on.0);
     for (ring, mut transform, mut visibility) in &mut rings {
         if matches!(ring, Ring::Select) {
-            place(&world, t, (&mut transform, &mut visibility));
+            place(&world, tile, (&mut transform, &mut visibility));
         }
+    }
+    if let Some((on, true)) = place_of {
+        rig.fly_to(on.0, Some(0.2));
     }
 }

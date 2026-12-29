@@ -1,6 +1,6 @@
 //! The map: a generated hex world (`world`), its meshes (`mesh`), and the
-//! pointer on it (`pick`). React learns the world through one request —
-//! civs, cities and units, each with the entity its `<anchor>` follows.
+//! pointer on it (`pick`). Civs, cities and units become entities, which
+//! `<anchor>`s follow.
 
 pub mod hex;
 pub mod mesh;
@@ -12,100 +12,37 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
-use bevy_react::{ReactAppExt, Request, react_message, react_request};
-use serde::Serialize;
-use ts_rs::TS;
+use bevy_react::prelude::*;
 
 use mesh::{LAND, UNEXPLORED, civ_color};
-use world::{CIVS, UnitKind, World, Yields};
+use world::{CIVS, World};
 
 use crate::camera::MINIMAP_LAYER;
+use crate::game::{City, CityOf, Civ, Player, UnitKind, UnitOf, Unseen};
 
-#[derive(Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct CivInfo {
-    pub id: String,
-    pub name: String,
-    pub leader: String,
-    /// `#rrggbb`.
-    pub color: String,
-    pub player: bool,
-}
-
-#[derive(Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct CityInfo {
-    pub id: String,
-    pub name: String,
-    pub civ: String,
-    pub col: i32,
-    pub row: i32,
-    /// The point above the town its banner is pinned to (`Entity::to_bits`).
-    pub entity: f64,
-    pub capital: bool,
-    pub population: u32,
-    pub yields: Yields,
-    /// Tiles inside its borders.
-    pub tiles: u32,
-}
-
-#[derive(Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct UnitInfo {
-    pub id: String,
-    pub kind: String,
-    pub civ: String,
-    pub col: i32,
-    pub row: i32,
-    /// The figure its flag is pinned to (`Entity::to_bits`).
-    pub entity: f64,
-    /// Out in the unexplored, unseen.
-    pub hidden: bool,
-}
-
-#[derive(Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct WorldInfo {
-    pub cols: i32,
-    pub rows: i32,
-    /// The ring over the hovered tile, for the tooltip's `<anchor>`.
-    pub cursor: f64,
-    pub civs: Vec<CivInfo>,
-    pub cities: Vec<CityInfo>,
-    pub units: Vec<UnitInfo>,
-}
-
-/// React → Bevy (request): the world, once.
-#[react_request(name = "map.world", response = WorldInfo)]
-pub struct GetWorld;
-
-/// React → Bevy: the political lens on or off (territory in civ colors).
-#[react_message(name = "map.lens")]
-pub struct Lens {
-    pub political: bool,
-}
-
-/// The entities React pins things to, in `World` order.
+/// The entities of the cities and units, in `World` order.
 #[derive(Resource)]
-pub struct Pins {
+pub struct Spawned {
     pub cities: Vec<Entity>,
     pub units: Vec<Entity>,
-    pub cursor: Entity,
 }
+
+/// The tile that a city or a unit is on.
+#[derive(Component)]
+pub struct OnTile(pub IVec2);
+
+/// Whether the land is painted in its owners' colors.
+#[derive(Resource, Reflect, Default)]
+pub struct PoliticalLens(pub bool);
+
+#[derive(Event, Reflect)]
+pub struct SetPoliticalLens(pub bool);
 
 /// The meshes the political lens repaints.
 #[derive(Resource)]
 struct LensMeshes {
     land: Handle<Mesh>,
     minimap: Handle<Mesh>,
-}
-
-pub fn city_id(world: &World, i: usize) -> String {
-    world.cities[i].name.to_lowercase().replace(' ', "-")
-}
-
-pub fn unit_id(world: &World, i: usize) -> String {
-    format!("{}-{i}", world.units[i].kind.id())
 }
 
 /// The floor under the map, seen wherever no tile is explored and beyond
@@ -128,20 +65,24 @@ impl Plugin for MapPlugin {
         app.add_plugins(MaterialPlugin::<StarsMaterial>::default())
             .insert_resource(World::generate())
             .init_resource::<pick::Pointer>()
+            .init_resource::<pick::Selected>()
+            .init_resource::<PoliticalLens>()
             .add_systems(Startup, spawn_map)
             .add_systems(
                 Update,
                 pick::track_pointer.after(bevy_react::PointerCaptureSet),
-            );
+            )
+            .add_observer(on_lens)
+            .add_observer(pick::on_select);
     }
 }
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_request_handler(on_world)
-        .add_react_handler(on_lens)
-        .add_react_handler(pick::on_select)
-        .add_react_event::<pick::HoverTile>()
-        .add_react_event::<pick::ClickTile>();
+    app.register_react_component::<pick::HoveredTile>()
+        .register_react_resource::<pick::Selected>()
+        .register_react_resource::<PoliticalLens>()
+        .register_react_event::<pick::Select>()
+        .register_react_event::<SetPoliticalLens>();
 }
 
 fn spawn_map(
@@ -200,22 +141,20 @@ fn spawn_map(
     ));
 
     let mut ring = |commands: &mut Commands, width: f32, color: Color, marker| {
-        commands
-            .spawn((
-                Mesh3d(meshes.add(mesh::hex_ring(width))),
-                MeshMaterial3d(materials.add(StandardMaterial {
-                    base_color: color,
-                    unlit: true,
-                    alpha_mode: AlphaMode::Blend,
-                    ..default()
-                })),
-                NotShadowCaster,
-                Visibility::Hidden,
-                marker,
-            ))
-            .id()
+        commands.spawn((
+            Mesh3d(meshes.add(mesh::hex_ring(width))),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: color,
+                unlit: true,
+                alpha_mode: AlphaMode::Blend,
+                ..default()
+            })),
+            NotShadowCaster,
+            Visibility::Hidden,
+            marker,
+        ));
     };
-    let cursor = ring(
+    ring(
         &mut commands,
         0.09,
         Color::srgba(1.0, 1.0, 1.0, 0.85),
@@ -228,13 +167,42 @@ fn spawn_map(
         pick::Ring::Select,
     );
 
+    let civs: Vec<Entity> = CIVS
+        .iter()
+        .enumerate()
+        .map(|(i, civ)| {
+            commands
+                .spawn(Civ {
+                    name: civ.name.into(),
+                    leader: civ.leader.into(),
+                    color: civ_color(i),
+                })
+                .id()
+        })
+        .collect();
+    commands.entity(civs[0]).insert(Player);
+
+    // A city's entity is the point above the town that its banner is pinned to.
     let cities = world
         .cities
         .iter()
-        .map(|c| {
-            let at = hex::center(c.tile);
+        .enumerate()
+        .map(|(i, city)| {
+            let at = hex::center(city.tile);
             commands
-                .spawn(Transform::from_xyz(at.x, LAND + 0.75, at.y))
+                .spawn((
+                    CityOf(civs[city.civ]),
+                    City {
+                        name: city.name.into(),
+                        capital: city.capital,
+                        population: city.population,
+                        housing: city.population + 2,
+                        tiles: world.tiles.iter().filter(|t| t.city == Some(i)).count() as u32,
+                    },
+                    world.city_yields(i),
+                    OnTile(city.tile),
+                    Transform::from_xyz(at.x, LAND + 0.75, at.y),
+                ))
                 .id()
         })
         .collect();
@@ -256,109 +224,49 @@ fn spawn_map(
         .map(|u| {
             let at = hex::center(u.tile);
             let tile = world.tile(u.tile).unwrap();
-            let shown = if tile.revealed {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            };
             let scale = if u.kind == UnitKind::Settler {
                 0.85
             } else {
                 1.0
             };
-            commands
-                .spawn((
-                    Transform::from_xyz(at.x, mesh::rim(tile) + 0.12, at.y)
-                        .with_scale(Vec3::splat(scale)),
-                    shown,
-                ))
-                .with_children(|figure| {
-                    figure.spawn((Mesh3d(base.clone()), MeshMaterial3d(colors[u.civ].clone())));
-                    figure.spawn((
-                        Mesh3d(body.clone()),
-                        MeshMaterial3d(cloth.clone()),
-                        Transform::from_xyz(0.0, 0.24, 0.0),
-                    ));
-                    figure.spawn((
-                        Mesh3d(head.clone()),
-                        MeshMaterial3d(colors[u.civ].clone()),
-                        Transform::from_xyz(0.0, 0.5, 0.0),
-                    ));
-                })
-                .id()
+            let mut unit = commands.spawn((
+                UnitOf(civs[u.civ]),
+                u.kind,
+                OnTile(u.tile),
+                Transform::from_xyz(at.x, mesh::rim(tile) + 0.12, at.y)
+                    .with_scale(Vec3::splat(scale)),
+                Visibility::default(),
+            ));
+            if !tile.revealed {
+                unit.insert((Unseen, Visibility::Hidden));
+            }
+            unit.with_children(|figure| {
+                figure.spawn((Mesh3d(base.clone()), MeshMaterial3d(colors[u.civ].clone())));
+                figure.spawn((
+                    Mesh3d(body.clone()),
+                    MeshMaterial3d(cloth.clone()),
+                    Transform::from_xyz(0.0, 0.24, 0.0),
+                ));
+                figure.spawn((
+                    Mesh3d(head.clone()),
+                    MeshMaterial3d(colors[u.civ].clone()),
+                    Transform::from_xyz(0.0, 0.5, 0.0),
+                ));
+            })
+            .id()
         })
         .collect();
-    commands.insert_resource(Pins {
-        cities,
-        units,
-        cursor,
-    });
-}
-
-fn on_world(req: On<Request<GetWorld>>, world: Res<World>, pins: Option<Res<Pins>>) {
-    let Some(pins) = pins else {
-        req.respond_err("the map hasn't spawned yet");
-        return;
-    };
-    let bits = |e: Entity| e.to_bits() as f64;
-    let civs = CIVS
-        .iter()
-        .enumerate()
-        .map(|(i, c)| CivInfo {
-            id: c.id.into(),
-            name: c.name.into(),
-            leader: c.leader.into(),
-            color: Srgba::from(civ_color(i)).to_hex()[..7].to_string(),
-            player: i == 0,
-        })
-        .collect();
-    let cities = world
-        .cities
-        .iter()
-        .enumerate()
-        .map(|(i, c)| CityInfo {
-            id: city_id(&world, i),
-            name: c.name.into(),
-            civ: CIVS[c.civ].id.into(),
-            col: c.tile.x,
-            row: c.tile.y,
-            entity: bits(pins.cities[i]),
-            capital: c.capital,
-            population: c.population,
-            yields: world.city_yields(i),
-            tiles: world.tiles.iter().filter(|t| t.city == Some(i)).count() as u32,
-        })
-        .collect();
-    let units = world
-        .units
-        .iter()
-        .enumerate()
-        .map(|(i, u)| UnitInfo {
-            id: unit_id(&world, i),
-            kind: u.kind.id().into(),
-            civ: CIVS[u.civ].id.into(),
-            col: u.tile.x,
-            row: u.tile.y,
-            entity: bits(pins.units[i]),
-            hidden: !world.tile(u.tile).unwrap().revealed,
-        })
-        .collect();
-    req.respond(WorldInfo {
-        cols: world::COLS,
-        rows: world::ROWS,
-        cursor: bits(pins.cursor),
-        civs,
-        cities,
-        units,
-    });
+    commands.insert_resource(Spawned { cities, units });
 }
 
 fn on_lens(
-    lens: On<Lens>,
+    set: On<SetPoliticalLens>,
+    mut lens: ResMut<PoliticalLens>,
     world: Res<World>,
     lensed: Res<LensMeshes>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let _ = meshes.insert(&lensed.land, mesh::land(&world, lens.political));
-    let _ = meshes.insert(&lensed.minimap, mesh::minimap(&world, lens.political));
+    lens.0 = set.0;
+    let _ = meshes.insert(&lensed.land, mesh::land(&world, lens.0));
+    let _ = meshes.insert(&lensed.minimap, mesh::minimap(&world, lens.0));
 }

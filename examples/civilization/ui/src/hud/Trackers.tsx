@@ -1,5 +1,6 @@
-import { civicCost, income, plural, turnsLeft, type Game } from "../game";
-import { CIVICS, tech } from "../techs";
+import { useComponent, useQuery, useResource } from "bevy-react";
+import { Civic, History, Research, Studied, Tech } from "../bevy";
+import { plural, turnsLeft, usePlayer } from "../game";
 import { C, OWNS_POINTER, panel } from "../theme";
 import { Icon, type IconName } from "../ui/Icon";
 import { Header, Medallion } from "../ui/kit";
@@ -7,20 +8,15 @@ import { Header, Medallion } from "../ui/kit";
 const WIDTH = 300;
 
 /** The research and civic in progress, under the launch bar. */
-export function Trackers({
-  game,
-  player,
-  onResearch,
-}: {
-  game: Game;
-  player: string;
-  onResearch: () => void;
-}) {
-  const pay = income(game, player);
-  const research = game.research ? tech(game.research) : null;
-  const banked = research ? (game.progress[research.id] ?? 0) : 0;
-  const civicName = CIVICS[game.civic % CIVICS.length];
-  const civicNeed = civicCost(game.civic);
+export function Trackers({ onResearch }: { onResearch: () => void }) {
+  const history = useComponent(History, usePlayer());
+  const techs = useQuery([Tech, Studied]);
+  const research = useResource(Research);
+  const civic = useResource(Civic);
+  if (!history) return null;
+  const science = history.science.at(-1)!;
+  const culture = history.culture.at(-1)!;
+  const [tech, studied = 0] = (research !== null && techs.get(research)) || [];
   return (
     <node
       style={{
@@ -32,15 +28,15 @@ export function Trackers({
         gap: 8,
       }}
     >
-      {research ? (
+      {tech ? (
         <Tracker
           title="Research"
           color={C.science}
-          icon={research.icon}
-          name={research.name}
-          progress={banked / research.cost}
-          detail={plural(turnsLeft(research.cost, banked, pay.science), "turn")}
-          hint={`Boost: ${research.boost}`}
+          icon={tech.icon}
+          name={tech.name}
+          progress={studied / tech.cost}
+          detail={plural(turnsLeft(tech.cost, studied, science), "turn")}
+          hint={`Boost: ${tech.boost}`}
           onClick={onResearch}
         />
       ) : (
@@ -58,12 +54,9 @@ export function Trackers({
         title="Civic"
         color={C.culture}
         icon="culture"
-        name={civicName}
-        progress={game.civicProgress / civicNeed}
-        detail={plural(
-          turnsLeft(civicNeed, game.civicProgress, pay.culture),
-          "turn",
-        )}
+        name={civic.name}
+        progress={civic.progress / civic.cost}
+        detail={plural(turnsLeft(civic.cost, civic.progress, culture), "turn")}
       />
     </node>
   );

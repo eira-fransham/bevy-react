@@ -1,6 +1,6 @@
 //! The strategy camera: looks down on the map from the south, pans with
-//! WASD/arrows or a left-drag, zooms with the wheel, and flies wherever
-//! React asks. A second, top-down camera films a flat copy of the map into
+//! WASD/arrows or a left-drag, zooms with the wheel, and flies to whatever
+//! city is selected. A second, top-down camera films a flat copy of the map into
 //! the minimap's `<portal>`, with your view outlined on it.
 
 use bevy::camera::ScalingMode;
@@ -12,13 +12,12 @@ use bevy::ui::IsDefaultUiCamera;
 use bevy::window::PrimaryWindow;
 use bevy_react::anchor::Anchored;
 use bevy_react::{
-    PointerCapture, PointerCaptureSet, PortalCamera, ReactAppExt, ReactInteraction,
-    RenderTargetSpec, RenderTargets, react_message,
+    PointerCapture, PointerCaptureSet, PortalCamera, ReactEcsAppExt, ReactInteraction,
+    RenderTargetSpec, RenderTargets,
 };
 
 use crate::map::hex;
 use crate::map::mesh::LAND;
-use crate::map::pick::TilePos;
 use crate::map::world::{COLS, ROWS, World};
 
 pub const MINIMAP: &str = "minimap";
@@ -86,19 +85,9 @@ pub fn ground_at(camera: &Camera, eye: &GlobalTransform, cursor: Vec2) -> Option
     Some(ray.get_point(d).xz())
 }
 
-/// React → Bevy: fly to a tile (and optionally a zoom, 0 close … 1 far).
-#[react_message(name = "map.focus")]
-pub struct Focus {
-    pub tile: TilePos,
-    pub zoom: Option<f32>,
-}
-
-/// React → Bevy: look at a point of the minimap (`0..1` across and down).
-#[react_message(name = "map.jump")]
-pub struct Jump {
-    pub u: f32,
-    pub v: f32,
-}
+/// Look at a point of the minimap (`0..1` across and down).
+#[derive(Event, Reflect)]
+pub struct JumpTo(pub Vec2);
 
 #[derive(Default, Reflect, GizmoConfigGroup)]
 struct MinimapGizmos;
@@ -114,6 +103,7 @@ impl Plugin for CameraPlugin {
             ..default()
         })
         .init_gizmo_group::<MinimapGizmos>()
+        .add_observer(on_jump)
         .add_systems(Startup, spawn_cameras)
         .add_systems(
             Update,
@@ -123,7 +113,7 @@ impl Plugin for CameraPlugin {
 }
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(on_focus).add_react_handler(on_jump);
+    app.register_react_event::<JumpTo>();
 }
 
 fn bounds() -> Rect {
@@ -324,17 +314,16 @@ fn outline_view(
     }
 }
 
-fn on_focus(focus: On<Focus>, mut rig: ResMut<Rig>) {
-    let f = focus.event();
-    rig.fly_to(IVec2::new(f.tile.col, f.tile.row), f.zoom);
-}
-
-fn on_jump(jump: On<Jump>, mut rig: ResMut<Rig>, minimap: Single<&Projection, With<PortalCamera>>) {
+fn on_jump(
+    jump: On<JumpTo>,
+    mut rig: ResMut<Rig>,
+    minimap: Single<&Projection, With<PortalCamera>>,
+) {
     // The minimap camera looks straight down, north up, at the map's
     // center; its projection knows how much ground the portal spans. A
     // pan: the view goes there at once.
     if let Projection::Orthographic(view) = *minimap {
-        rig.target = bounds().center() + (Vec2::new(jump.u, jump.v) - 0.5) * view.area.size();
+        rig.target = bounds().center() + (jump.0 - 0.5) * view.area.size();
         rig.focus = rig.target;
     }
 }

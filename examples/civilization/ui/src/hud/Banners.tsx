@@ -1,12 +1,34 @@
-import { AnchorScaling } from "bevy-react";
-import type { CityInfo, CivInfo, TileInfo, UnitInfo, WorldInfo } from "../bevy";
-import { item, turnsLeft, type Game } from "../game";
+import {
+  Entity,
+  trigger,
+  useComponent,
+  useQuery,
+  useResource,
+  useSingle,
+  With,
+  Without,
+  type AnchorScaling,
+} from "bevy-react";
+import {
+  City,
+  CityOf,
+  Civ,
+  HoveredTile,
+  Item,
+  Production,
+  Select,
+  Selected,
+  Turn,
+  UnitKind,
+  UnitOf,
+  Unseen,
+  Yields,
+} from "../bevy";
+import { growth, turnsLeft } from "../game";
 import { C, Fonts, YIELDS, fmt, panel, tone } from "../theme";
 import { Icon } from "../ui/Icon";
 import { conic, radial } from "../ui/kit";
 import { UNITS } from "./UnitPanel";
-
-export type Selection = { kind: "city" | "unit"; id: string } | null;
 
 const ANCHOR_SCALING: AnchorScaling = {
   baseDistance: 20,
@@ -17,65 +39,35 @@ const ANCHOR_SCALING: AnchorScaling = {
 
 /** The city banners and unit flags: screen-space React pinned to points of
  *  the 3D map with `<anchor>`, following it as the camera moves. */
-export function Banners({
-  world,
-  game,
-  selection,
-  onSelect,
-}: {
-  world: WorldInfo;
-  game: Game;
-  selection: Selection;
-  onSelect: (s: Selection) => void;
-}) {
-  const civ = (id: string) => world.civs.find((c) => c.id === id)!;
+export function Banners() {
+  const cities = useQuery(Entity, With(City)).all();
+  const units = useQuery(Entity, With(UnitKind), Without(Unseen)).all();
   return (
     <>
-      {world.cities.map((city) => (
-        <CityBanner
-          key={city.id}
-          city={city}
-          civ={civ(city.civ)}
-          game={game}
-          selected={selection?.kind === "city" && selection.id === city.id}
-          onClick={() => onSelect({ kind: "city", id: city.id })}
-        />
+      {cities.map((city) => (
+        <CityBanner key={city} city={city} />
       ))}
-      {world.units
-        .filter((u) => !u.hidden)
-        .map((unit) => (
-          <UnitFlag
-            key={unit.id}
-            unit={unit}
-            civ={civ(unit.civ)}
-            selected={selection?.kind === "unit" && selection.id === unit.id}
-            onClick={() => onSelect({ kind: "unit", id: unit.id })}
-          />
-        ))}
+      {units.map((unit) => (
+        <UnitFlag key={unit} unit={unit} />
+      ))}
     </>
   );
 }
 
-function CityBanner({
-  city,
-  civ,
-  game,
-  selected,
-  onClick,
-}: {
-  city: CityInfo;
-  civ: CivInfo;
-  game: Game;
-  selected: boolean;
-  onClick: () => void;
-}) {
-  const producing = game.building[city.id];
-  const it = producing && item(producing.item);
-  // Growth is pretend: a fill that creeps on with the turns.
-  const growth = ((game.turn * 7 + city.population * 13) % 20) / 20;
+function CityBanner({ city }: { city: Entity }) {
+  const row = useQuery([City, Yields, CityOf]).get(city);
+  const civs = useQuery(Civ);
+  const items = useQuery(Item);
+  const producing = useComponent(Production, city);
+  const turn = useResource(Turn);
+  const selected = useResource(Selected) === city;
+  if (!row) return null;
+  const [{ name, capital, population }, yields, owner] = row;
+  const { color } = civs.get(owner)!;
+  const it = producing && items.get(producing.item);
   return (
     <anchor
-      entity={city.entity}
+      entity={city}
       style={{ flexDirection: "row", alignItems: "center", height: 42 }}
       scale={ANCHOR_SCALING}
     >
@@ -86,7 +78,7 @@ function CityBanner({
           borderRadius: 23,
           padding: 4,
           margin: { right: -12 },
-          backgroundGradient: conic(growth, C.food),
+          backgroundGradient: conic(growth(turn, population), C.food),
           zIndex: 1,
         }}
       >
@@ -100,12 +92,12 @@ function CityBanner({
           }}
         >
           <text style={{ fontSize: 20, fontWeight: "bold", color: C.text }}>
-            {`${city.population}`}
+            {`${population}`}
           </text>
         </node>
       </node>
       <button
-        onClick={onClick}
+        onClick={() => trigger(Select, city)}
         style={{
           height: 36,
           flexDirection: "row",
@@ -114,14 +106,11 @@ function CityBanner({
           padding: { left: 21, right: it ? 21 : 15 },
           borderRadius: 4,
           border: 1,
-          borderColor: selected ? C.goldHi : tone(civ.color, 1.45),
+          borderColor: selected ? C.goldHi : tone(color, 1.45),
           backgroundGradient: {
             type: "linear",
             angle: 180,
-            stops: [
-              { color: tone(civ.color, 1.05) },
-              { color: tone(civ.color, 0.55) },
-            ],
+            stops: [{ color: tone(color, 1.05) }, { color: tone(color, 0.55) }],
           },
           boxShadow: selected
             ? { color: "rgba(246, 228, 168, 0.7)", blurRadius: 15 }
@@ -129,7 +118,7 @@ function CityBanner({
         }}
         hoverStyle={{ borderColor: C.goldHi }}
       >
-        {city.capital && <Icon name="star" size={18} color={C.goldHi} />}
+        {capital && <Icon name="star" size={18} color={C.goldHi} />}
         <text
           style={{
             fontFamily: Fonts.display,
@@ -140,7 +129,7 @@ function CityBanner({
             textShadow: { color: "rgba(0, 0, 0, 0.7)", offsetX: 0, offsetY: 1 },
           }}
         >
-          {city.name.toUpperCase()}
+          {name.toUpperCase()}
         </text>
       </button>
       {it && (
@@ -185,7 +174,7 @@ function CityBanner({
             }}
           >
             <text style={{ fontSize: 15, color: C.production }}>
-              {`${turnsLeft(it.cost, producing.progress, city.yields.production)}`}
+              {`${turnsLeft(it.cost, producing.progress, yields.production)}`}
             </text>
           </node>
         </node>
@@ -194,21 +183,17 @@ function CityBanner({
   );
 }
 
-function UnitFlag({
-  unit,
-  civ,
-  selected,
-  onClick,
-}: {
-  unit: UnitInfo;
-  civ: CivInfo;
-  selected: boolean;
-  onClick: () => void;
-}) {
+function UnitFlag({ unit }: { unit: Entity }) {
+  const row = useQuery([UnitKind, UnitOf]).get(unit);
+  const civs = useQuery(Civ);
+  const selected = useResource(Selected) === unit;
+  if (!row) return null;
+  const [kind, owner] = row;
+  const { color } = civs.get(owner)!;
   return (
-    <anchor entity={unit.entity} offset={[0, 1.0, 0]} scale={ANCHOR_SCALING}>
+    <anchor entity={unit} offset={[0, 1.0, 0]} scale={ANCHOR_SCALING}>
       <button
-        onClick={onClick}
+        onClick={() => trigger(Select, unit)}
         style={{
           width: 42,
           height: 42,
@@ -217,10 +202,7 @@ function UnitFlag({
           justifyContent: "center",
           border: 3,
           borderColor: selected ? C.goldHi : "rgba(255, 255, 255, 0.75)",
-          backgroundGradient: radial(
-            tone(civ.color, 1.2),
-            tone(civ.color, 0.45),
-          ),
+          backgroundGradient: radial(tone(color, 1.2), tone(color, 0.45)),
           boxShadow: {
             color: "rgba(0, 0, 0, 0.55)",
             blurRadius: 8,
@@ -229,38 +211,27 @@ function UnitFlag({
         }}
         hoverStyle={{ transform: { scale: 1.12 } }}
       >
-        <Icon name={UNITS[unit.kind].icon} size={22} color="#ffffff" />
+        <Icon name={UNITS[kind].icon} size={22} color="#ffffff" />
       </button>
     </anchor>
   );
 }
 
-const FEATURES: Record<string, string> = {
-  woods: "Woods",
-  rainforest: "Rainforest",
-};
-
-/** The hovered tile's terrain and yields, pinned beside it: the anchor
- *  follows the ring Bevy puts on the tile under the pointer. */
-export function TileTooltip({
-  tile,
-  cursor,
-  world,
-}: {
-  tile: TileInfo;
-  cursor: number;
-  world: WorldInfo;
-}) {
-  const owner = world.civs.find((c) => c.id === tile.owner);
-  const city = world.cities.find((c) => c.id === tile.city);
-  const unit = world.units.find((u) => u.id === tile.unit);
-  const relief = tile.mountains ? "Mountains" : tile.hills ? "Hills" : null;
-  const name = [tile.terrain, relief, tile.feature && FEATURES[tile.feature]]
-    .filter(Boolean)
-    .join(" · ");
+/** The hovered tile's terrain and yields, pinned beside it: Bevy puts a ring
+ *  on the tile under the pointer, which knows what is there. */
+export function TileTooltip() {
+  const hovered = useSingle([Entity, HoveredTile]);
+  const cities = useQuery([City, CityOf]);
+  const civs = useQuery(Civ);
+  const units = useQuery(UnitKind);
+  if (!hovered) return null;
+  const [ring, tile] = hovered;
+  const [city, owner] = (tile.city !== null && cities.get(tile.city)) || [];
+  const civ = owner !== undefined ? civs.get(owner) : undefined;
+  const unit = tile.unit !== null ? units.get(tile.unit) : undefined;
   const yields = YIELDS.filter((y) => tile.yields[y.key] > 0);
   return (
-    <anchor entity={cursor} style={{ width: 2, height: 2, globalZIndex: 1 }}>
+    <anchor entity={ring} style={{ width: 2, height: 2, globalZIndex: 1 }}>
       <node
         style={{
           ...panel,
@@ -274,7 +245,7 @@ export function TileTooltip({
           backgroundColor: C.navy,
         }}
       >
-        {!tile.revealed ? (
+        {!tile.explored ? (
           <text
             style={{
               fontSize: 13,
@@ -295,9 +266,9 @@ export function TileTooltip({
                 lineBreak: "noWrap",
               }}
             >
-              {name}
+              {tile.name}
             </text>
-            {tile.mountains ? (
+            {!tile.passable ? (
               <text style={{ fontSize: 12, color: C.muted }}>Impassable</text>
             ) : (
               <node style={{ flexDirection: "row", gap: 10 }}>
@@ -327,20 +298,20 @@ export function TileTooltip({
                 )}
               </node>
             )}
-            {owner && (
+            {civ && city && (
               <text
                 style={{
                   fontSize: 12,
-                  color: owner.color,
+                  color: civ.color,
                   lineBreak: "noWrap",
                 }}
               >
-                {city ? `${owner.name} · ${city.name}` : owner.name}
+                {`${civ.name} · ${city.name}`}
               </text>
             )}
             {unit && (
               <text style={{ fontSize: 12, color: C.text }}>
-                {UNITS[unit.kind].name}
+                {UNITS[unit].name}
               </text>
             )}
           </>

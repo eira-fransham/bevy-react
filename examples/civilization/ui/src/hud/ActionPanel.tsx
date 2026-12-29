@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import {
+  trigger,
+  useResource,
   useSharedValue,
   withRepeat,
   withTiming,
   type PointerEventData,
 } from "bevy-react";
-import { bevy } from "../bevy";
+import { JumpTo, PoliticalLens, SetPoliticalLens } from "../bevy";
 import { C, Fonts, OWNS_POINTER, caps, gilt, panel } from "../theme";
 import { Icon } from "../ui/Icon";
 import { RoundButton, radial } from "../ui/kit";
@@ -19,17 +21,14 @@ const MAP_H = Math.round(MAP_W / 1.83);
 export function ActionPanel({
   label,
   busy,
-  lens,
   onNext,
-  onLens,
 }: {
   label: string;
   busy: boolean;
-  lens: boolean;
   onNext: () => void;
-  onLens: () => void;
 }) {
-  const jump = (e: PointerEventData) => bevy.map.jump({ u: e.x, v: e.y });
+  const lens = useResource(PoliticalLens);
+  const jump = (e: PointerEventData) => trigger(JumpTo, [e.x, e.y]);
   return (
     <node
       style={{
@@ -90,7 +89,7 @@ export function ActionPanel({
             tip={lens ? "Back to the terrain" : "Political lens"}
             tipSide="top"
             active={lens}
-            onClick={onLens}
+            onClick={() => trigger(SetPoliticalLens, !lens)}
           />
           <text style={{ ...caps, color: lens ? C.goldHi : C.muted }}>
             {lens ? "POLITICAL LENS" : "TERRAIN"}

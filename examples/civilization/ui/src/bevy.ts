@@ -3,6 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
+import { component, event, message, resource, type Color, type Entity, type Vec2 } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -12,7 +13,6 @@ import {
 import type { ReactNode, Ref } from "react";
 import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, DrawCmd, Vec3 } from "bevy-react";
 
-export type Act = { action: string, };
 export type BloomParams = { radius: number | string, threshold: number, intensity: number, };
 export type BlurParams = { radius: number | string, };
 export type BrightnessParams = { amount: number, };
@@ -25,21 +25,6 @@ export type ChromaticAberrationParams = { offset: number | string, angle: number
  * linearly through every turn. 0 = purely directional split.
  */
 rotation: number, };
-export type CityInfo = { id: string, name: string, civ: string, col: number, row: number, 
-/**
- * The point above the town its banner is pinned to (`Entity::to_bits`).
- */
-entity: number, capital: boolean, population: number, yields: Yields, 
-/**
- * Tiles inside its borders.
- */
-tiles: number, };
-export type CivInfo = { id: string, name: string, leader: string, 
-/**
- * `#rrggbb`.
- */
-color: string, player: boolean, };
-export type ClickTile = TileInfo;
 export type ContrastParams = { amount: number, };
 export type CrossfadeParams = { 
 /**
@@ -58,7 +43,6 @@ softness: number,
  * Re-rolls the noise pattern (domain offset).
  */
 seed: number, };
-export type Focus = { tile: TilePos, zoom: number | null, };
 export type GamepadAxisChange = { gamepad: number, axis: GamepadAxisName, value: number, };
 export type GamepadAxisName = "leftStickX" | "leftStickY" | "leftZ" | "rightStickX" | "rightStickY" | "rightZ" | { "other": number };
 export type GamepadButtonChange = { gamepad: number, button: GamepadButtonName, 
@@ -118,10 +102,8 @@ export type GamepadStopRumble = { gamepad: number, };
 export type GradientMapParams = { angle: number | string, stops: Array<GradientMapStop>, amount: number, };
 export type GradientMapStop = { color: string, position?: number, };
 export type GrayscaleParams = { amount: number, };
-export type HoverTile = TileInfo | null;
 export type HueRotateParams = { angle: number | string, };
 export type InvertParams = { amount: number, };
-export type Jump = { u: number, v: number, };
 export type KeyDown = KeyboardEventData;
 export type KeyUp = KeyboardEventData;
 export type KeyboardEventData = { 
@@ -152,7 +134,6 @@ metaKey: boolean,
  * Enter or Space on a focused button.
  */
 handled: boolean, };
-export type Lens = { political: boolean, };
 export type LinearWipeParams = { angle: number | string, softness: number | string, };
 export type OutlineParams = { width: number | string, color: string, softness: number | string, };
 export type PinchParams = { 
@@ -218,75 +199,29 @@ squaresMin: [number, number],
 steps: number, };
 export type Resize = WindowSize;
 export type SaturateParams = { amount: number, };
-export type Select = TilePos | null;
 export type SepiaParams = { amount: number, };
 export type ShadowParams = { color: string, offsetX: number | string, offsetY: number | string, spread: number | string, };
-export type TileInfo = { col: number, row: number, 
-/**
- * Explored: of an unexplored tile, nothing else is known.
- */
-revealed: boolean, terrain: string, hills: boolean, mountains: boolean, 
-/**
- * `"woods"`, `"rainforest"`.
- */
-feature: string | null, yields: Yields, farm: boolean, 
-/**
- * The civ whose borders it lies in.
- */
-owner: string | null, 
-/**
- * The city whose territory it is.
- */
-city: string | null, 
-/**
- * The city standing on it.
- */
-settlement: string | null, unit: string | null, };
-export type TilePos = { col: number, row: number, };
-export type UnitInfo = { id: string, kind: string, civ: string, col: number, row: number, 
-/**
- * The figure its flag is pinned to (`Entity::to_bits`).
- */
-entity: number, 
-/**
- * Out in the unexplored, unseen.
- */
-hidden: boolean, };
 export type WindowSize = { width: number, height: number, };
-export type WorldInfo = { cols: number, rows: number, 
-/**
- * The ring over the hovered tile, for the tooltip's `<anchor>`.
- */
-cursor: number, civs: Array<CivInfo>, cities: Array<CityInfo>, units: Array<UnitInfo>, };
-export type Yields = { food: number, production: number, gold: number, science: number, culture: number, faith: number, };
 
 /** Every `emit` name and the payload type it carries. */
 export interface ReactMessages {
   "gamepad.rumble": GamepadRumble;
   "gamepad.stopRumble": GamepadStopRumble;
-  "map.focus": Focus;
-  "map.jump": Jump;
-  "map.lens": Lens;
-  "map.select": Select;
 }
 
 /** Every `request` name and its request/response types. */
 export interface ReactRequests {
   "gamepad.getAll": { request: null; response: Array<GamepadConnectedData> };
-  "map.world": { request: null; response: WorldInfo };
   "window.size": { request: null; response: WindowSize };
 }
 
 /** Every Bevy → React event name and the payload it carries. */
 export interface ReactEvents {
-  "debug.act": Act;
   gamepadConnected: GamepadConnected;
   gamepadDisconnected: GamepadDisconnected;
   gamepadInput: GamepadInputEvent;
   keyDown: KeyDown;
   keyUp: KeyUp;
-  "map.click": ClickTile;
-  "map.hover": HoverTile;
   resize: Resize;
 }
 
@@ -535,14 +470,181 @@ export const bevy = {
     rumble(value: GamepadRumble): void { emit("gamepad.rumble", value); },
     stopRumble(value: GamepadStopRumble): void { emit("gamepad.stopRumble", value); },
   },
-  map: {
-    focus(value: Focus): void { emit("map.focus", value); },
-    jump(value: Jump): void { emit("map.jump", value); },
-    lens(value: Lens): void { emit("map.lens", value); },
-    select(value: Select): void { emit("map.select", value); },
-    world(): Promise<WorldInfo> { return request("map.world", null); },
-  },
   window: {
     size(): Promise<WindowSize> { return request("window.size", null); },
   },
 } as const;
+
+/** A scripted step for React to perform (see the module docs). */
+export type Act = string;
+export const Act = message<Act>("civilization::shoot::Act");
+
+/** The districts and buildings that a city of the player's has. */
+export type Built = readonly Entity[];
+export const Built = component<Built>("civilization::game::Built");
+
+/** A civilization's cities. */
+export type Cities = readonly Entity[];
+export const Cities = component<Cities>("civilization::game::Cities");
+
+export type City = {
+  readonly name: string;
+  readonly capital: boolean;
+  readonly population: number;
+  /** How many citizens it has room for. */
+  readonly housing: number;
+  /** Tiles inside its borders. */
+  readonly tiles: number;
+};
+export const City = component<City>("civilization::game::City");
+
+export type CityOf = Entity;
+export const CityOf = component<CityOf>("civilization::game::CityOf");
+
+export type Civ = { readonly name: string; readonly leader: string; readonly color: Color };
+export const Civ = component<Civ>("civilization::game::Civ");
+
+/** The civic that the player is working toward. */
+export type Civic = { readonly name: string; readonly cost: number; readonly progress: number };
+export const Civic = resource<Civic>("civilization::game::Civic");
+
+/** Put a notice away. */
+export type Dismiss = { readonly entity: Entity };
+export const Dismiss = event<Dismiss>("civilization::game::Dismiss");
+
+export type Entry = { readonly name: string; readonly gold: number };
+
+/** One value per turn so far of everything that is counted. */
+export type History = { readonly score: readonly number[]; readonly science: readonly number[]; readonly culture: readonly number[]; readonly gold: readonly number[]; readonly faith: readonly number[]; readonly military: readonly number[]; readonly population: readonly number[] };
+export const History = component<History>("civilization::game::History");
+
+/** What the ring under the pointer lies on. */
+export type HoveredTile = {
+  /** Its terrain: `Grassland · Hills · Woods`. */
+  readonly name: string;
+  /** Of an unexplored tile, nothing else should be shown. */
+  readonly explored: boolean;
+  readonly passable: boolean;
+  readonly yields: Yields;
+  readonly farm: boolean;
+  /** The city whose territory it is. */
+  readonly city: Entity | null;
+  readonly unit: Entity | null;
+};
+export const HoveredTile = component<HoveredTile>("civilization::map::pick::HoveredTile");
+
+/** The pictures that the rules name. `ui/src/ui/Icon.tsx` draws them. */
+export type Icon = "anchor" | "book" | "bow" | "castle" | "culture" | "eye" | "faith" | "flag" | "food" | "gold" | "map" | "movement" | "obelisk" | "person" | "production" | "science" | "strength" | "trophy";
+
+/** Something a city can make. */
+export type Item = { readonly name: string; readonly kind: ItemKind; readonly cost: number; readonly icon: Icon; readonly effect: string };
+export const Item = component<Item>("civilization::game::Item");
+
+export type ItemKind = "district" | "building" | "unit";
+
+/** Look at a point of the minimap (`0..1` across and down). */
+export type JumpTo = Vec2;
+export const JumpTo = event<JumpTo>("civilization::camera::JumpTo");
+
+/** The player knows this technology. */
+export type Known = true;
+export const Known = component<Known>("civilization::game::Known");
+
+/** Where the treasury's gold comes from and goes, per turn. */
+export type Ledger = { readonly sources: readonly Entry[]; readonly upkeep: readonly Entry[]; readonly net: number };
+export const Ledger = resource<Ledger>("civilization::game::Ledger");
+
+/** Have a city make something else. */
+export type Make = { readonly city: Entity; readonly item: Entity };
+export const Make = event<Make>("civilization::game::Make");
+
+/** Every civilization has moved: on to the next turn. */
+export type NextTurn = true;
+export const NextTurn = event<NextTurn>("civilization::game::NextTurn");
+
+export type Notice = { readonly topic: Topic; readonly icon: Icon; readonly title: string; readonly body: string };
+export const Notice = component<Notice>("civilization::game::Notice");
+
+/** The notices for a civilization, the latest last. */
+export type Notices = readonly Entity[];
+export const Notices = component<Notices>("civilization::game::Notices");
+
+/** The player. Everyone else is a rival. */
+export type Player = true;
+export const Player = component<Player>("civilization::game::Player");
+
+/** Whether the land is painted in its owners' colors. */
+export type PoliticalLens = boolean;
+export const PoliticalLens = resource<PoliticalLens>("civilization::map::PoliticalLens");
+
+/** What a city of the player's is making. */
+export type Production = { readonly item: Entity; readonly progress: number };
+export const Production = component<Production>("civilization::game::Production");
+
+/** The technologies that one needs first. */
+export type Requires = readonly Entity[];
+export const Requires = component<Requires>("civilization::game::Requires");
+
+/** The technology that the player is studying. */
+export type Research = Entity | null;
+export const Research = resource<Research>("civilization::game::Research");
+
+/** Select a city or a unit, or nothing. The camera flies to a city. */
+export type Select = Entity | null;
+export const Select = event<Select>("civilization::map::pick::Select");
+
+/** The selected city or unit. */
+export type Selected = Entity | null;
+export const Selected = resource<Selected>("civilization::map::pick::Selected");
+
+export type SetPoliticalLens = boolean;
+export const SetPoliticalLens = event<SetPoliticalLens>("civilization::map::SetPoliticalLens");
+
+/** The science spent on a technology so far. */
+export type Studied = number;
+export const Studied = component<Studied>("civilization::game::Studied");
+
+/** Study a technology from now on. */
+export type Study = { readonly entity: Entity };
+export const Study = event<Study>("civilization::game::Study");
+
+export type Tech = {
+  readonly name: string;
+  /** Its place in the tree. */
+  readonly column: number;
+  readonly row: number;
+  readonly cost: number;
+  readonly icon: Icon;
+  readonly unlocks: Unlock;
+  /** A deed that speeds it up. */
+  readonly boost: string;
+};
+export const Tech = component<Tech>("civilization::game::Tech");
+
+export type Topic = "science" | "culture" | "faith" | "growth" | "production" | "war" | "wonder" | "world";
+
+export type Treasury = { readonly gold: number; readonly faith: number };
+export const Treasury = resource<Treasury>("civilization::game::Treasury");
+
+export type Turn = number;
+export const Turn = resource<Turn>("civilization::game::Turn");
+
+export type UnitKind = "warrior" | "archer" | "scout" | "settler" | "builder";
+export const UnitKind = component<UnitKind>("civilization::game::UnitKind");
+
+export type UnitOf = Entity;
+export const UnitOf = component<UnitOf>("civilization::game::UnitOf");
+
+/** A civilization's units. */
+export type Units = readonly Entity[];
+export const Units = component<Units>("civilization::game::Units");
+
+export type Unlock = { readonly icon: Icon; readonly name: string };
+
+/** Out in the unexplored, unseen. */
+export type Unseen = true;
+export const Unseen = component<Unseen>("civilization::game::Unseen");
+
+/** What a tile gives, or a city per turn. */
+export type Yields = { readonly food: number; readonly production: number; readonly gold: number; readonly science: number; readonly culture: number; readonly faith: number };
+export const Yields = component<Yields>("civilization::game::Yields");

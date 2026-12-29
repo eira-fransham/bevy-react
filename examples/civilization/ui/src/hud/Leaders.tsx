@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { CivInfo } from "../bevy";
-import type { Game } from "../game";
+import { Entity, useQuery, Without } from "bevy-react";
+import { Civ, History, Player } from "../bevy";
 import { C, Fonts, panel } from "../theme";
 import { Crest } from "../ui/kit";
 
@@ -13,15 +13,8 @@ const MOODS = [
 
 /** The rivals you have met, top right: hover one for their leader and
  *  standing, click for the world rankings. */
-export function Leaders({
-  rivals,
-  game,
-  onOpen,
-}: {
-  rivals: CivInfo[];
-  game: Game;
-  onOpen: () => void;
-}) {
+export function Leaders({ onOpen }: { onOpen: () => void }) {
+  const rivals = useQuery([Entity, Civ, History], Without(Player)).all();
   return (
     <node
       style={{
@@ -32,18 +25,15 @@ export function Leaders({
         gap: 10,
       }}
     >
-      {rivals.map((civ, i) => {
-        const score = game.history[civ.id].score;
-        return (
-          <Leader
-            key={civ.id}
-            civ={civ}
-            mood={MOODS[i % MOODS.length]}
-            score={Math.round(score[score.length - 1])}
-            onClick={onOpen}
-          />
-        );
-      })}
+      {rivals.map(([entity, civ, { score }], i) => (
+        <Leader
+          key={entity}
+          civ={civ}
+          mood={MOODS[i % MOODS.length]}
+          score={Math.round(score.at(-1)!)}
+          onClick={onOpen}
+        />
+      ))}
     </node>
   );
 }
@@ -54,7 +44,7 @@ function Leader({
   score,
   onClick,
 }: {
-  civ: CivInfo;
+  civ: Civ;
   mood: (typeof MOODS)[number];
   score: number;
   onClick: () => void;

@@ -2,11 +2,11 @@
 //! renders the app into an offscreen image (independent of window focus or
 //! occlusion), plays the scripted actions, captures one PNG and exits.
 //!
-//! Actions are strings the React app interprets (`debug.act` — see
-//! `useDebug` in `ui/src/hooks.ts`): `screen <tech|reports|rankings>`,
-//! `tab <name>`, `city <id>`, `unit <id>`, `turn`, `lens`. Two are Bevy's
-//! own: `hover <col> <row>` pins the hovered tile, `look <col> <row> [zoom]`
-//! flies the camera. The clock starts when React's first commit lands, so a
+//! Actions: `city <name>` and `unit <warrior|archer|…>` select one of the
+//! player's, `turn` ends a turn, `lens` turns the political lens on,
+//! `hover <col> <row>` pins the hovered tile and `look <col> <row> [zoom]`
+//! flies the camera. The rest are React's (see `useDebug` in
+//! `ui/src/hooks.ts`): `screen <tech|reports|rankings>` and `tab <name>`. The clock starts when React's first commit lands, so a
 //! slow isolate boot never swallows an early step.
 
 use std::path::PathBuf;
@@ -15,19 +15,19 @@ use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
-use bevy_react::{ReactAppExt, ReactEvents, ReactNode, react_event};
+use bevy_react::{ReactEcsAppExt, ReactNode};
 
 use crate::camera::{MainCamera, Rig};
-use crate::map::pick::Pointer;
+use crate::game::{Cities, City, NextTurn, Player, UnitKind, Units};
+use crate::map::SetPoliticalLens;
+use crate::map::pick::{Pointer, Select};
 
-/// Bevy → React: perform a scripted step (see the module docs).
-#[react_event(name = "debug.act")]
-pub struct Act {
-    pub action: String,
-}
+/// A scripted step for React to perform (see the module docs).
+#[derive(Message, Reflect)]
+struct Act(String);
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_event::<Act>();
+    app.register_react_message::<Act>();
 }
 
 pub struct ShootConfig {
@@ -150,7 +150,10 @@ fn drive(
     time: Res<Time>,
     mut shoot: ResMut<Shoot>,
     mounted: Query<(), With<ReactNode>>,
-    events: ReactEvents,
+    mut acts: MessageWriter<Act>,
+    player: Single<(&Cities, &Units), With<Player>>,
+    cities: Query<(Entity, &City)>,
+    units: Query<(Entity, &UnitKind)>,
     mut pointer: ResMut<Pointer>,
     mut rig: ResMut<Rig>,
     mut commands: Commands,
@@ -186,8 +189,24 @@ fn drive(
         } else if let Some(args) = action.strip_prefix("look ") {
             let v = ints(args);
             rig.fly_to(IVec2::new(v[0] as i32, v[1] as i32), v.get(2).copied());
+        } else if let Some(name) = action.strip_prefix("city ") {
+            let city = cities
+                .iter_many(player.0.iter())
+                .flatten()
+                .find(|(_, city)| city.name.eq_ignore_ascii_case(name));
+            commands.trigger(Select(Some(city.expect("a city of the player's").0)));
+        } else if let Some(kind) = action.strip_prefix("unit ") {
+            let unit = units
+                .iter_many(player.1.iter())
+                .flatten()
+                .find(|(_, unit)| format!("{unit:?}").eq_ignore_ascii_case(kind));
+            commands.trigger(Select(Some(unit.expect("a unit of the player's").0)));
+        } else if action == "turn" {
+            commands.trigger(NextTurn);
+        } else if action == "lens" {
+            commands.trigger(SetPoliticalLens(true));
         } else {
-            events.send(&Act { action });
+            acts.write(Act(action));
         }
         shoot.next_step += 1;
     }

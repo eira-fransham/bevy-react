@@ -3,8 +3,8 @@
 //! civilizations, each with its cities, territory and a few units.
 
 use bevy::prelude::*;
-use serde::Serialize;
-use ts_rs::TS;
+
+use crate::game::{UnitKind, Yields};
 
 use super::hex::{center, distance, neighbor};
 
@@ -68,7 +68,6 @@ pub struct Tile {
 }
 
 pub struct Civ {
-    pub id: &'static str,
     pub name: &'static str,
     pub leader: &'static str,
     /// sRGB.
@@ -79,35 +78,30 @@ pub struct Civ {
 /// The player is the first.
 pub const CIVS: [Civ; 5] = [
     Civ {
-        id: "vesperia",
         name: "Vesperia",
         leader: "Queen Ilsa",
         color: [52, 118, 222],
         cities: ["Aurelia", "Lumen", "Highwater", "Saltmere", "Corvane"],
     },
     Civ {
-        id: "kharjan",
         name: "Kharjan",
         leader: "Khan Toghul",
         color: [204, 56, 50],
         cities: ["Kharsa", "Ulgar", "Tem Rok", "Bastu", "Orhai"],
     },
     Civ {
-        id: "sunmarch",
         name: "Sunmarch",
         leader: "Amaret the Radiant",
         color: [189, 133, 22],
         cities: ["Solenne", "Dawnreach", "Ambergate", "Halcyra", "Meridia"],
     },
     Civ {
-        id: "nordhavn",
         name: "Nordhavn",
         leader: "Jarl Eskil",
         color: [40, 166, 122],
         cities: ["Skarholm", "Fjellby", "Ravnsund", "Isvik", "Tordal"],
     },
     Civ {
-        id: "tzalan",
         name: "Tzalan",
         leader: "Lord Ixcatl",
         color: [150, 74, 190],
@@ -123,41 +117,10 @@ pub struct City {
     pub population: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum UnitKind {
-    Warrior,
-    Archer,
-    Scout,
-    Settler,
-    Builder,
-}
-
-impl UnitKind {
-    pub fn id(self) -> &'static str {
-        match self {
-            UnitKind::Warrior => "warrior",
-            UnitKind::Archer => "archer",
-            UnitKind::Scout => "scout",
-            UnitKind::Settler => "settler",
-            UnitKind::Builder => "builder",
-        }
-    }
-}
-
 pub struct Unit {
     pub kind: UnitKind,
     pub civ: usize,
     pub tile: IVec2,
-}
-
-#[derive(Serialize, TS, Clone, Copy, Default, Debug, PartialEq)]
-pub struct Yields {
-    pub food: f32,
-    pub production: f32,
-    pub gold: f32,
-    pub science: f32,
-    pub culture: f32,
-    pub faith: f32,
 }
 
 #[derive(Resource)]

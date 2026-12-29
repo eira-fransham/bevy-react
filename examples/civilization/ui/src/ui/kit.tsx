@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { BevyStyle } from "bevy-react";
-import type { CivInfo } from "../bevy";
+import type { Civ } from "../bevy";
 import { C, Fonts, caps, gilt, tone } from "../theme";
 import { Icon, type IconName } from "./Icon";
 
@@ -299,7 +299,7 @@ export function CloseButton({ onClick }: { onClick: () => void }) {
 }
 
 /** A civilization's round crest: its initial on its color. */
-export function Crest({ civ, size }: { civ: CivInfo; size: number }) {
+export function Crest({ civ, size }: { civ: Civ; size: number }) {
   return (
     <Medallion
       size={size}

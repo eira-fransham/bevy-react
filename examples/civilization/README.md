@@ -41,20 +41,20 @@ or build the wasm version yourself with `npm run build:web -w civilization`
 
 ## What you're looking at
 
-| On screen                     | How                                                                                                                                                                                                              |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The map                       | One seeded world: value-noise terrain, mountain ranges along ridges, five civilizations settled across it. Tiles, woods, mountains and towns are one flat-shaded, vertex-colored mesh built on the CPU (`map/`). |
-| City banners, unit flags      | `<anchor>`: screen-space React pinned to a point above each town and figure, following the camera.                                                                                                               |
-| The tile tooltip              | Also an `<anchor>`, pinned to the ring Bevy puts on the hovered tile. Bevy ray-casts the pointer onto the hex grid and sends the tile (`map.hover`, a typed event) only when it changes.                         |
-| The numbers                   | Every city's yields come from the tiles it works on the map (`world.rs`), sent to React once (`bevy.map.world()`); the top bar, the city panel and the reports add them up.                                      |
-| The minimap                   | A `<portal>` of a second, top-down camera filming the whole map; your view is outlined on it by a gizmo only that camera sees. Clicking sends `bevy.map.jump`.                                                   |
-| The panels, rings and buttons | Gradients: a gilt ring is a linear gradient, a progress ring a conic one with a hard stop. Icons are `<svg>` paths.                                                                                              |
-| The graphs                    | `<svg>` polylines and polygons; crosshairs, readouts and labels are nodes over them, so hovering never redraws the chart.                                                                                        |
-| A screen opening              | A `blur` backdrop filter over the live 3D frame, and the panel fading in on an animated value.                                                                                                                   |
-| The political lens            | `bevy.map.lens(…)`: Bevy rebuilds the land mesh in its owners' colors; the minimap follows by itself.                                                                                                            |
+| On screen                     | How                                                                                                                                                                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The map                       | One seeded world: value-noise terrain, mountain ranges along ridges, five civilizations settled across it. Tiles, woods, mountains and towns are one flat-shaded, vertex-colored mesh built on the CPU (`map/`).                                                                     |
+| City banners, unit flags      | `<anchor>`: screen-space React pinned to a point above each town and figure, following the camera.                                                                                                                                                                                   |
+| The tile tooltip              | Also an `<anchor>`, pinned to the ring Bevy puts on the hovered tile. Bevy ray-casts the pointer onto the hex grid, and gives the ring a `HoveredTile` component that says what is there.                                                                                            |
+| The numbers                   | Civilizations, cities, units, technologies and notices are entities (`game/`), and every city's yields come from the tiles it works on the map (`world.rs`). The screens read them with `useQuery` and `useRelationship`, and change them with events such as `NextTurn` and `Make`. |
+| The minimap                   | A `<portal>` of a second, top-down camera filming the whole map; your view is outlined on it by a gizmo only that camera sees. Clicking triggers `JumpTo`.                                                                                                                           |
+| The panels, rings and buttons | Gradients: a gilt ring is a linear gradient, a progress ring a conic one with a hard stop. Icons are `<svg>` paths.                                                                                                                                                                  |
+| The graphs                    | `<svg>` polylines and polygons; crosshairs, readouts and labels are nodes over them, so hovering never redraws the chart.                                                                                                                                                            |
+| A screen opening              | A `blur` backdrop filter over the live 3D frame, and the panel fading in on an animated value.                                                                                                                                                                                       |
+| The political lens            | The `SetPoliticalLens` event: Bevy rebuilds the land mesh in its owners' colors; the minimap follows by itself.                                                                                                                                                                      |
 
-Every message, request and event between React and Bevy is a Rust struct,
-generated into `ui/src/bevy.ts`.
+Every component, resource and event that React uses is a Rust type, generated
+into `ui/src/bevy.ts`.
 
 ![The technology tree: eras left to right, researched techs in gold, the current research glowing blue, wires between prerequisites.](../../screenshots/civilization-tech.webp)
 

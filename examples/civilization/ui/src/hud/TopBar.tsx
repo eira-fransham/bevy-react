@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { income, year, type Game } from "../game";
+import { useComponent, useResource } from "bevy-react";
+import { History, Ledger, Treasury, Turn } from "../bevy";
+import { usePlayer, year } from "../game";
 import { C, Fonts, OWNS_POINTER, caps, signed } from "../theme";
 import { Amount, RoundButton } from "../ui/kit";
 
@@ -7,16 +9,13 @@ export type ScreenId = "tech" | "reports" | "rankings";
 
 /** The strip across the top: the empire's yields per turn and treasuries,
  *  then the turn, the year and the time. */
-export function TopBar({
-  game,
-  player,
-  net,
-}: {
-  game: Game;
-  player: string;
-  net: number;
-}) {
-  const pay = income(game, player);
+export function TopBar() {
+  const history = useComponent(History, usePlayer());
+  const treasury = useResource(Treasury);
+  const { net } = useResource(Ledger);
+  const turn = useResource(Turn);
+  if (!history) return null;
+  const faith = history.faith.at(-1)!;
   return (
     <node
       style={{
@@ -40,17 +39,25 @@ export function TopBar({
       }}
       hoverStyle={OWNS_POINTER}
     >
-      <Amount icon="science" color={C.science} value={signed(pay.science)} />
-      <Amount icon="culture" color={C.culture} value={signed(pay.culture)} />
+      <Amount
+        icon="science"
+        color={C.science}
+        value={signed(history.science.at(-1)!)}
+      />
+      <Amount
+        icon="culture"
+        color={C.culture}
+        value={signed(history.culture.at(-1)!)}
+      />
       <Amount
         icon="gold"
         color={C.coin}
-        value={`${Math.floor(game.gold)} (${signed(net)})`}
+        value={`${Math.floor(treasury.gold)} (${signed(net)})`}
       />
       <Amount
         icon="faith"
         color={C.faith}
-        value={`${Math.floor(game.faith)} (${signed(pay.faith)})`}
+        value={`${Math.floor(treasury.faith)} (${signed(faith)})`}
       />
       <node style={{ flexGrow: 1 }} />
       <text
@@ -61,9 +68,9 @@ export function TopBar({
           color: C.goldHi,
         }}
       >
-        {`TURN ${game.turn}`}
+        {`TURN ${turn}`}
       </text>
-      <text style={{ fontSize: 13, color: C.text }}>{year(game.turn)}</text>
+      <text style={{ fontSize: 13, color: C.text }}>{year(turn)}</text>
       <Clock />
     </node>
   );

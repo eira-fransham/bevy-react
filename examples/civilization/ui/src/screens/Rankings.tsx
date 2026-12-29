@@ -1,6 +1,6 @@
-import type { CivInfo, WorldInfo } from "../bevy";
-import { rng, totals, type Game } from "../game";
-import { TECHS } from "../techs";
+import { Entity, useQuery, With } from "bevy-react";
+import { Known, Tech } from "../bevy";
+import { useEmpires, type Empire } from "../game";
 import { C, Fonts, caps } from "../theme";
 import { Icon, type IconName } from "../ui/Icon";
 import { Bar, Crest, Medallion } from "../ui/kit";
@@ -14,7 +14,7 @@ export const RANKING_TABS = [
   "Diplomatic",
 ];
 
-type Standing = { civ: CivInfo; progress: number; note: string };
+type Standing = { civ: Empire; progress: number; note: string };
 
 const VICTORIES: {
   tab: string;
@@ -54,32 +54,41 @@ const VICTORIES: {
   },
 ];
 
+/** A small seeded generator (mulberry32). */
+function rng(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /** How close every civilization is to each way of winning — numbers
  *  derived from its cities and its history. */
-function standings(tab: string, world: WorldInfo, game: Game): Standing[] {
-  const sci = (c: CivInfo) => game.history[c.id].science.at(-1)!;
-  const mine = world.civs[0];
-  return world.civs.map((civ, i) => {
+function standings(
+  tab: string,
+  empires: Empire[],
+  techs: { known: number; all: number },
+): Standing[] {
+  const mine = empires[0];
+  const cities = empires.reduce((n, e) => n + e.cities, 0);
+  return empires.map((civ, i) => {
     const r = rng(i * 97 + 13);
-    const sum = totals(world.cities, civ.id);
     switch (tab) {
       case "Science": {
-        const known = civ.player
-          ? game.researched.length
-          : Math.min(
-              TECHS.length - 1,
-              Math.round(
-                game.researched.length * (sci(civ) / sci(mine)) ** 0.5,
-              ),
-            );
+        const lead = civ.history.science.at(-1)! / mine.history.science.at(-1)!;
+        const known = civ.isPlayer
+          ? techs.known
+          : Math.min(techs.all - 1, Math.round(techs.known * lead ** 0.5));
         return {
           civ,
-          progress: known / TECHS.length,
-          note: `${known} of ${TECHS.length} technologies`,
+          progress: known / techs.all,
+          note: `${known} of ${techs.all} technologies`,
         };
       }
       case "Culture": {
-        const visiting = Math.round(sum.culture * 1.4 + r() * 6);
+        const visiting = Math.round(civ.yields.culture * 1.4 + r() * 6);
         const need = Math.round(30 + r() * 25);
         return {
           civ,
@@ -90,15 +99,15 @@ function standings(tab: string, world: WorldInfo, game: Game): Standing[] {
       case "Domination":
         return {
           civ,
-          progress: 1 / world.civs.length,
+          progress: 1 / empires.length,
           note: "Holds its own capital",
         };
       case "Religion": {
-        const cities = 1 + Math.floor(sum.faith / 3 + r() * 3);
+        const faithful = 1 + Math.floor(civ.yields.faith / 3 + r() * 3);
         return {
           civ,
-          progress: cities / world.cities.length,
-          note: `Followed in ${cities} of ${world.cities.length} cities`,
+          progress: faithful / cities,
+          note: `Followed in ${faithful} of ${cities} cities`,
         };
       }
       default: {
@@ -113,18 +122,15 @@ function standings(tab: string, world: WorldInfo, game: Game): Standing[] {
   });
 }
 
-export function Rankings({
-  tab,
-  world,
-  game,
-}: {
-  tab: string;
-  world: WorldInfo;
-  game: Game;
-}) {
+export function Rankings({ tab }: { tab: string }) {
+  const empires = useEmpires();
+  const techs = {
+    known: useQuery(Entity, With(Known)).all().length,
+    all: useQuery(Entity, With(Tech)).all().length,
+  };
   if (tab !== "Overall") {
     const v = VICTORIES.find((v) => v.tab === tab)!;
-    const rows = standings(tab, world, game).sort(
+    const rows = standings(tab, empires, techs).sort(
       (a, b) => b.progress - a.progress,
     );
     return (
@@ -155,18 +161,18 @@ export function Rankings({
         </node>
         {rows.map((s, i) => (
           <node
-            key={s.civ.id}
+            key={s.civ.entity}
             style={{
               flexDirection: "row",
               alignItems: "center",
               gap: 16,
               padding: { horizontal: 14, vertical: 10 },
               borderRadius: 3,
-              backgroundColor: s.civ.player
+              backgroundColor: s.civ.isPlayer
                 ? "rgba(217, 183, 108, 0.08)"
                 : "rgba(255, 255, 255, 0.025)",
               border: 1,
-              borderColor: s.civ.player
+              borderColor: s.civ.isPlayer
                 ? C.goldLine
                 : "rgba(255, 255, 255, 0.05)",
             }}
@@ -187,7 +193,7 @@ export function Rankings({
               <text
                 style={{ fontSize: 14, fontWeight: "semibold", color: C.text }}
               >
-                {s.civ.player ? `${s.civ.name} (you)` : s.civ.name}
+                {s.civ.isPlayer ? `${s.civ.name} (you)` : s.civ.name}
               </text>
               <text style={{ fontSize: 12, color: C.muted }}>
                 {s.civ.leader}
@@ -208,11 +214,10 @@ export function Rankings({
 
   const all = VICTORIES.map((v) => ({
     v,
-    rows: standings(v.tab, world, game),
+    rows: standings(v.tab, empires, techs),
   }));
-  const civs = [...world.civs].sort(
-    (a, b) =>
-      game.history[b.id].score.at(-1)! - game.history[a.id].score.at(-1)!,
+  const civs = [...empires].sort(
+    (a, b) => b.history.score.at(-1)! - a.history.score.at(-1)!,
   );
   return (
     <node
@@ -248,18 +253,20 @@ export function Rankings({
       </node>
       {civs.map((civ, i) => (
         <node
-          key={civ.id}
+          key={civ.entity}
           style={{
             flexDirection: "row",
             alignItems: "center",
             gap: 16,
             padding: { horizontal: 14, vertical: 10 },
             borderRadius: 3,
-            backgroundColor: civ.player
+            backgroundColor: civ.isPlayer
               ? "rgba(217, 183, 108, 0.08)"
               : "rgba(255, 255, 255, 0.025)",
             border: 1,
-            borderColor: civ.player ? C.goldLine : "rgba(255, 255, 255, 0.05)",
+            borderColor: civ.isPlayer
+              ? C.goldLine
+              : "rgba(255, 255, 255, 0.05)",
           }}
         >
           <node
@@ -286,7 +293,7 @@ export function Rankings({
               <text
                 style={{ fontSize: 15, fontWeight: "semibold", color: C.text }}
               >
-                {civ.player ? `${civ.name} (you)` : civ.name}
+                {civ.isPlayer ? `${civ.name} (you)` : civ.name}
               </text>
               <text style={{ fontSize: 12, color: C.muted }}>{civ.leader}</text>
             </node>
@@ -300,10 +307,10 @@ export function Rankings({
               color: C.goldHi,
             }}
           >
-            {`${Math.round(game.history[civ.id].score.at(-1)!)}`}
+            {`${Math.round(civ.history.score.at(-1)!)}`}
           </text>
           {all.map(({ v, rows }) => {
-            const s = rows.find((r) => r.civ.id === civ.id)!;
+            const s = rows.find((r) => r.civ.entity === civ.entity)!;
             return (
               <node
                 key={v.tab}

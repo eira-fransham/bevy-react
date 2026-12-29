@@ -1,9 +1,33 @@
 import { useState } from "react";
-import { income, plural, turnsLeft, type Action, type Game } from "../game";
-import { ERAS, TECHS, tech, type Tech } from "../techs";
+import {
+  Entity,
+  trigger,
+  useComponent,
+  useQuery,
+  useResource,
+  With,
+} from "bevy-react";
+import {
+  History,
+  Known,
+  Requires,
+  Research,
+  Studied,
+  Study,
+  Tech,
+} from "../bevy";
+import { plural, turnsLeft, usePlayer } from "../game";
 import { C, Fonts, caps, tone } from "../theme";
 import { Icon } from "../ui/Icon";
 import { Medallion, Tip } from "../ui/kit";
+
+/** The tree's eras, left to right, and how many columns each spans. */
+const ERAS = [
+  { name: "Ancient Era", columns: 3 },
+  { name: "Classical Era", columns: 2 },
+  { name: "Medieval Era", columns: 2 },
+  { name: "Renaissance Era", columns: 2 },
+];
 
 const COL = 266;
 const NODE_W = 226;
@@ -21,42 +45,32 @@ const rowFor = (height: number) =>
   Math.max(72, Math.min(104, (height - HEAD - 60) / ROWS));
 
 const at = (t: Tech, row: number) => ({
-  x: PAD + t.col * COL,
+  x: PAD + t.column * COL,
   y: HEAD + 14 + t.row * row,
 });
 
 /** The technology tree: eras left to right, each tech a pill wired to what
  *  it needs. Click one you can study to research it. Scroll with the
  *  wheel. */
-export function TechTree({
-  game,
-  player,
-  dispatch,
-  width,
-  height,
-}: {
-  game: Game;
-  player: string;
-  dispatch: (a: Action) => void;
-  width: number;
-  height: number;
-}) {
-  const current = game.research ? tech(game.research) : null;
+export function TechTree({ width, height }: { width: number; height: number }) {
+  const techs = useQuery([Entity, Tech, Requires, Studied]);
+  const known = new Set(useQuery(Entity, With(Known)).all());
+  const research = useResource(Research);
+  const history = useComponent(History, usePlayer());
   const row = rowFor(height);
   const max = Math.max(0, WIDTH - width);
-  const [scroll, setScroll] = useState(() =>
-    Math.min(
-      max,
-      Math.max(0, at(current ?? tech("machinery"), row).x - width * 0.45),
-    ),
-  );
-  const science = income(game, player).science;
-  const state = (t: Tech): State =>
-    game.researched.includes(t.id)
+  const [scroll, setScroll] = useState(() => {
+    const [, current] = (research !== null && techs.get(research)) || [];
+    const x = current ? at(current, row).x : WIDTH * 0.7;
+    return Math.min(max, Math.max(0, x - width * 0.45));
+  });
+  const science = history?.science.at(-1) ?? 0;
+  const state = (tech: Entity, requires: Requires): State =>
+    known.has(tech)
       ? "done"
-      : t.id === game.research
+      : tech === research
         ? "current"
-        : t.requires.every((r) => game.researched.includes(r))
+        : requires.every((r) => known.has(r))
           ? "open"
           : "locked";
   return (
@@ -86,26 +100,28 @@ export function TechTree({
     >
       <node style={{ width: WIDTH, height: "100%", flexShrink: 0 }}>
         <Eras />
-        {TECHS.flatMap((t) =>
-          t.requires.map((r) => (
-            <Wire
-              key={`${r}-${t.id}`}
-              from={tech(r)}
-              to={t}
-              row={row}
-              lit={game.researched.includes(r)}
-            />
-          )),
-        )}
-        {TECHS.map((t) => (
+        {techs
+          .all()
+          .flatMap(([entity, tech, requires]) =>
+            requires.map((r) => (
+              <Wire
+                key={`${r}-${entity}`}
+                from={techs.get(r)![1]}
+                to={tech}
+                row={row}
+                lit={known.has(r)}
+              />
+            )),
+          )}
+        {techs.all().map(([entity, tech, requires, studied]) => (
           <TechNode
-            key={t.id}
-            t={t}
+            key={entity}
+            t={tech}
             row={row}
-            state={state(t)}
-            progress={(game.progress[t.id] ?? 0) / t.cost}
-            turns={turnsLeft(t.cost, game.progress[t.id] ?? 0, science)}
-            onClick={() => dispatch({ type: "research", tech: t.id })}
+            state={state(entity, requires)}
+            progress={studied / tech.cost}
+            turns={turnsLeft(tech.cost, studied, science)}
+            onClick={() => trigger(Study, { entity })}
           />
         ))}
       </node>
@@ -317,32 +333,29 @@ function TechNode({
           {status}
         </text>
         <node style={{ flexDirection: "row", gap: 3 }}>
-          {t.unlocks.map((u) => (
-            <node
-              key={u.name}
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: 3,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: tone(look.bottom, 0.6),
-                border: 1,
-                borderColor: "rgba(255, 255, 255, 0.12)",
-              }}
-            >
-              <Icon
-                name={u.icon}
-                size={12}
-                color={state === "locked" ? C.faint : C.goldHi}
-              />
-            </node>
-          ))}
+          <node
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: 3,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: tone(look.bottom, 0.6),
+              border: 1,
+              borderColor: "rgba(255, 255, 255, 0.12)",
+            }}
+          >
+            <Icon
+              name={t.unlocks.icon}
+              size={12}
+              color={state === "locked" ? C.faint : C.goldHi}
+            />
+          </node>
         </node>
       </node>
       {hover && (
         <Tip
-          text={`${t.unlocks.map((u) => u.name).join(", ")} · Boost: ${t.boost}`}
+          text={`${t.unlocks.name} · Boost: ${t.boost}`}
           side="bottom"
           offset={NODE_H + 4}
         />

@@ -1,6 +1,19 @@
 import { useState } from "react";
-import type { CivInfo, WorldInfo } from "../bevy";
-import { METRICS, ledger, totals, type Game, type Metric } from "../game";
+import {
+  useQuery,
+  useRelationship,
+  useResource,
+  type Entity,
+} from "bevy-react";
+import { Cities, City, Ledger, Yields } from "../bevy";
+import {
+  METRICS,
+  sumCities,
+  useEmpires,
+  usePlayer,
+  type Empire,
+  type Metric,
+} from "../game";
 import { C, YIELDS, caps, fmt, signed, type YieldKey } from "../theme";
 import { Icon } from "../ui/Icon";
 import { Header } from "../ui/kit";
@@ -12,56 +25,41 @@ export const REPORT_TABS = ["Graphs", "Cities", "Demographics"];
  *  player's cities by yield, and how the world compares. */
 export function Reports({
   tab,
-  world,
-  game,
   width,
   height,
 }: {
   tab: string;
-  world: WorldInfo;
-  game: Game;
   width: number;
   height: number;
 }) {
-  if (tab === "Cities")
-    return <Cities world={world} game={game} width={width} />;
-  if (tab === "Demographics") return <Demographics world={world} game={game} />;
-  return <Graphs world={world} game={game} width={width} height={height} />;
+  if (tab === "Cities") return <CityTable width={width} />;
+  if (tab === "Demographics") return <Demographics />;
+  return <Graphs width={width} height={height} />;
 }
 
-function Graphs({
-  world,
-  game,
-  width,
-  height,
-}: {
-  world: WorldInfo;
-  game: Game;
-  width: number;
-  height: number;
-}) {
+function Graphs({ width, height }: { width: number; height: number }) {
+  const empires = useEmpires();
+  const player = empires[0];
   const [metric, setMetric] = useState<Metric>("score");
-  const [hidden, setHidden] = useState<Set<string>>(new Set());
-  const player = world.civs[0];
+  const [hidden, setHidden] = useState<Set<Entity>>(new Set());
   const def = METRICS.find((m) => m.key === metric)!;
-  const series: Series[] = world.civs
-    .filter((c) => !hidden.has(c.id))
+  const series: Series[] = empires
+    .filter((c) => !hidden.has(c.entity))
     .map((c) => ({
-      id: c.id,
+      id: `${c.entity}`,
       name: c.name,
       color: c.color,
-      values: game.history[c.id][metric],
-      bold: c.player,
+      values: [...c.history[metric]],
+      bold: c.isPlayer,
     }));
   const chartW = width - 220;
-  const own = game.history[player.id];
   const yields: Series[] = STACK.map(({ key, color }) => ({
     id: key,
     name: METRICS.find((m) => m.key === key)!.name,
     color,
-    values: own[key],
+    values: [...player.history[key]],
   }));
-  const toggle = (id: string) =>
+  const toggle = (id: Entity) =>
     setHidden((h) => {
       const next = new Set(h);
       if (!next.delete(id)) next.add(id);
@@ -130,12 +128,12 @@ function Graphs({
           >{`${def.unit}, every civilization, by turn`}</text>
         </node>
         <node style={{ flexDirection: "row", gap: 6 }}>
-          {world.civs.map((c) => (
+          {empires.map((c) => (
             <Toggle
-              key={c.id}
+              key={c.entity}
               civ={c}
-              on={!hidden.has(c.id)}
-              onClick={() => toggle(c.id)}
+              on={!hidden.has(c.entity)}
+              onClick={() => toggle(c.entity)}
             />
           ))}
         </node>
@@ -176,7 +174,7 @@ function Toggle({
   on,
   onClick,
 }: {
-  civ: CivInfo;
+  civ: Empire;
   on: boolean;
   onClick: () => void;
 }) {
@@ -200,12 +198,12 @@ function Toggle({
       <node
         style={{
           width: 12,
-          height: civ.player ? 3 : 2,
+          height: civ.isPlayer ? 3 : 2,
           backgroundColor: on ? civ.color : C.faint,
         }}
       />
       <text style={{ fontSize: 12, color: on ? C.text : C.faint }}>
-        {civ.player ? `${civ.name} (you)` : civ.name}
+        {civ.isPlayer ? `${civ.name} (you)` : civ.name}
       </text>
     </button>
   );
@@ -232,24 +230,17 @@ const COLS = [
 ];
 const TABLE_W = COLS.reduce((n, c) => n + c.width, 0);
 
-function Cities({
-  world,
-  game,
-  width,
-}: {
-  world: WorldInfo;
-  game: Game;
-  width: number;
-}) {
-  const player = world.civs[0];
-  const cities = world.cities.filter((c) => c.civ === player.id);
-  const sum = totals(world.cities, player.id);
-  const money = ledger(world, game);
+function CityTable({ width }: { width: number }) {
+  const rows = useQuery([City, Yields]);
+  const cities = useRelationship(Cities, usePlayer()).map((c) => rows.get(c)!);
+  const sum = sumCities(cities);
+  const money = useResource(Ledger);
   // Categorical steps validated for neighbors around the ring (the last
   // slice touches the first), on this panel's navy.
   const slots = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181"];
   const sources = money.sources.map((s, i) => ({
-    ...s,
+    name: s.name,
+    value: s.gold,
     color: slots[i % slots.length],
   }));
   const food = (y: { food: number }, pop: number) => y.food - pop * 2;
@@ -258,9 +249,9 @@ function Cities({
       <node style={{ flexDirection: "column", width: width - 380, gap: 6 }}>
         <node style={{ flexDirection: "column", width: TABLE_W }}>
           <Row header cells={COLS.map((c) => c.label)} />
-          {cities.map((c) => (
+          {cities.map(([c, yields]) => (
             <Row
-              key={c.id}
+              key={c.name}
               star={c.capital}
               cells={[
                 c.name,
@@ -268,8 +259,8 @@ function Cities({
                 ...YIELDS.map((y) =>
                   fmt(
                     y.key === "food"
-                      ? food(c.yields, c.population)
-                      : c.yields[y.key],
+                      ? food(yields, c.population)
+                      : yields[y.key],
                   ),
                 ),
               ]}
@@ -281,7 +272,11 @@ function Cities({
               "Empire",
               `${sum.population}`,
               ...YIELDS.map((y) =>
-                fmt(y.key === "food" ? food(sum, sum.population) : sum[y.key]),
+                fmt(
+                  y.key === "food"
+                    ? food(sum.yields, sum.population)
+                    : sum.yields[y.key],
+                ),
               ),
             ]}
           />
@@ -314,12 +309,12 @@ function Cities({
               icon={y.key}
               name={y.name}
               color={y.color}
-              rows={cities.map((c) => ({
+              rows={cities.map(([c, yields]) => ({
                 name: c.name,
                 value:
                   y.key === "food"
-                    ? Math.max(0, food(c.yields, c.population))
-                    : c.yields[y.key],
+                    ? Math.max(0, food(yields, c.population))
+                    : yields[y.key],
               }))}
             />
           ))}
@@ -337,7 +332,7 @@ function Cities({
         <Donut slices={sources} size={190} label="gold income" />
         <node style={{ flexDirection: "column", gap: 4, width: 270 }}>
           {sources.map((s) => (
-            <Ledger
+            <LedgerRow
               key={s.name}
               swatch={s.color}
               name={s.name}
@@ -352,10 +347,10 @@ function Cities({
             }}
           />
           {money.upkeep.map((u) => (
-            <Ledger
+            <LedgerRow
               key={u.name}
               name={`${u.name} upkeep`}
-              value={signed(-u.value)}
+              value={signed(-u.gold)}
             />
           ))}
           <node
@@ -365,7 +360,7 @@ function Cities({
               margin: { vertical: 4 },
             }}
           />
-          <Ledger name="Net per turn" value={signed(money.net)} strong />
+          <LedgerRow name="Net per turn" value={signed(money.net)} strong />
         </node>
       </node>
     </node>
@@ -495,7 +490,7 @@ function Row({
   );
 }
 
-function Ledger({
+function LedgerRow({
   swatch,
   name,
   value,
@@ -537,47 +532,33 @@ function Ledger({
 const DEMOGRAPHICS: {
   name: string;
   unit: string;
-  of: (civ: string, w: WorldInfo, g: Game) => number;
+  of: (civ: Empire) => number;
 }[] = [
-  {
-    name: "Population",
-    unit: "citizens",
-    of: (c, w) => totals(w.cities, c).population * 1000,
-  },
-  {
-    name: "Crop yield",
-    unit: "bushels",
-    of: (c, w) => totals(w.cities, c).food * 120,
-  },
+  { name: "Population", unit: "citizens", of: (c) => c.population * 1000 },
+  { name: "Crop yield", unit: "bushels", of: (c) => c.yields.food * 120 },
   {
     name: "Manufactured goods",
     unit: "tons",
-    of: (c, w) => totals(w.cities, c).production * 45,
+    of: (c) => c.yields.production * 45,
   },
-  { name: "GNP", unit: "gold", of: (c, w) => totals(w.cities, c).gold * 260 },
+  { name: "GNP", unit: "gold", of: (c) => c.yields.gold * 260 },
   {
     name: "Literacy",
     unit: "%",
-    of: (c, _, g) => Math.min(96, 18 + g.history[c].science.at(-1)! * 1.6),
+    of: (c) => Math.min(96, 18 + c.history.science.at(-1)! * 1.6),
   },
   {
     name: "Soldiers",
     unit: "troops",
-    of: (c, _, g) => g.history[c].military.at(-1)! * 520,
+    of: (c) => c.history.military.at(-1)! * 520,
   },
-  {
-    name: "Land",
-    unit: "sq. mi",
-    of: (c, w) =>
-      w.cities.filter((x) => x.civ === c).reduce((n, x) => n + x.tiles, 0) *
-      1900,
-  },
+  { name: "Land", unit: "sq. mi", of: (c) => c.tiles * 1900 },
 ];
 
 /** How the world compares, measure by measure: your value and rank, and a
  *  strip with every civilization placed along it. */
-function Demographics({ world, game }: { world: WorldInfo; game: Game }) {
-  const player = world.civs[0];
+function Demographics() {
+  const empires = useEmpires();
   return (
     <node style={{ flexDirection: "column", padding: 18 }}>
       <node
@@ -606,13 +587,10 @@ function Demographics({ world, game }: { world: WorldInfo; game: Game }) {
         )}
       </node>
       {DEMOGRAPHICS.map((d) => {
-        const values = world.civs.map((c) => ({
-          civ: c,
-          v: d.of(c.id, world, game),
-        }));
+        const values = empires.map((civ) => ({ civ, v: d.of(civ) }));
         const sorted = [...values].sort((a, b) => b.v - a.v);
         const mine = values[0].v;
-        const rank = sorted.findIndex((x) => x.civ.id === player.id) + 1;
+        const rank = sorted.findIndex((x) => x.civ.isPlayer) + 1;
         const max = sorted[0].v;
         const avg = values.reduce((n, x) => n + x.v, 0) / values.length;
         return (
@@ -680,10 +658,10 @@ function Demographics({ world, game }: { world: WorldInfo; game: Game }) {
                 }}
               />
               {values.map(({ civ, v }) => {
-                const size = civ.player ? 16 : 12;
+                const size = civ.isPlayer ? 16 : 12;
                 return (
                   <node
-                    key={civ.id}
+                    key={civ.entity}
                     style={{
                       positionType: "absolute",
                       left: (v / max) * 330 - size / 2,
@@ -692,9 +670,9 @@ function Demographics({ world, game }: { world: WorldInfo; game: Game }) {
                       height: size,
                       borderRadius: size / 2,
                       border: 2,
-                      borderColor: civ.player ? C.goldHi : "#101d2e",
+                      borderColor: civ.isPlayer ? C.goldHi : "#101d2e",
                       backgroundColor: civ.color,
-                      zIndex: civ.player ? 1 : 0,
+                      zIndex: civ.isPlayer ? 1 : 0,
                     }}
                   />
                 );

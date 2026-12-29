@@ -1,13 +1,17 @@
-import type { CityInfo, CivInfo } from "../bevy";
+import { Entity, trigger, useQuery, useResource } from "bevy-react";
 import {
-  ITEMS,
-  item,
-  plural,
-  turnsLeft,
-  type Action,
-  type Game,
-  type Item,
-} from "../game";
+  Built,
+  City,
+  CityOf,
+  Civ,
+  Item,
+  Make,
+  Production,
+  Select,
+  Turn,
+  Yields,
+} from "../bevy";
+import { growth, plural, turnsLeft } from "../game";
 import { useSlideIn } from "../hooks";
 import {
   C,
@@ -27,27 +31,18 @@ const WIDTH = 360;
 
 /** The city screen, down the left side: its yields from the tiles it
  *  works, its growth, what it is building and what it could build next. */
-export function CityPanel({
-  city,
-  civ,
-  game,
-  dispatch,
-  onClose,
-}: {
-  city: CityInfo;
-  civ: CivInfo;
-  game: Game;
-  dispatch: (a: Action) => void;
-  onClose: () => void;
-}) {
+export function CityPanel({ city }: { city: Entity }) {
+  const row = useQuery([City, Yields, CityOf]).get(city);
+  const civs = useQuery(Civ);
+  const turn = useResource(Turn);
   const enter = useSlideIn(-80, 0);
-  const mine = civ.player;
-  const surplus = city.yields.food - city.population * 2;
-  const built = game.built[city.id] ?? [];
-  const housing = city.population + 2 + (built.includes("granary") ? 2 : 0);
-  const amenities = 2 + (city.capital ? 2 : 0);
-  const unhappy = Math.ceil(city.population / 2);
-  const growth = ((game.turn * 7 + city.population * 13) % 20) / 20;
+  if (!row) return null;
+  const [{ name, capital, population, housing, tiles }, yields, owner] = row;
+  const civ = civs.get(owner)!;
+  const surplus = yields.food - population * 2;
+  const amenities = 2 + (capital ? 2 : 0);
+  const unhappy = Math.ceil(population / 2);
+  const grown = growth(turn, population);
   return (
     <node
       style={{
@@ -85,16 +80,16 @@ export function CityPanel({
           size={48}
           inner={C.slate}
           outer={C.ink}
-          progress={growth}
+          progress={grown}
           ring={C.food}
         >
           <text style={{ fontSize: 17, fontWeight: "bold", color: C.text }}>
-            {`${city.population}`}
+            {`${population}`}
           </text>
         </Medallion>
         <node style={{ flexDirection: "column", flexGrow: 1, gap: 1 }}>
           <node style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            {city.capital && <Icon name="star" size={15} color={C.goldHi} />}
+            {capital && <Icon name="star" size={15} color={C.goldHi} />}
             <text
               style={{
                 fontFamily: Fonts.display,
@@ -109,14 +104,14 @@ export function CityPanel({
                 },
               }}
             >
-              {city.name.toUpperCase()}
+              {name.toUpperCase()}
             </text>
           </node>
           <text style={{ fontSize: 12, color: tone(civ.color, 1.6) }}>
-            {city.capital ? `Capital of ${civ.name}` : civ.name}
+            {capital ? `Capital of ${civ.name}` : civ.name}
           </text>
         </node>
-        <CloseButton onClick={onClose} />
+        <CloseButton onClick={() => trigger(Select, null)} />
       </node>
 
       <node
@@ -134,7 +129,7 @@ export function CityPanel({
           >
             <Icon name={y.key} size={20} color={y.color} />
             <text style={{ fontSize: 14, fontWeight: "bold", color: y.color }}>
-              {signed(y.key === "food" ? surplus : city.yields[y.key])}
+              {signed(y.key === "food" ? surplus : yields[y.key])}
             </text>
           </node>
         ))}
@@ -145,15 +140,15 @@ export function CityPanel({
           icon="food"
           color={C.food}
           label="Growth"
-          value={plural(Math.max(1, Math.ceil((1 - growth) * 12)), "turn")}
-          fill={growth}
+          value={plural(Math.max(1, Math.ceil((1 - grown) * 12)), "turn")}
+          fill={grown}
         />
         <Stat
           icon="housing"
           color="#7ec8c0"
           label="Housing"
-          value={`${city.population} / ${housing}`}
-          fill={city.population / housing}
+          value={`${population} / ${housing}`}
+          fill={population / housing}
         />
         <Stat
           icon="amenities"
@@ -166,19 +161,11 @@ export function CityPanel({
           icon="map"
           color={C.muted}
           label="Territory"
-          value={`${city.tiles} tiles`}
+          value={`${tiles} tiles`}
         />
       </node>
 
-      {mine ? (
-        <Production city={city} game={game} dispatch={dispatch} />
-      ) : (
-        <node style={{ padding: 14 }}>
-          <text style={{ fontSize: 12, color: C.muted }}>
-            {`A city of ${civ.name}. Its works are hidden from you.`}
-          </text>
-        </node>
-      )}
+      <Works city={city} civ={civ} rate={yields.production} />
     </node>
   );
 }
@@ -210,23 +197,37 @@ function Stat({
   );
 }
 
-function Production({
+const KINDS = {
+  district: "Districts",
+  building: "Buildings",
+  unit: "Units",
+};
+
+/** What a city of the player's is making, has made, and could make next. */
+function Works({
   city,
-  game,
-  dispatch,
+  civ,
+  rate,
 }: {
-  city: CityInfo;
-  game: Game;
-  dispatch: (a: Action) => void;
+  city: Entity;
+  civ: Civ;
+  /** Its production per turn. */
+  rate: number;
 }) {
-  const now = game.building[city.id];
-  const current = item(now.item);
-  const built = game.built[city.id] ?? [];
-  const rate = city.yields.production;
-  const groups = (["District", "Building", "Unit"] as const).map((kind) => ({
-    kind,
-    items: ITEMS.filter((i) => i.kind === kind && !built.includes(i.id)),
-  }));
+  const works = useQuery([Production, Built]).get(city);
+  const items = useQuery([Entity, Item]);
+  if (!works) {
+    return (
+      <node style={{ padding: 14 }}>
+        <text style={{ fontSize: 12, color: C.muted }}>
+          {`A city of ${civ.name}. Its works are hidden from you.`}
+        </text>
+      </node>
+    );
+  }
+  const [now, built] = works;
+  const [, current] = items.get(now.item)!;
+  const choices = items.all().filter(([item]) => !built.includes(item));
   return (
     <node
       style={{
@@ -261,24 +262,25 @@ function Production({
         </node>
         {built.length > 0 && (
           <node style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
-            {built.map((id) => (
-              <node
-                key={id}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 4,
-                  padding: { horizontal: 7, vertical: 3 },
-                  borderRadius: 10,
-                  backgroundColor: "rgba(255, 255, 255, 0.06)",
-                }}
-              >
-                <Icon name={item(id).icon} size={11} color={C.muted} />
-                <text style={{ fontSize: 11, color: C.muted }}>
-                  {item(id).name}
-                </text>
-              </node>
-            ))}
+            {built.map((id) => {
+              const [, { name, icon }] = items.get(id)!;
+              return (
+                <node
+                  key={id}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: { horizontal: 7, vertical: 3 },
+                    borderRadius: 10,
+                    backgroundColor: "rgba(255, 255, 255, 0.06)",
+                  }}
+                >
+                  <Icon name={icon} size={11} color={C.muted} />
+                  <text style={{ fontSize: 11, color: C.muted }}>{name}</text>
+                </node>
+              );
+            })}
           </node>
         )}
         <Header>Choose production</Header>
@@ -298,25 +300,25 @@ function Production({
           },
         }}
       >
-        {groups.map((g) => (
+        {Object.entries(KINDS).map(([kind, title]) => (
           <node
-            key={g.kind}
+            key={kind}
             style={{ flexDirection: "column", gap: 4, margin: { top: 8 } }}
           >
-            <text
-              style={{ ...caps, color: C.muted, margin: { left: 4 } }}
-            >{`${g.kind}s`}</text>
-            {g.items.map((it) => (
-              <Choice
-                key={it.id}
-                it={it}
-                turns={turnsLeft(it.cost, 0, rate)}
-                active={it.id === current.id}
-                onClick={() =>
-                  dispatch({ type: "produce", city: city.id, item: it.id })
-                }
-              />
-            ))}
+            <text style={{ ...caps, color: C.muted, margin: { left: 4 } }}>
+              {title}
+            </text>
+            {choices
+              .filter(([, it]) => it.kind === kind)
+              .map(([item, it]) => (
+                <Choice
+                  key={item}
+                  it={it}
+                  turns={turnsLeft(it.cost, 0, rate)}
+                  active={item === now.item}
+                  onClick={() => trigger(Make, { city, item })}
+                />
+              ))}
           </node>
         ))}
       </node>

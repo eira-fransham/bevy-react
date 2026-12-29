@@ -1,7 +1,8 @@
 //! **Civilization** — a 4X strategy game's interface, built with bevy-react.
 //!
-//! No game is played: the world is a generated hex map, the empire's
-//! numbers are made up, and every screen of the interface is React:
+//! No game is played: the world is a generated hex map and the empire's
+//! numbers are made up. They are entities and resources, which every screen
+//! of the interface reads where they lie; the screens are React:
 //!
 //!   * the HUD — yields, research, rivals, notifications, the minimap (a
 //!     `<portal>` of a top-down camera) and the end-turn button;
@@ -16,6 +17,7 @@
 //!   cargo run -p civilization
 
 mod camera;
+mod game;
 mod map;
 mod shoot;
 
@@ -75,7 +77,8 @@ fn build_app(window: Window, hot_reload: bool) -> App {
         ..default()
     }))
     .add_plugins(ReactPlugins.set(react))
-    .add_plugins((map::MapPlugin, camera::CameraPlugin));
+    .add_plugins((map::MapPlugin, game::GamePlugin, camera::CameraPlugin));
+    shoot::register_bindings(&mut app);
     app
 }
 
@@ -85,6 +88,7 @@ fn build_app(window: Window, hot_reload: bool) -> App {
 fn register_bindings(app: &mut App) {
     ReactPlugins::register_bindings(app);
     map::register_bindings(app);
+    game::register_bindings(app);
     camera::register_bindings(app);
     shoot::register_bindings(app);
 }

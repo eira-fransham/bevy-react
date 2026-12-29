@@ -1,19 +1,32 @@
 import { useState } from "react";
-import type { Note } from "../game";
+import {
+  trigger,
+  useComponent,
+  useRelationship,
+  type Entity,
+} from "bevy-react";
+import { Dismiss, Notice, Notices, type Topic } from "../bevy";
+import { usePlayer } from "../game";
 import { useSlideIn } from "../hooks";
 import { C, gilt, panel } from "../theme";
 import { Icon } from "../ui/Icon";
 import { radial } from "../ui/kit";
 
+const COLORS: Record<Topic, string> = {
+  science: C.science,
+  culture: C.culture,
+  faith: C.faith,
+  growth: C.food,
+  production: C.production,
+  war: C.bad,
+  wonder: C.goldHi,
+  world: C.gold,
+};
+
 /** The stack of round notices down the right edge. New ones slide in on
  *  top and push the rest down; hover one to read it, click to dismiss. */
-export function Notifications({
-  notes,
-  onDismiss,
-}: {
-  notes: Note[];
-  onDismiss: (id: number) => void;
-}) {
+export function Notifications() {
+  const notices = useRelationship(Notices, usePlayer());
   return (
     <node
       style={{
@@ -25,16 +38,19 @@ export function Notifications({
         gap: 10,
       }}
     >
-      {notes.map((n) => (
-        <Notice key={n.id} note={n} onDismiss={() => onDismiss(n.id)} />
+      {[...notices].reverse().map((notice) => (
+        <Medal key={notice} notice={notice} />
       ))}
     </node>
   );
 }
 
-function Notice({ note, onDismiss }: { note: Note; onDismiss: () => void }) {
+function Medal({ notice }: { notice: Entity }) {
+  const note = useComponent(Notice, notice);
   const [hover, setHover] = useState(false);
   const enter = useSlideIn(90, 0);
+  if (!note) return null;
+  const color = COLORS[note.topic];
   return (
     <node
       style={{
@@ -55,9 +71,7 @@ function Notice({ note, onDismiss }: { note: Note; onDismiss: () => void }) {
             gap: 2,
           }}
         >
-          <text
-            style={{ fontSize: 12, fontWeight: "semibold", color: note.color }}
-          >
+          <text style={{ fontSize: 12, fontWeight: "semibold", color }}>
             {note.title}
           </text>
           <text style={{ fontSize: 12, color: C.text, lineBreak: "noWrap" }}>
@@ -66,7 +80,7 @@ function Notice({ note, onDismiss }: { note: Note; onDismiss: () => void }) {
         </node>
       )}
       <button
-        onClick={onDismiss}
+        onClick={() => trigger(Dismiss, { entity: notice })}
         onPointerEnter={() => setHover(true)}
         onPointerLeave={() => setHover(false)}
         style={{
@@ -88,7 +102,7 @@ function Notice({ note, onDismiss }: { note: Note; onDismiss: () => void }) {
             backgroundGradient: radial(C.slateHi, C.ink),
           }}
         >
-          <Icon name={note.icon} size={22} color={note.color} />
+          <Icon name={note.icon} size={22} color={color} />
         </node>
       </button>
     </node>

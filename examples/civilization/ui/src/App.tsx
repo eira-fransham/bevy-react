@@ -1,10 +1,28 @@
-import { useEffect, useReducer, useState } from "react";
-import { bevy, type TileInfo, type WorldInfo } from "./bevy";
+import { useState } from "react";
+import {
+  Entity,
+  KeyDown,
+  trigger,
+  UiSize,
+  useMessage,
+  useQuery,
+  useResource,
+  useSingle,
+  With,
+} from "bevy-react";
+import {
+  City,
+  NextTurn,
+  Player,
+  Research,
+  Select,
+  Selected,
+  UnitKind,
+} from "./bevy";
 import { CityPanel } from "./city/CityPanel";
-import { ledger, newGame, step, type Action, type Game } from "./game";
-import { useDebug, useEvent, useWindowSize } from "./hooks";
+import { useDebug } from "./hooks";
 import { ActionPanel } from "./hud/ActionPanel";
-import { Banners, TileTooltip, type Selection } from "./hud/Banners";
+import { Banners, TileTooltip } from "./hud/Banners";
 import { Leaders } from "./hud/Leaders";
 import { Notifications } from "./hud/Notifications";
 import { LaunchBar, TopBar, type ScreenId } from "./hud/TopBar";
@@ -15,16 +33,11 @@ import { REPORT_TABS, Reports } from "./screens/Reports";
 import { Screen } from "./screens/Screen";
 import { TechTree } from "./screens/TechTree";
 
-/** Civilization: the world comes from Bevy once; everything else on screen is
- *  React over it. */
+/** Civilization: every screen is React over the game's entities. */
 export function App() {
-  const win = useWindowSize();
-  const [world, setWorld] = useState<WorldInfo | null>(null);
-  useEffect(() => {
-    bevy.map.world().then(setWorld);
-  }, []);
-  if (!world || win.width === 0) return null;
-  return <Civilization world={world} width={win.width} height={win.height} />;
+  const player = useSingle(Entity, With(Player));
+  const [width] = useResource(UiSize);
+  return player !== undefined && width > 0 && <Civilization />;
 }
 
 const TITLES: Record<ScreenId, string> = {
@@ -33,81 +46,36 @@ const TITLES: Record<ScreenId, string> = {
   rankings: "World Rankings",
 };
 
-function Civilization({
-  world,
-  width,
-  height,
-}: {
-  world: WorldInfo;
-  width: number;
-  height: number;
-}) {
-  const [game, dispatch] = useReducer(
-    (g: Game, a: Action) => step(world, g, a),
-    world,
-    newGame,
-  );
+function Civilization() {
+  const [width, height] = useResource(UiSize);
+  const research = useResource(Research);
+  const selected = useResource(Selected);
+  const cities = useQuery(Entity, With(City));
+  const units = useQuery(Entity, With(UnitKind));
+  const city = selected !== null ? cities.get(selected) : undefined;
+  const unit = selected !== null ? units.get(selected) : undefined;
   const [screen, setScreen] = useState<ScreenId | null>(null);
   const [tabs, setTabs] = useState({
     reports: REPORT_TABS[0],
     rankings: RANKING_TABS[0],
   });
-  const [selection, setSelection] = useState<Selection>(null);
-  const [hover, setHover] = useState<TileInfo | null>(null);
   const [busy, setBusy] = useState(false);
-  const [lens, setLens] = useState(false);
-  const player = world.civs[0];
-  const civ = (id: string) => world.civs.find((c) => c.id === id)!;
-  const city =
-    selection?.kind === "city"
-      ? world.cities.find((c) => c.id === selection.id)
-      : undefined;
-  const unit =
-    selection?.kind === "unit"
-      ? world.units.find((u) => u.id === selection.id)
-      : undefined;
-
-  const select = (s: Selection) => {
-    setSelection(s);
-    const at =
-      s?.kind === "city"
-        ? world.cities.find((c) => c.id === s.id)
-        : world.units.find((u) => u.id === s?.id);
-    const tile = at ? { col: at.col, row: at.row } : null;
-    bevy.map.select(tile);
-    if (tile && s?.kind === "city") bevy.map.focus({ tile, zoom: 0.2 });
-  };
 
   const nextTurn = () => {
     if (busy) return;
-    if (!game.research) return setScreen("tech");
+    if (research === null) return setScreen("tech");
     setBusy(true);
     setTimeout(() => {
-      dispatch({ type: "turn" });
+      trigger(NextTurn);
       setBusy(false);
     }, 650);
   };
 
-  const toggleLens = () => {
-    setLens(!lens);
-    bevy.map.lens({ political: !lens });
-  };
-
-  useEvent("map.hover", setHover);
-  useEvent("map.click", (tile) =>
-    select(
-      tile.settlement
-        ? { kind: "city", id: tile.settlement }
-        : tile.unit
-          ? { kind: "unit", id: tile.unit }
-          : null,
-    ),
-  );
-  useEvent("keyDown", (e) => {
+  useMessage(KeyDown, (e) => {
     if (e.repeat) return;
     if (e.key === "Escape") {
       if (screen) setScreen(null);
-      else select(null);
+      else trigger(Select, null);
     }
     if (e.key === "Enter" && !screen) nextTurn();
   });
@@ -121,17 +89,13 @@ function Civilization({
         : { ...tabs, rankings: t },
     ),
   );
-  useDebug("city", (id) => select({ kind: "city", id }));
-  useDebug("unit", (id) => select({ kind: "unit", id }));
-  useDebug("turn", () => dispatch({ type: "turn" }));
-  useDebug("lens", toggleLens);
 
   // The tech tree is wider than any window: its screen spans this one.
   const boxW = screen === "tech" ? width - 60 : Math.min(1280, width - 60);
   const boxH = height - 32 - 40;
   const label = busy
     ? "PLEASE WAIT"
-    : game.research
+    : research !== null
       ? "NEXT TURN"
       : "CHOOSE RESEARCH";
 
@@ -139,58 +103,20 @@ function Civilization({
     <node style={{ width: "100%", height: "100%" }}>
       {!screen && (
         <>
-          <Banners
-            world={world}
-            game={game}
-            selection={selection}
-            onSelect={select}
-          />
-          {hover && (
-            <TileTooltip tile={hover} cursor={world.cursor} world={world} />
-          )}
-          {city ? (
-            <CityPanel
-              key={city.id}
-              city={city}
-              civ={civ(city.civ)}
-              game={game}
-              dispatch={dispatch}
-              onClose={() => select(null)}
-            />
+          <Banners />
+          <TileTooltip />
+          {city !== undefined ? (
+            <CityPanel key={city} city={city} />
           ) : (
             <>
-              <LaunchBar onOpen={setScreen} research={!!game.research} />
-              <Trackers
-                game={game}
-                player={player.id}
-                onResearch={() => setScreen("tech")}
-              />
+              <LaunchBar onOpen={setScreen} research={research !== null} />
+              <Trackers onResearch={() => setScreen("tech")} />
             </>
           )}
-          <Leaders
-            rivals={world.civs.slice(1)}
-            game={game}
-            onOpen={() => setScreen("rankings")}
-          />
-          <Notifications
-            notes={game.notes}
-            onDismiss={(id) => dispatch({ type: "dismiss", id })}
-          />
-          <ActionPanel
-            label={label}
-            busy={busy}
-            lens={lens}
-            onNext={nextTurn}
-            onLens={toggleLens}
-          />
-          {unit && (
-            <UnitPanel
-              key={unit.id}
-              unit={unit}
-              civ={civ(unit.civ)}
-              onClose={() => select(null)}
-            />
-          )}
+          <Leaders onOpen={() => setScreen("rankings")} />
+          <Notifications />
+          <ActionPanel label={label} busy={busy} onNext={nextTurn} />
+          {unit !== undefined && <UnitPanel key={unit} unit={unit} />}
         </>
       )}
       {screen && (
@@ -210,27 +136,15 @@ function Civilization({
           onClose={() => setScreen(null)}
         >
           {screen === "tech" ? (
-            <TechTree
-              game={game}
-              player={player.id}
-              dispatch={dispatch}
-              width={boxW}
-              height={boxH}
-            />
+            <TechTree width={boxW} height={boxH} />
           ) : screen === "reports" ? (
-            <Reports
-              tab={tabs.reports}
-              world={world}
-              game={game}
-              width={boxW}
-              height={boxH}
-            />
+            <Reports tab={tabs.reports} width={boxW} height={boxH} />
           ) : (
-            <Rankings tab={tabs.rankings} world={world} game={game} />
+            <Rankings tab={tabs.rankings} />
           )}
         </Screen>
       )}
-      <TopBar game={game} player={player.id} net={ledger(world, game).net} />
+      <TopBar />
     </node>
   );
 }

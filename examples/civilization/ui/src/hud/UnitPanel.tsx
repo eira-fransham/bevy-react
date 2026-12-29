@@ -1,4 +1,6 @@
-import type { CivInfo, UnitInfo } from "../bevy";
+import { trigger, useQuery, type Entity } from "bevy-react";
+import { Civ, Select, UnitKind, UnitOf } from "../bevy";
+import { usePlayer } from "../game";
 import { useSlideIn } from "../hooks";
 import { C, Fonts, OWNS_POINTER, panel, tone } from "../theme";
 import { Icon, type IconName } from "../ui/Icon";
@@ -13,7 +15,7 @@ const SKIP: Order = { icon: "skip", name: "Skip turn" };
 const DELETE: Order = { icon: "trash", name: "Delete unit" };
 
 export const UNITS: Record<
-  string,
+  UnitKind,
   {
     name: string;
     role: string;
@@ -79,18 +81,17 @@ export const UNITS: Record<
 
 /** Bottom left, while a unit is selected: its portrait, numbers and
  *  orders. (Orders just dismiss it: nothing is played here.) */
-export function UnitPanel({
-  unit,
-  civ,
-  onClose,
-}: {
-  unit: UnitInfo;
-  civ: CivInfo;
-  onClose: () => void;
-}) {
-  const def = UNITS[unit.kind];
+export function UnitPanel({ unit }: { unit: Entity }) {
+  const row = useQuery([UnitKind, UnitOf]).get(unit);
+  const civs = useQuery(Civ);
+  const player = usePlayer();
   const enter = useSlideIn(0, 70);
-  const mine = civ.player;
+  if (!row) return null;
+  const [kind, owner] = row;
+  const def = UNITS[kind];
+  const civ = civs.get(owner)!;
+  const mine = owner === player;
+  const close = () => trigger(Select, null);
   return (
     <node
       style={{
@@ -128,7 +129,7 @@ export function UnitPanel({
             >
               {def.name.toUpperCase()}
             </text>
-            <CloseButton onClick={onClose} />
+            <CloseButton onClick={close} />
           </node>
           <text
             style={{ fontSize: 12, color: C.muted }}
@@ -170,7 +171,7 @@ export function UnitPanel({
               icon={o.icon}
               tip={o.name}
               tipSide="top"
-              onClick={onClose}
+              onClick={close}
             />
           ))}
         </node>
