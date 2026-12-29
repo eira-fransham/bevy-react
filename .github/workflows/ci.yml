@@ -108,9 +108,10 @@ jobs:
       # the links in budget.
 
       # Build the JS bundle so the headless `roundtrip` / `demo_switch` tests run
-      # for real (they skip-pass when the bundle is missing).
+      # for real (they skip-pass when the bundle is missing), and `ecs`'s, which
+      # fail without theirs.
       - name: Build JS bundle
-        run: npm run build -w demos
+        run: npm run build -w demos -w ecs
 
       # Every JS-thread test runs on each engine compiled in, and the
       # workspace build has both (`stress` enables `v8` and `quickjs`).

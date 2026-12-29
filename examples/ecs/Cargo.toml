@@ -1,0 +1,16 @@
+[package]
+name = "ecs"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[[bin]]
+name = "ecs"
+path = "main.rs"
+
+[dependencies]
+bevy = { workspace = true, features = ["default"] }
+bevy-react = { workspace = true, features = ["v8", "quickjs", "devtools", "winit"] }

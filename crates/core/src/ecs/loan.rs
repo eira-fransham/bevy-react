@@ -345,12 +345,14 @@ pub(crate) fn expect_loan(loan: Res<Loan>) {
 
 /// In `Last`: asks for another frame if JS has something to do in it, such as
 /// drawing a change made after the loan.
-pub(crate) fn request_next_loan(world: &World, mut redraw: MessageWriter<RequestRedraw>) {
-    let loan = world.resource::<Loan>();
-    let mut state = loan.0.lock();
-    let changed = state.watches.changed(world);
-    state.notice.extend(changed);
-    if !state.closed && (state.held || state.waiting || !state.notice.is_empty()) {
-        redraw.write(RequestRedraw);
+pub(crate) fn request_next_loan(world: &mut World) {
+    let wanted = {
+        let mut state = world.resource::<Loan>().0.lock();
+        let changed = state.watches.changed(world);
+        state.notice.extend(changed);
+        !state.closed && (state.held || state.waiting || !state.notice.is_empty())
+    };
+    if wanted {
+        world.write_message(RequestRedraw);
     }
 }
