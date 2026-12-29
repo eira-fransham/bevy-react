@@ -89,7 +89,7 @@ pub struct Rename {
 
 /// Everything that `ui/src/bevy.ts` describes.
 pub fn register_types(app: &mut App) {
-    app.register_react_value::<Slot>()
+    app.register_react_type::<Slot>()
         .register_react_component::<Inventory>()
         .register_react_component::<Bags>()
         .register_react_component::<BagName>()

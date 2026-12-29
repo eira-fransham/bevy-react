@@ -59,6 +59,7 @@ impl Use {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Entry {
     pub info: &'static TypeInfo,
     pub used: Use,
@@ -67,13 +68,14 @@ pub(crate) struct Entry {
 /// A [`ReactValue`], for its type erased.
 #[derive(Clone, Copy)]
 pub(crate) struct ValueType {
+    pub info: &'static TypeInfo,
     pub as_info: &'static TypeInfo,
     to: fn(&dyn PartialReflect) -> Option<Box<dyn PartialReflect>>,
     from: fn(Box<dyn PartialReflect>) -> Converted,
 }
 
 /// The types that TypeScript may use.
-#[derive(Resource, Default)]
+#[derive(Resource, Clone, Default)]
 pub(crate) struct ReactTypeRegistry {
     /// By type path, which is what TypeScript names them by.
     entries: HashMap<&'static str, Entry>,
@@ -100,6 +102,7 @@ impl ReactTypeRegistry {
         self.values.insert(
             TypeId::of::<T>(),
             ValueType {
+                info: T::type_info(),
                 as_info: <T::As as Typed>::type_info(),
                 to: |value| {
                     let value = value.try_downcast_ref::<T>()?;
@@ -119,6 +122,15 @@ impl ReactTypeRegistry {
 
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.entries.values()
+    }
+
+    pub fn extend(&mut self, other: &Self) {
+        self.entries.extend(&other.entries);
+        self.values.extend(&other.values);
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &ValueType> {
+        self.values.values()
     }
 
     pub fn value(&self, id: TypeId) -> Option<&ValueType> {
@@ -734,10 +746,21 @@ mod tests {
 
     fn registry() -> ReactTypeRegistry {
         let mut app = App::new();
-        app.register_react_value::<Weight>();
+        app.register_react_type::<Weight>();
+        crate::plugin::register_builtin_bindings(&mut app);
         app.world_mut()
             .remove_resource::<ReactTypeRegistry>()
             .unwrap()
+    }
+
+    #[test]
+    fn vectors_are_arrays() {
+        let at = Transform::from_xyz(1.0, 2.5, -3.0);
+        let json = write(&at);
+        assert!(json.contains("[1.0,2.5,-3.0]"), "{json}");
+        assert_eq!(read::<Transform>(&json).unwrap(), at);
+        assert_eq!(read::<IVec2>("[4, -5]").unwrap(), IVec2::new(4, -5));
+        assert!(read::<Vec3>("[1, 2]").is_err());
     }
 
     /// Past 2^53, where a JavaScript number is no longer exact.

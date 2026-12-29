@@ -3,7 +3,7 @@
 
 import type { Animatable } from "../animated";
 import type { FilterChainValue, MorphFilterValue } from "../filters";
-import type { BackgroundImage, BevyTransform, BevyTransform3d, BevyTransition, BoxShadow, Color, FontSize, Gradient, Length, Rect, ScrollbarStyle, SystemCursor } from "../jsx";
+import type { BackgroundImage, BevyTransform, BevyTransform3d, BevyTransition, BoxShadow, CssColor, FontSize, Gradient, Length, Rect, ScrollbarStyle, SystemCursor } from "../jsx";
 
 /** A CSS-like style object mapped onto `bevy_ui::Node` and its sibling
  *  visual components. Every field is optional; unset fields keep Bevy's
@@ -51,10 +51,10 @@ export interface BevyStyle {
   gridAutoColumns?: string;
   gridRow?: string;
   gridColumn?: string;
-  backgroundColor?: Animatable<Color>;
-  borderColor?: Animatable<Color> | { top?: Color; right?: Color; bottom?: Color; left?: Color };
+  backgroundColor?: Animatable<CssColor>;
+  borderColor?: Animatable<CssColor> | { top?: CssColor; right?: CssColor; bottom?: CssColor; left?: CssColor };
   borderRadius?: Animatable<Rect>;
-  outline?: { width?: Length; offset?: Length; color?: Color };
+  outline?: { width?: Length; offset?: Length; color?: CssColor };
   boxShadow?: BoxShadow | BoxShadow[];
   filter?: FilterChainValue;
   backdropFilter?: FilterChainValue;
@@ -75,13 +75,13 @@ export interface BevyStyle {
   groupAlpha?: boolean;
   cache?: "auto" | "always" | "never";
   transition?: BevyTransition;
-  color?: Animatable<Color>;
+  color?: Animatable<CssColor>;
   fontSize?: FontSize;
   fontWeight?: "thin" | "light" | "normal" | "medium" | "semibold" | "bold" | "black" | (string & {});
   fontFamily?: string;
   textAlign?: "left" | "center" | "right" | "justify" | "start" | "end";
   lineHeight?: number | string | { px: number };
   letterSpacing?: number | string | { rem: number };
-  textShadow?: { color?: Color; offsetX?: number; offsetY?: number };
+  textShadow?: { color?: CssColor; offsetX?: number; offsetY?: number };
   lineBreak?: "wordBoundary" | "anyCharacter" | "wordOrCharacter" | "noWrap";
 }

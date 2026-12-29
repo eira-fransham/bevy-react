@@ -9,8 +9,8 @@ use bevy::reflect::{NamedField, TypeInfo, UnnamedField};
 use super::value::{Entry, ReactTypeRegistry, Scalar, camel_case, has_no_data, is_option};
 use super::value::{no_type, short_name};
 
-/// What goes into `bevy.ts`. Both are empty if nothing is registered.
-#[derive(Debug, Default, PartialEq)]
+/// What goes into `bevy.ts`.
+#[derive(Debug, PartialEq)]
 pub(crate) struct EcsTypes {
     pub imports: String,
     pub body: String,
@@ -27,9 +27,6 @@ pub(crate) fn render(
 ) -> Result<EcsTypes, Vec<String>> {
     let mut entries: Vec<&Entry> = registry.entries().collect();
     entries.sort_by_key(|entry| entry.info.type_path());
-    if entries.is_empty() {
-        return Ok(EcsTypes::default());
-    }
 
     let mut types = Types {
         registry,
@@ -54,6 +51,11 @@ pub(crate) fn render(
             ),
         );
     }
+    let mut values: Vec<_> = registry.values().map(|value| value.info).collect();
+    values.sort_by_key(|info| info.type_path());
+    for info in values {
+        types.named(info);
+    }
     if !types.errors.is_empty() {
         types.errors.sort();
         types.errors.dedup();
@@ -64,6 +66,11 @@ pub(crate) fn render(
         imports.insert("type Entity");
     }
     let imports: Vec<_> = imports.into_iter().collect();
+    let imports = if imports.is_empty() {
+        String::new()
+    } else {
+        format!("import {{ {} }} from \"bevy-react\";\n", imports.join(", "))
+    };
     let mut body = String::new();
     for (name, (_, declaration)) in &types.declared {
         body.push('\n');
@@ -72,10 +79,7 @@ pub(crate) fn render(
             body.push_str(descriptor);
         }
     }
-    Ok(EcsTypes {
-        imports: format!("import {{ {} }} from \"bevy-react\";\n", imports.join(", ")),
-        body,
-    })
+    Ok(EcsTypes { imports, body })
 }
 
 struct Types<'a> {
@@ -453,7 +457,7 @@ mod tests {
 
     fn rendered(register: impl FnOnce(&mut App)) -> Result<EcsTypes, Vec<String>> {
         let mut app = App::new();
-        app.register_react_value::<Slot>();
+        app.register_react_type::<Slot>();
         register(&mut app);
         let taken = BTreeSet::from(["ReactEvents".to_string()]);
         render(app.world().resource::<ReactTypeRegistry>(), &taken)
@@ -532,8 +536,10 @@ export type Slot = number;
     }
 
     #[test]
-    fn nothing_registered_adds_nothing() {
-        assert_eq!(rendered(|_| {}).unwrap(), EcsTypes::default());
+    fn a_registered_type_is_declared_without_a_use() {
+        let types = rendered(|_| {}).unwrap();
+        assert_eq!(types.imports, "");
+        assert_eq!(types.body, "\n/** A slot. */\nexport type Slot = number;\n");
     }
 
     mod other {

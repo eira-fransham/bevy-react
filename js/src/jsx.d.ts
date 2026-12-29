@@ -84,7 +84,7 @@ export type Length = number | string;
  *  notation: `"rgb(255 0 0 / 50%)"` / `"rgba(255,0,0,.5)"`, `"hsl(0 100% 50%)"`,
  *  `"hwb(0 0% 0%)"`, `"oklab(0.7 0.1 0.05)"`, `"oklch(0.7 0.1 30)"`. An
  *  unrecognized value renders as a loud magenta (and logs a warning). */
-export type Color = string;
+export type CssColor = string;
 
 /** A CSS angle: a bare number is **degrees**, or a unit string (`"45deg"`,
  *  `"1.5rad"`, `"0.25turn"`, `"100grad"`). */
@@ -158,7 +158,7 @@ export type RadialShape =
  *  `interpolateColor` binding, `position` in logical px, `hint` raw `0..1`
  *  (base-style only). */
 export type GradientStop = {
-  color: Animatable<Color>;
+  color: Animatable<CssColor>;
   position?: Animatable<Length>;
   hint?: Animatable<number>;
 };
@@ -168,7 +168,7 @@ export type GradientStop = {
  *  `interpolateColor` binding, `angle` in degrees, `hint` raw `0..1`
  *  (base-style only). */
 export type AngularStop = {
-  color: Animatable<Color>;
+  color: Animatable<CssColor>;
   angle?: Animatable<Angle>;
   hint?: Animatable<number>;
 };
@@ -201,7 +201,7 @@ export type Gradient =
 
 /** One drop shadow. Offsets/radii are [`Length`]s (bare number = px). */
 export type BoxShadow = {
-  color?: Color;
+  color?: CssColor;
   xOffset?: Length;
   yOffset?: Length;
   spreadRadius?: Length;
@@ -259,7 +259,7 @@ export type BackgroundImage = {
   /** Tint multiplied with the texture; `opacity` fades it like a background
    *  color. Animatable via an `interpolateColor` binding — in the base style
    *  only (variant styles ignore bindings). */
-  tint?: Animatable<Color>;
+  tint?: Animatable<CssColor>;
   /** Fit/repeat mode (default `"stretch"`). */
   mode?: BackgroundImageMode;
   /** Tile scale for the repeat modes, in logical px (`1` = the texture's own
@@ -412,12 +412,12 @@ export type SystemCursor =
  *  with no layout node, so only these apply. Size/placement come from the parent
  *  [`ScrollbarStyle`] (`thickness`) — a part never sets its own width/height. */
 export interface ScrollbarPartVisual {
-  /** Fill color (any CSS [`Color`]). */
-  backgroundColor?: Color;
-  /** Border color: one CSS [`Color`] for all sides, or a per-side object. */
+  /** Fill color (any CSS [`CssColor`]). */
+  backgroundColor?: CssColor;
+  /** Border color: one CSS [`CssColor`] for all sides, or a per-side object. */
   borderColor?:
-    | Color
-    | { top?: Color; right?: Color; bottom?: Color; left?: Color };
+    | CssColor
+    | { top?: CssColor; right?: CssColor; bottom?: CssColor; left?: CssColor };
   /** Corner radii (same forms as any [`Rect`]; circular — no `/` form). */
   borderRadius?: Rect;
   /** Border thickness (same forms as any [`Rect`]). */
@@ -735,9 +735,6 @@ export type BevyShapeTransition = {
     | "strokeWidth"
     | "opacity"]?: BevyTransitionSpec;
 };
-
-/** A world-space vector `[x, y, z]` in Bevy world units. */
-export type Vec3 = [number, number, number];
 
 /** Distance-based scaling for an anchored overlay. The Bevy side applies
  *  `clamp(1 + factor * (baseDistance / distance - 1), min, max)`, so the overlay

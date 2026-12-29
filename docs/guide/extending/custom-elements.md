@@ -375,7 +375,7 @@ element with a box, the typed attributes, the event handlers, and
 `children`. Your `bevy.ts` adds them to JSX by augmenting the package's
 `BevyIntrinsicElements` interface. Type names in a codec's TS literal that no
 ts-rs type declares are imported from the `bevy-react` package, so use its
-exported types there (`Animatable<number>`, `Color`).
+exported types there (`Animatable<number>`, `CssColor`).
 
 Register the element on both paths: in the running app and in the
 `--export-bindings` exporter. A shared `register_bindings(app)` function

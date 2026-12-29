@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use bevy::reflect::{FromReflect, Typed};
 
 pub(crate) mod loan;
+mod math;
 mod prop;
 mod queue;
 pub(crate) mod types;
@@ -28,8 +29,8 @@ pub use loan::Loan;
 #[doc(hidden)]
 pub use loan::lend_world;
 pub use prop::PropEntity;
-pub(crate) use value::ReactTypeRegistry;
 use value::Use;
+pub(crate) use value::{ReactTypeRegistry, short_name};
 
 /// Triggered when events and messages that JS sent have been applied: once for
 /// each batch, after its observers have run.
@@ -38,7 +39,8 @@ pub struct ReactEventsApplied;
 
 /// A type that TypeScript sees as another, and that may refuse a value from
 /// TypeScript. Register it with
-/// [`register_react_value`](ReactEcsAppExt::register_react_value).
+/// [`register_react_type`](ReactEcsAppExt::register_react_type). Bevy's vectors
+/// and `Quat` are arrays, which `ReactUiPlugin` registers.
 pub trait ReactValue: Reflect + Typed + Sized {
     /// What TypeScript sees instead, such as `f64`.
     type As: FromReflect + Typed;
@@ -70,8 +72,9 @@ pub trait ReactEcsAppExt {
     /// Adds `M` to the app, and lets TypeScript write it.
     fn register_react_message<M: Message + FromReflect + Typed>(&mut self) -> &mut Self;
 
-    /// Makes `T` cross as [`ReactValue::As`], wherever it is used.
-    fn register_react_value<T: ReactValue>(&mut self) -> &mut Self;
+    /// Lets TypeScript name `T`, which crosses as [`ReactValue::As`] wherever
+    /// it is used.
+    fn register_react_type<T: ReactValue>(&mut self) -> &mut Self;
 }
 
 impl ReactEcsAppExt for App {
@@ -105,7 +108,7 @@ impl ReactEcsAppExt for App {
         add(self, M::type_info(), Use::Message(write))
     }
 
-    fn register_react_value<T: ReactValue>(&mut self) -> &mut Self {
+    fn register_react_type<T: ReactValue>(&mut self) -> &mut Self {
         self.world_mut()
             .get_resource_or_init::<ReactTypeRegistry>()
             .add_value::<T>();

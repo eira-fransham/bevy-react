@@ -18,7 +18,7 @@ use crate::style::{Codec, Invalidate, StyleProperty};
 /// Animatable via an `interpolateColor` binding.
 pub static BACKGROUND_COLOR: StyleProperty<Animatable<String>> = StyleProperty {
     invalidate: Invalidate::Fixed(PAINT),
-    ..StyleProperty::with_codec("backgroundColor", Codec::serde_as("Animatable<Color>"))
+    ..StyleProperty::with_codec("backgroundColor", Codec::serde_as("Animatable<CssColor>"))
 };
 /// Border color: one CSS color for all sides, or a per-side
 /// `{ top, right, bottom, left }` object (omitted sides are transparent).
@@ -31,7 +31,7 @@ pub static BORDER_COLOR: StyleProperty<Animatable<BorderColorSpec>> = StylePrope
     ..StyleProperty::with_codec(
         "borderColor",
         Codec::serde_as(
-            "Animatable<Color> | { top?: Color; right?: Color; bottom?: Color; left?: Color }",
+            "Animatable<CssColor> | { top?: CssColor; right?: CssColor; bottom?: CssColor; left?: CssColor }",
         ),
     )
 };
@@ -51,7 +51,7 @@ pub static OUTLINE: StyleProperty<OutlineSpec> = StyleProperty {
     invalidate: Invalidate::Fixed(PAINT),
     ..StyleProperty::with_codec(
         "outline",
-        Codec::serde_as("{ width?: Length; offset?: Length; color?: Color }"),
+        Codec::serde_as("{ width?: Length; offset?: Length; color?: CssColor }"),
     )
 };
 /// One drop shadow, or an array stacked back-to-front (first paints on top),

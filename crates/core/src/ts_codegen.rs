@@ -28,6 +28,7 @@ use bevy::ecs::world::World;
 use std::collections::HashMap;
 use ts_rs::{TS, TypeVisitor};
 
+use crate::ecs::ReactTypeRegistry;
 use crate::element::ts::render_app_element_augmentation;
 use crate::event::ReactEventRegistry;
 use crate::ext::ExtRegistry;
@@ -53,6 +54,7 @@ pub(crate) fn render_typescript(
     events: &ReactEventRegistry,
     filters: &FilterRegistry,
     ext: &ExtRegistry,
+    types: &ReactTypeRegistry,
 ) -> String {
     let styles = ext.styles();
     // The bindings `ReactUiPlugin` always registers are seeded from a scratch
@@ -138,7 +140,7 @@ pub(crate) fn render_typescript(
                 .any(|c| std::ptr::eq(*c, *e))
         })
         .collect();
-    let element_ts = render_app_element_augmentation(&app_elements, &mut collector.decls);
+    let element_ts = render_app_element_augmentation(&app_elements, &mut collector.decls, types);
 
     let mut out = String::new();
     out.push_str(
@@ -538,7 +540,7 @@ fn with_reserved<'a, R>(
 
 /// Adds what `register_react_*` registered (see [`crate::ecs`]). Panics
 /// with everything that has no TypeScript type.
-fn with_ecs_types(contents: String, registry: &crate::ecs::ReactTypeRegistry) -> String {
+fn with_ecs_types(contents: String, registry: &ReactTypeRegistry) -> String {
     const DECLARATIONS: [&str; 4] = ["type ", "interface ", "const ", "function "];
     let mut taken = BTreeSet::from(["component", "event", "message", "resource", "Entity"]);
     taken.extend(contents.lines().filter_map(|line| {
@@ -547,7 +549,8 @@ fn with_ecs_types(contents: String, registry: &crate::ecs::ReactTypeRegistry) ->
         rest.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
             .next()
     }));
-    let taken = taken.into_iter().map(String::from).collect();
+    let mut taken: BTreeSet<String> = taken.into_iter().map(String::from).collect();
+    taken.extend(imported_types(&contents));
     let types = crate::ecs::types::render(registry, &taken).unwrap_or_else(|errors| {
         panic!(
             "these types can't be written as TypeScript:\n  {}",
@@ -573,13 +576,34 @@ fn with_ecs_types(contents: String, registry: &crate::ecs::ReactTypeRegistry) ->
     )
 }
 
+/// The library types that `contents` imports.
+fn imported_types(contents: &str) -> Vec<String> {
+    contents
+        .lines()
+        .filter(|line| line.starts_with("import type "))
+        .flat_map(type_idents)
+        .collect()
+}
+
+/// The built-in types and the app's.
+fn types(world: &World) -> ReactTypeRegistry {
+    let mut builtin = App::new();
+    crate::plugin::register_builtin_bindings(&mut builtin);
+    let mut types = builtin.world().resource::<ReactTypeRegistry>().clone();
+    if let Some(own) = world.get_resource::<ReactTypeRegistry>() {
+        types.extend(own);
+    }
+    types
+}
+
 pub(crate) fn export(world: &World, path: &Path) -> std::io::Result<()> {
     let empty_messages = ReactRegistry::default();
     let empty_requests = ReactRequestRegistry::default();
     let empty_events = ReactEventRegistry::default();
     let empty_filters = FilterRegistry::default();
     let ext = crate::ext::ExtRegistry::default();
-    let mut contents = render_typescript(
+    let types = types(world);
+    let contents = render_typescript(
         world
             .get_resource::<ReactRegistry>()
             .unwrap_or(&empty_messages),
@@ -595,10 +619,9 @@ pub(crate) fn export(world: &World, path: &Path) -> std::io::Result<()> {
         world
             .get_resource::<crate::ext::ExtRegistry>()
             .unwrap_or(&ext),
+        &types,
     );
-    if let Some(registry) = world.get_resource::<crate::ecs::ReactTypeRegistry>() {
-        contents = with_ecs_types(contents, registry);
-    }
+    let contents = with_ecs_types(contents, &types);
     // Create any missing parent directories so callers can point at a path whose
     // containing dir doesn't exist yet (e.g. `ui/src/bevy.ts`) without a NotFound
     // from `fs::write`.
@@ -790,6 +813,7 @@ mod tests {
                 world.resource::<ReactEventRegistry>(),
                 world.resource::<FilterRegistry>(),
                 world.resource::<crate::ext::ExtRegistry>(),
+                &ReactTypeRegistry::default(),
             )
         };
         let ts = render();
@@ -944,6 +968,7 @@ mod tests {
             &ReactEventRegistry::default(),
             &FilterRegistry::default(),
             &ExtRegistry::default(),
+            &ReactTypeRegistry::default(),
         );
         // No app style property → no `BevyStyle` augmentation at all.
         assert!(!ts.contains("interface BevyStyle"), "{ts}");
@@ -993,6 +1018,7 @@ mod tests {
             &ReactEventRegistry::default(),
             &FilterRegistry::default(),
             &ExtRegistry::default(),
+            &ReactTypeRegistry::default(),
         );
         assert!(ts.contains(r#""gamepad.rumble": GamepadRumble;"#), "{ts}");
         // The imposter never reaches the map or the proxy. (Its orphaned type
@@ -1035,6 +1061,7 @@ mod tests {
             &ReactEventRegistry::default(),
             &filters,
             &ExtRegistry::default(),
+            &ReactTypeRegistry::default(),
         );
         assert!(ts.contains("    blur: CustomBlurParams;"), "{ts}");
         assert!(!ts.contains("    blur: BlurParams;"), "{ts}");
@@ -1073,6 +1100,68 @@ mod tests {
         assert_eq!(imports.count(), 1, "{ts}");
     }
 
+    /// An element may take one of Bevy's vectors, which every file declares.
+    #[test]
+    fn vectors_are_declared_for_elements() {
+        use crate::element::{Attribute, Element};
+        use crate::message::ReactAppExt;
+        use crate::style::Codec;
+
+        static AT: Attribute<[f32; 3]> = Attribute::with_codec("at", Codec::serde_as("Vec3"));
+        static PIN: Element = Element {
+            attrs: &[&AT],
+            ..Element::new("pin")
+        };
+
+        let path = std::env::temp_dir().join(format!("bevy-react-vec-{}.ts", std::process::id()));
+        let mut app = App::new();
+        app.add_react_element(&PIN);
+        app.export_react_typescript(&path).unwrap();
+        let ts = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(ts.contains("  at?: Vec3;"), "{ts}");
+        assert!(
+            ts.contains("export type Vec3 = readonly [number, number, number];"),
+            "{ts}"
+        );
+        assert!(
+            !ts.lines()
+                .any(|line| line.starts_with("import ") && line.contains("Vec3")),
+            "{ts}"
+        );
+    }
+
+    /// The library's names leave Bevy's own free.
+    #[test]
+    fn library_types_leave_bevys_names_free() {
+        use crate::ecs::ReactEcsAppExt;
+        use bevy::prelude::*;
+
+        #[derive(Component, Reflect)]
+        struct Tint(Color, Vec3);
+
+        let contents = "import type { CssColor, Length } from \"bevy-react\";\n";
+        let mut app = App::new();
+        app.register_react_component::<Tint>();
+        let ts = with_ecs_types(contents.into(), app.world().resource());
+        assert!(ts.contains("export type Color ="), "{ts}");
+    }
+
+    #[test]
+    #[should_panic(expected = "CssColor: `bevy.ts` already has a type CssColor")]
+    fn a_library_types_name_is_refused() {
+        use crate::ecs::ReactEcsAppExt;
+        use bevy::prelude::*;
+
+        #[derive(Component, Reflect)]
+        struct CssColor;
+
+        let contents = "import type { CssColor, Length } from \"bevy-react\";\n";
+        let mut app = App::new();
+        app.register_react_component::<CssColor>();
+        with_ecs_types(contents.into(), app.world().resource());
+    }
+
     /// `register_react_*` types join the file, and the rest stays as it is.
     #[test]
     fn registered_ecs_types_are_added() {
@@ -1096,7 +1185,7 @@ mod tests {
 
         let import = "import { component } from \"bevy-react\";\n";
         let body = "\nexport type Health = number;\nexport const Health = component<Health>(\"bevy_react_core::ts_codegen::tests::Health\");\n";
-        assert!(after.contains(import) && after.ends_with(body), "{after}");
+        assert!(after.contains(import) && after.contains(body), "{after}");
         assert_eq!(after.replacen(import, "", 1).replacen(body, "", 1), before);
     }
 }

@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use bevy::window::CustomCursorImage;
 
 use crate::bridge::{JsBridge, OpReceiver, OutboundResource, OutboundSender};
+use crate::ecs::ReactEcsAppExt;
 use crate::elements::editable::{
     apply_pending_selections, on_text_edit_change, sync_editable_a11y,
 };
@@ -408,7 +409,7 @@ impl Default for ReactUiPlugin {
 }
 
 /// Register the bindings `ReactUiPlugin` always provides — the built-in
-/// messages, requests, events, and filters — as payload types (the plugin
+/// messages, requests, events, types, and filters — as payload types (the plugin
 /// attaches their observers and systems itself). The TypeScript exporter
 /// seeds its view the same way, since it runs on a bare `App` with no plugin.
 pub(crate) fn register_builtin_bindings(app: &mut App) {
@@ -422,6 +423,16 @@ pub(crate) fn register_builtin_bindings(app: &mut App) {
         .add_react_event::<crate::gamepad::GamepadConnected>()
         .add_react_event::<crate::gamepad::GamepadDisconnected>()
         .add_react_event::<crate::gamepad::GamepadInputEvent>();
+    app.register_react_type::<Vec2>()
+        .register_react_type::<Vec3>()
+        .register_react_type::<Vec4>()
+        .register_react_type::<IVec2>()
+        .register_react_type::<IVec3>()
+        .register_react_type::<IVec4>()
+        .register_react_type::<UVec2>()
+        .register_react_type::<UVec3>()
+        .register_react_type::<UVec4>()
+        .register_react_type::<Quat>();
     crate::filters::register_builtin_filters(app);
 }
 

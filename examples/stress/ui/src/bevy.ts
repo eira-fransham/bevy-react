@@ -126,7 +126,12 @@ repeat: boolean, ctrlKey: boolean, shiftKey: boolean, altKey: boolean,
 /**
  * The "Meta"/"Super" key (Windows/Command).
  */
-metaKey: boolean, };
+metaKey: boolean, 
+/**
+ * Whether a Bevy widget used the key: a text field typed it, or it is
+ * Enter or Space on a focused button.
+ */
+handled: boolean, };
 export type LinearWipeParams = { angle: number | string, softness: number | string, };
 export type OutlineParams = { width: number | string, color: string, softness: number | string, };
 export type PinchParams = { 
@@ -299,3 +304,23 @@ export const bevy = {
     size(): Promise<WindowSize> { return request("window.size", null); },
   },
 } as const;
+
+export type IVec2 = readonly [number, number];
+
+export type IVec3 = readonly [number, number, number];
+
+export type IVec4 = readonly [number, number, number, number];
+
+export type Quat = readonly [number, number, number, number];
+
+export type UVec2 = readonly [number, number];
+
+export type UVec3 = readonly [number, number, number];
+
+export type UVec4 = readonly [number, number, number, number];
+
+export type Vec2 = readonly [number, number];
+
+export type Vec3 = readonly [number, number, number];
+
+export type Vec4 = readonly [number, number, number, number];

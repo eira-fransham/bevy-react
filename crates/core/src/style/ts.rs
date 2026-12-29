@@ -143,8 +143,8 @@ mod tests {
     #[test]
     fn type_idents_skip_literals_and_keys() {
         assert_eq!(
-            type_idents(r#""flexStart" | Animatable<Length> | { color?: Color; x: number }"#),
-            ["Animatable", "Length", "Color"]
+            type_idents(r#""flexStart" | Animatable<Length> | { color?: CssColor; x: number }"#),
+            ["Animatable", "Length", "CssColor"]
         );
     }
 }

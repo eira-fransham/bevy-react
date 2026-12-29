@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use super::{Common, Element, handler_prop};
+use crate::ecs::{ReactTypeRegistry, short_name};
 use crate::ext::TextRole;
 use crate::ts_codegen::{json_key, type_idents};
 
@@ -157,15 +158,17 @@ fn render_all_props(
     out
 }
 
-/// The named types `refs` holds that `decls` does not declare, split into
-/// React's own and the rest.
+/// The named types `refs` holds that neither `decls` nor `types` declares,
+/// split into React's own and the rest.
 fn imports(
     refs: &BTreeSet<String>,
     decls: &BTreeMap<String, String>,
+    types: &ReactTypeRegistry,
 ) -> (Vec<String>, Vec<String>) {
+    let declared: BTreeSet<&str> = types.values().map(|v| short_name(v.info)).collect();
     let (react, rest): (Vec<String>, Vec<String>) = refs
         .iter()
-        .filter(|r| !decls.contains_key(*r))
+        .filter(|r| !decls.contains_key(*r) && !declared.contains(r.as_str()))
         .cloned()
         .partition(|r| REACT_TYPES.contains(&r.as_str()));
     (react, rest)
@@ -187,6 +190,7 @@ pub(crate) struct AppElementTs {
 pub(crate) fn render_app_element_augmentation(
     elements: &[&Element],
     decls: &mut BTreeMap<String, String>,
+    types: &ReactTypeRegistry,
 ) -> AppElementTs {
     if !elements.iter().any(|e| is_intrinsic(e)) {
         return AppElementTs {
@@ -196,7 +200,7 @@ pub(crate) fn render_app_element_augmentation(
     }
     let mut refs = BTreeSet::new();
     let props = render_all_props(elements, decls, &mut refs);
-    let (react, package) = imports(&refs, decls);
+    let (react, package) = imports(&refs, decls, types);
     let mut imports = String::new();
     if !react.is_empty() {
         writeln!(
@@ -332,7 +336,7 @@ mod tests {
 
         pub static LEVEL: Attribute<f32> = Attribute::new("level");
         pub static LABEL: Attribute<String> =
-            Attribute::with_codec("label", Codec::serde_as("Animatable<Color>"));
+            Attribute::with_codec("label", Codec::serde_as("Animatable<CssColor>"));
         pub static WIRE: Attribute<f32> = Attribute {
             typed: false,
             ..Attribute::new("wire")
@@ -362,14 +366,18 @@ mod tests {
     #[test]
     fn app_elements_augment_intrinsics() {
         let mut decls = BTreeMap::new();
-        let ts = render_app_element_augmentation(&[&synthetic::DIAL, &synthetic::DOT], &mut decls);
+        let ts = render_app_element_augmentation(
+            &[&synthetic::DIAL, &synthetic::DOT],
+            &mut decls,
+            &ReactTypeRegistry::default(),
+        );
         let body = &ts.body;
         assert!(
             body.contains(
                 "export interface BevyDialProps extends BevyAttributes, BevyPointerProps {\n\
                  \x20 style?: BevyStyle;\n\
                  \x20 level: number;\n\
-                 \x20 label?: Animatable<Color>;\n\
+                 \x20 label?: Animatable<CssColor>;\n\
                  \x20 onTurn?: (payload: DialPayload) => void;\n\
                  \x20 onPing?: () => void;\n\
                  \x20 children?: ReactNode;\n}"
@@ -401,7 +409,7 @@ mod tests {
         assert!(
             ts.imports.contains(
                 "import type { Animatable, BevyAttributes, BevyKeyProps, BevyPointerProps, \
-                 BevyStyle, Color } from \"bevy-react\";"
+                 BevyStyle, CssColor } from \"bevy-react\";"
             ),
             "{}",
             ts.imports
@@ -411,7 +419,7 @@ mod tests {
     #[test]
     fn no_app_elements_render_nothing() {
         let mut decls = BTreeMap::new();
-        let ts = render_app_element_augmentation(&[], &mut decls);
+        let ts = render_app_element_augmentation(&[], &mut decls, &ReactTypeRegistry::default());
         assert!(ts.body.is_empty() && ts.imports.is_empty());
     }
 }

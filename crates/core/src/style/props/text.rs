@@ -12,7 +12,7 @@ use crate::style::{Codec, Invalidate, StyleProperty};
 /// Text color (any CSS color). Animatable via `interpolateColor`.
 pub static COLOR: StyleProperty<Animatable<String>> = StyleProperty {
     invalidate: Invalidate::Fixed(PAINT),
-    ..StyleProperty::with_codec("color", Codec::serde_as("Animatable<Color>"))
+    ..StyleProperty::with_codec("color", Codec::serde_as("Animatable<CssColor>"))
 };
 /// Font size: logical px or a unit string (`"24px"`, `"2vw"`, `"1.5rem"`,
 /// `"1.2em"`). `em` is a multiple of the inherited size: the enclosing
@@ -76,7 +76,7 @@ pub static TEXT_SHADOW: StyleProperty<TextShadowSpec> = StyleProperty {
     invalidate: Invalidate::Fixed(PAINT),
     ..StyleProperty::with_codec(
         "textShadow",
-        Codec::serde_as("{ color?: Color; offsetX?: number; offsetY?: number }"),
+        Codec::serde_as("{ color?: CssColor; offsetX?: number; offsetY?: number }"),
     )
 };
 /// How the text wraps when it overflows its bounds (`<text>` root only);

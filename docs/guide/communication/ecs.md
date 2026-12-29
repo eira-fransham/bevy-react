@@ -1,5 +1,6 @@
 ---
 description: Read components and resources straight from Bevy's World with hooks, and trigger Bevy events from React.
+demo: Live components
 ---
 
 # Reading the ECS
@@ -56,10 +57,13 @@ function HealthBar({ entity }: { entity: Entity }) {
 | `register_react_resource::<T>`  | `useResource`                                          |
 | `register_react_event::<T>`     | `trigger`, for an `Event` or an `EntityEvent`          |
 | `register_react_message::<T>`   | `write`, for a `Message`                               |
-| `register_react_value::<T>`     | `T` crosses as another type, and may refuse a value    |
+| `register_react_type::<T>`      | `T` crosses as another type, and may refuse a value    |
 
 The types need `#[derive(Reflect)]` and nothing else. Exporting the bindings
 writes each one's TypeScript type, with its doc comments, into `bevy.ts`.
+That includes Bevy's own types: a component with a `Transform` in it exports
+`Transform` too. Vectors and `Quat` are always there, and are arrays:
+`const [x, y, z] = transform.translation`.
 
 ## Hooks
 
