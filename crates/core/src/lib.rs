@@ -192,6 +192,7 @@ pub use filters::{ReactFilter, ReactMorphFilter};
 pub use frame_sync::{ReactSyncSet, ReactSyncStats};
 #[cfg(not(target_arch = "wasm32"))]
 pub use js_thread::JsEngine;
+pub use keyboard::{KeyDown, KeyUp, KeyboardEventData};
 pub use message::{ReactAppExt, ReactMessage, ReactPayload};
 pub use names::ReactNodes;
 pub use plugin::{
@@ -208,3 +209,4 @@ pub use scrollbar::{
     HorizontalEdge, ScrollbarConfig, ScrollbarPartStyle, ScrollbarPosition, ScrollbarSpec,
     VerticalEdge,
 };
+pub use window::UiSize;

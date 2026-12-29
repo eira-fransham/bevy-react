@@ -12,17 +12,26 @@ use super::value::{no_type, short_name};
 /// What goes into `bevy.ts`.
 #[derive(Debug, PartialEq)]
 pub(crate) struct EcsTypes {
-    pub imports: String,
+    /// The functions that make descriptors.
+    pub makers: BTreeSet<&'static str>,
+    /// The types from the `bevy-react` package, `Entity` included.
+    pub library: BTreeSet<&'static str>,
     pub body: String,
+    /// The declared types' names and their paths in Rust.
+    pub names: Names,
 }
+
+pub(crate) type Names = BTreeMap<&'static str, &'static str>;
 
 /// Longer arrays are typed without their length.
 const MAX_TUPLE: usize = 16;
 
 /// Declares every registered type and the types inside them. `taken` are the
-/// names that the file already uses. The error lists everything that is wrong.
+/// names that the file already uses, and `library` are the types that the
+/// `bevy-react` package declares. The error lists everything that is wrong.
 pub(crate) fn render(
     registry: &ReactTypeRegistry,
+    library: &Names,
     taken: &BTreeSet<String>,
 ) -> Result<EcsTypes, Vec<String>> {
     let mut entries: Vec<&Entry> = registry.entries().collect();
@@ -30,19 +39,21 @@ pub(crate) fn render(
 
     let mut types = Types {
         registry,
+        library,
         taken,
         declared: BTreeMap::new(),
         checked: HashSet::new(),
         errors: Vec::new(),
-        uses_entity: false,
+        imported: BTreeSet::new(),
     };
     let mut descriptors = BTreeMap::new();
-    let mut imports = BTreeSet::new();
-    for entry in entries {
+    let mut makers = BTreeSet::new();
+    let own = |info: &TypeInfo| library.get(short_name(info)) != Some(&info.type_path());
+    for entry in entries.into_iter().filter(|entry| own(entry.info)) {
         let info = entry.info;
         types.named(info);
         let (name, maker) = (short_name(info), entry.used.name());
-        imports.insert(maker);
+        makers.insert(maker);
         descriptors.insert(
             name,
             format!(
@@ -51,7 +62,11 @@ pub(crate) fn render(
             ),
         );
     }
-    let mut values: Vec<_> = registry.values().map(|value| value.info).collect();
+    let mut values: Vec<_> = registry
+        .values()
+        .map(|value| value.info)
+        .filter(|info| own(info))
+        .collect();
     values.sort_by_key(|info| info.type_path());
     for info in values {
         types.named(info);
@@ -62,34 +77,37 @@ pub(crate) fn render(
         return Err(types.errors);
     }
 
-    if types.uses_entity {
-        imports.insert("type Entity");
-    }
-    let imports: Vec<_> = imports.into_iter().collect();
-    let imports = if imports.is_empty() {
-        String::new()
-    } else {
-        format!("import {{ {} }} from \"bevy-react\";\n", imports.join(", "))
-    };
     let mut body = String::new();
-    for (name, (_, declaration)) in &types.declared {
+    let mut names = Names::new();
+    for (name, (path, declaration)) in &types.declared {
+        if types.imported.contains(name) {
+            continue;
+        }
+        names.insert(name, path);
         body.push('\n');
         body.push_str(declaration);
         if let Some(descriptor) = descriptors.get(name) {
             body.push_str(descriptor);
         }
     }
-    Ok(EcsTypes { imports, body })
+    Ok(EcsTypes {
+        makers,
+        library: types.imported,
+        body,
+        names,
+    })
 }
 
 struct Types<'a> {
     registry: &'a ReactTypeRegistry,
+    library: &'a Names,
     taken: &'a BTreeSet<String>,
     /// By name: the type's path and its declaration.
     declared: BTreeMap<&'static str, (&'static str, String)>,
     checked: HashSet<&'static str>,
     errors: Vec<String>,
-    uses_entity: bool,
+    /// Those that the package declares.
+    imported: BTreeSet<&'static str>,
 }
 
 /// A TypeScript type expression.
@@ -127,7 +145,9 @@ impl Types<'_> {
                 .push(format!("{path}: a generic type has no TypeScript name"));
             return Expression::simple(name);
         }
-        if self.taken.contains(name) {
+        if self.library.get(name) == Some(&path) {
+            self.imported.insert(name);
+        } else if self.taken.contains(name) {
             self.errors
                 .push(format!("{path}: `bevy.ts` already has a type {name}"));
         }
@@ -140,11 +160,17 @@ impl Types<'_> {
                 paths[0], paths[1]
             ));
         }
-        let shape = match self.registry.value(info.type_id()) {
-            Some(value) => self.expression(Some(value.as_info), path, name).text,
-            None => self.shape(info, name),
+        if self.imported.contains(name) {
+            return Expression::simple(name);
+        }
+        let (shape, text) = match self.registry.value(info.type_id()) {
+            Some(value) => {
+                let shape = self.expression(Some(value.as_info), path, name);
+                (shape.text, value.docs)
+            }
+            None => (self.shape(info, name), info.docs()),
         };
-        let docs = docs(info.docs(), "");
+        let docs = docs(text, "");
         // An enum with data starts on its own line.
         let space = if shape.starts_with('\n') { "" } else { " " };
         let declaration = format!("{docs}export type {name} ={space}{shape};\n");
@@ -173,7 +199,7 @@ impl Types<'_> {
                 Scalar::BigInt => "bigint",
                 Scalar::Text => "string",
                 Scalar::Entity => {
-                    self.uses_entity = true;
+                    self.imported.insert("Entity");
                     "Entity"
                 }
             });
@@ -460,7 +486,12 @@ mod tests {
         app.register_react_type::<Slot>();
         register(&mut app);
         let taken = BTreeSet::from(["ReactEvents".to_string()]);
-        render(app.world().resource::<ReactTypeRegistry>(), &taken)
+        let library = Names::from([("Vec2", Vec2::type_path())]);
+        render(
+            app.world().resource::<ReactTypeRegistry>(),
+            &library,
+            &taken,
+        )
     }
 
     #[test]
@@ -475,9 +506,10 @@ mod tests {
         })
         .unwrap();
         assert_eq!(
-            types.imports,
-            "import { component, event, message, resource, type Entity } from \"bevy-react\";\n"
+            types.makers,
+            BTreeSet::from(["component", "event", "message", "resource"])
         );
+        assert_eq!(types.library, BTreeSet::from(["Entity"]));
         let expected = r#"
 export type Counted = { readonly total: bigint; readonly pair: readonly [number, readonly [number, number]]; readonly rows: readonly (readonly boolean[])[] };
 export const Counted = message<Counted>("bevy_react_core::ecs::types::tests::Counted");
@@ -538,8 +570,35 @@ export type Slot = number;
     #[test]
     fn a_registered_type_is_declared_without_a_use() {
         let types = rendered(|_| {}).unwrap();
-        assert_eq!(types.imports, "");
+        assert!(types.makers.is_empty() && types.library.is_empty());
         assert_eq!(types.body, "\n/** A slot. */\nexport type Slot = number;\n");
+    }
+
+    #[test]
+    fn a_library_type_is_imported() {
+        #[derive(Component, Reflect)]
+        struct Velocity(Vec2);
+
+        let types = rendered(|app| {
+            app.register_react_type::<Vec2>()
+                .register_react_component::<Velocity>();
+        })
+        .unwrap();
+        assert_eq!(types.library, BTreeSet::from(["Vec2"]));
+        assert!(types.body.contains("type Velocity = Vec2;"));
+        assert!(!types.body.contains("type Vec2"), "{}", types.body);
+        assert!(!types.names.contains_key("Vec2"));
+
+        #[derive(Component, Reflect)]
+        #[type_path = "mine"]
+        #[type_name = "Vec2"]
+        struct OwnVec2(Velocity);
+        let errors = rendered(|app| {
+            app.register_react_type::<Vec2>()
+                .register_react_component::<OwnVec2>();
+        })
+        .unwrap_err();
+        assert!(errors[0].contains("both called Vec2"), "{errors:?}");
     }
 
     mod other {

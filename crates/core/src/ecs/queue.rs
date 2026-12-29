@@ -40,7 +40,7 @@ fn send(world: &mut World, sent: &Sent) -> Result<(), String> {
         .get(&sent.path)
         .map(|entry| (entry.info, entry.used))
     {
-        Some((info, Use::Event(send) | Use::Message(send))) => (info, send),
+        Some((info, Use::Event(send) | Use::Message { write: send, .. })) => (info, send),
         _ => {
             return Err(format!(
                 "{} is not registered as an event or a message",

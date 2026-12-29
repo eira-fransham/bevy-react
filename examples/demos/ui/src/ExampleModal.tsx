@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { BevyStyle, PointerEventData } from "bevy-react/jsx";
-import { bevy } from "@/bevy";
 import {
   CardHeader,
   CircularButton,
@@ -11,7 +10,8 @@ import {
 } from "@/components";
 import { Colors, Fonts, FontSizes, Scrollbar } from "@/theme";
 import { useExplanationStore } from "./explanationStore";
-import { useIsMobile, useWindowSize } from "./hooks";
+import { KeyDown, UiSize, useMessage, useResource } from "bevy-react";
+import { useIsMobile } from "./hooks";
 
 /** Regular-shell panel width; the compact shell uses the full width minus margins. */
 const MODAL_W = 560;
@@ -46,10 +46,10 @@ export function ExampleModal() {
   const deselect = useExplanationStore((s) => s.deselect);
   const open = selected !== null;
 
-  const window = useWindowSize();
+  const [windowW, windowH] = useResource(UiSize);
   const isMobile = useIsMobile();
 
-  const modalW = isMobile ? window.width - 2 : MODAL_W;
+  const modalW = isMobile ? windowW - 2 : MODAL_W;
   // null = "not dragged yet": follow the centered default position.
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const lastClient = useRef({ x: 0, y: 0 });
@@ -80,21 +80,18 @@ export function ExampleModal() {
     return () => clearTimeout(t);
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    return bevy.on("keyDown", (e) => {
-      if (e.key === "Escape") deselect();
-    });
-  }, [open, deselect]);
+  useMessage(KeyDown, (e) => {
+    if (open && e.key === "Escape") deselect();
+  });
 
   const clampPos = (p: { left: number; top: number }) => ({
-    left: clamp(p.left, 0, Math.max(0, window.width - modalW)),
-    top: clamp(p.top, 0, Math.max(0, window.height - TITLE_REACH)),
+    left: clamp(p.left, 0, Math.max(0, windowW - modalW)),
+    top: clamp(p.top, 0, Math.max(0, windowH - TITLE_REACH)),
   });
 
   const defaultPos = clampPos({
-    left: (window.width - modalW) / 2,
-    top: window.height * 0.1,
+    left: (windowW - modalW) / 2,
+    top: windowH * 0.1,
   });
 
   // A dragged position is clamped at drag time only; a resize or breakpoint
@@ -107,7 +104,7 @@ export function ExampleModal() {
       return next.left === prev.left && next.top === prev.top ? prev : next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- clampPos closes over exactly these
-  }, [window.width, window.height, modalW]);
+  }, [windowW, windowH, modalW]);
   const p = pos ?? defaultPos;
 
   const onPointerDown = (e: PointerEventData) => {

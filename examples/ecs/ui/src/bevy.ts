@@ -305,12 +305,6 @@ export const BagName = component<BagName>("ecs::BagName");
 export type Bags = readonly Entity[];
 export const Bags = component<Bags>("ecs::Bags");
 
-export type IVec2 = readonly [number, number];
-
-export type IVec3 = readonly [number, number, number];
-
-export type IVec4 = readonly [number, number, number, number];
-
 /** What everything else belongs to. */
 export type Inventory = true;
 export const Inventory = component<Inventory>("ecs::Inventory");
@@ -326,8 +320,6 @@ export const MoveItem = event<MoveItem>("ecs::MoveItem");
 export type Paused = boolean;
 export const Paused = resource<Paused>("ecs::Paused");
 
-export type Quat = readonly [number, number, number, number];
-
 /** Renames a bag. */
 export type Rename = { readonly entity: Entity; readonly name: string };
 export const Rename = event<Rename>("ecs::Rename");
@@ -338,15 +330,3 @@ export type Slot = number;
 /** Where an item lies in its bag. */
 export type Span = { readonly start: Slot; readonly end: Slot };
 export const Span = component<Span>("ecs::Span");
-
-export type UVec2 = readonly [number, number];
-
-export type UVec3 = readonly [number, number, number];
-
-export type UVec4 = readonly [number, number, number, number];
-
-export type Vec2 = readonly [number, number];
-
-export type Vec3 = readonly [number, number, number];
-
-export type Vec4 = readonly [number, number, number, number];

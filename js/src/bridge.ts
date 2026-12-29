@@ -7,7 +7,8 @@ import type { CanvasPainter, DrawCmd } from "./canvas";
 import { lending } from "./ecs/host";
 import { invalidate } from "./ecs/store";
 import { bigintProp } from "./ecs/values";
-import type { BevyElement, KeyboardEventData, KeyEvent } from "./jsx";
+import type { KeyboardEventData } from "./generated/types";
+import type { BevyElement, KeyEvent } from "./jsx";
 
 // The whole Rust<->JS op surface, installed on `globalThis.__bevyHost` before
 // this bundle runs by every host:

@@ -2,7 +2,8 @@ import { useEffect, useRef, type PropsWithChildren } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { Caption } from "@/components/typography";
 import { FontSizes, Responsiveness } from "@/theme";
-import { useIsMobile, useWindowSize } from "@/hooks";
+import { useResource, UiSize } from "bevy-react";
+import { useIsMobile } from "@/hooks";
 
 /** Every vignette renders at two sizes from one component: looping on the
  * wall, driveable in the panel. */
@@ -82,14 +83,14 @@ const panelCaption: BevyStyle = {
  * this. */
 export function useCardContentWidth(): number | undefined {
   const isMobile = useIsMobile();
-  const win = useWindowSize();
+  const [windowWidth] = useResource(UiSize);
   const inset =
     (Responsiveness.contentPaddingMobile +
       PAGE_PADDING_MOBILE +
       CARD_BORDER +
       CARD_PADDING) *
     2;
-  return isMobile ? Math.max(0, win.width - inset) : undefined;
+  return isMobile ? Math.max(0, windowWidth - inset) : undefined;
 }
 
 /** Call `step` every `ms` while the vignette is a tile (not `expanded`). The

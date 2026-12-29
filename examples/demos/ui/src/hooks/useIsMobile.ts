@@ -1,7 +1,7 @@
-import { useWindowSize } from "./useWindowSize";
+import { useResource, UiSize } from "bevy-react";
 import { Responsiveness } from "../theme";
 
 export function useIsMobile(): boolean {
-  const window = useWindowSize();
-  return window.width < Responsiveness.desktop;
+  const [width] = useResource(UiSize);
+  return width < Responsiveness.desktop;
 }

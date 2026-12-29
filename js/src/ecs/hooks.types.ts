@@ -2,10 +2,18 @@
 // `@ts-expect-error` that isn't one fails the type check.
 
 import { TestWorld } from "../testing";
-import { useComponent, useQuery, useRelationship, useWorld } from "./hooks";
+import {
+  useComponent,
+  useMessage,
+  useQuery,
+  useRelationship,
+  useResource,
+  useSingle,
+  useWorld,
+} from "./hooks";
 import { trigger, write } from "./pass";
-import { component, event, message, resource } from "./values";
-import type { Entity } from "./values";
+import { With, Without } from "./query";
+import { component, Entity, event, message, resource } from "./values";
 
 type Span = { readonly start: number; readonly end: number };
 const Span = component<Span>("Span");
@@ -21,7 +29,7 @@ const Heal = message<number>("Heal");
 export function Reads({ entity }: { entity: Entity }) {
   const name: string | undefined = useComponent(BagName, entity);
   const bags: readonly Entity[] = useRelationship(Bags, entity);
-  const row = useQuery([Span, BagName], entity);
+  const row = useQuery([Span, BagName]).get(entity);
   if (row) {
     const [span, title] = row;
     const all: [number, string] = [span.start, title];
@@ -45,7 +53,27 @@ export function Reads({ entity }: { entity: Entity }) {
   useComponent(Paused, entity);
   // @ts-expect-error this component isn't a relationship
   useRelationship(BagName, entity);
-  void [name, bags, length];
+  const names: readonly string[] = useQuery(BagName).all();
+  const locked: readonly Entity[] = useQuery(Entity, With(Equipped)).all();
+  const both: readonly (readonly [Entity, string])[] = useQuery(
+    [Entity, BagName],
+    Without(Equipped),
+  ).all();
+  const only: readonly [string] | undefined = useSingle([BagName]);
+  const paused: boolean = useResource(Paused);
+  const maybe: boolean | undefined = useWorld(
+    (world) => world.getResource(Paused),
+    [],
+  );
+  useMessage(Heal, (amount: number) => void amount);
+
+  // @ts-expect-error there may be none, or several
+  void useSingle(Span).start;
+  // @ts-expect-error a resource isn't in a query
+  useQuery(Paused);
+  // @ts-expect-error an event is triggered, not written
+  useMessage(Undo, () => {});
+  void [name, bags, length, names, locked, both, only, paused, maybe];
 }
 
 export function sends(item: Entity) {

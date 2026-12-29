@@ -61,6 +61,22 @@ pub struct Resize(pub WindowSize);
 #[react_request(name = "window.size", response = WindowSize)]
 pub struct WindowSizeGet;
 
+/// The size of the UI's viewport in logical px, which is what `100vw` and
+/// `100vh` measure. Zero while there is no window.
+#[derive(Resource, Reflect, Debug, Default, Clone, Copy, PartialEq)]
+pub struct UiSize(pub Vec2);
+
+pub(crate) fn update_ui_size(
+    cameras: Query<&Camera, With<IsDefaultUiCamera>>,
+    windows: Query<&Window>,
+    inset: Option<Res<ViewportInset>>,
+    mut size: ResMut<UiSize>,
+) {
+    if let Some(now) = app_viewport_size(&cameras, &windows, inset.as_deref()) {
+        size.set_if_neq(UiSize(now));
+    }
+}
+
 /// Logical px of the UI viewport's width given to a docked panel that pushes
 /// the app aside (the devtools' "push", its only writer): the app lays out in
 /// what is left, and [`Resize`] / [`WindowSizeGet`] report that.
@@ -166,6 +182,24 @@ mod tests {
         app.insert_resource(OutboundResource(tx));
         app.add_systems(Update, send_resize_events);
         (app, rx)
+    }
+
+    #[test]
+    fn ui_size_follows_the_window() {
+        let mut app = App::new();
+        app.init_resource::<UiSize>()
+            .add_systems(Update, update_ui_size);
+        app.update();
+        assert_eq!(*app.world().resource::<UiSize>(), UiSize(Vec2::ZERO));
+        spawn_window(&mut app, 640, 480);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<UiSize>(),
+            UiSize(Vec2::new(640.0, 480.0))
+        );
+        app.world_mut().clear_trackers();
+        app.update();
+        assert!(!app.world().is_resource_changed::<UiSize>());
     }
 
     fn spawn_window(app: &mut App, width: u32, height: u32) -> Entity {

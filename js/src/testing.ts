@@ -21,6 +21,8 @@ interface Watch {
   path: string;
   /** What the last read found, or `null` before the first. */
   seen: string | null;
+  /** Messages for the next read, already encoded. */
+  waiting: string[];
 }
 
 /** Holds components and resources, and gives React its passes. */
@@ -42,6 +44,7 @@ export class TestWorld {
   private ticks = 0;
   private handles = 0;
   private entities = 0n;
+  private readonly alive = new Set<Entity>();
 
   /** The `op_ecs_*` functions, to spread into a test's `__bevyHost`. */
   readonly host: Record<string, unknown> = {
@@ -54,7 +57,12 @@ export class TestWorld {
     },
     op_ecs_watch: (target: string, path: string) => {
       this.requireLoan();
-      this.watches.set(++this.handles, { target, path, seen: null });
+      this.watches.set(++this.handles, {
+        target,
+        path,
+        seen: null,
+        waiting: [],
+      });
       return this.handles;
     },
     op_ecs_unwatch: (handle: number) => {
@@ -64,6 +72,8 @@ export class TestWorld {
       this.requireLoan();
       const watch = this.watches.get(handle);
       if (!watch) throw new Error(`nothing is watched as ${handle}`);
+      if (watch.target === "messages")
+        return `[${watch.waiting.splice(0).join()}]`;
       watch.seen = this.stamp(watch);
       return this.find(watch)?.text ?? null;
     },
@@ -71,6 +81,7 @@ export class TestWorld {
       this.requireLoan();
       for (const sent of decode(json) as { path: string; value: unknown }[]) {
         this.sent.push(sent);
+        this.deliver(sent.path, sent.value);
         for (const observer of this.observers.get(sent.path) ?? [])
           observer(sent.value as never);
       }
@@ -78,7 +89,7 @@ export class TestWorld {
     },
   };
 
-  /** How many components and resources React watches. */
+  /** How many components, resources, queries and messages React watches. */
   get watching(): number {
     return this.watches.size;
   }
@@ -90,6 +101,7 @@ export class TestWorld {
   ): Entity {
     // Past what a number can hold exactly, as real ones may be.
     const entity = ((1n << 60n) + ++this.entities) as Entity;
+    this.alive.add(entity);
     for (const [component, value] of components)
       this.insert(entity, component, value);
     return entity;
@@ -106,6 +118,7 @@ export class TestWorld {
 
   /** Removes all its components. Relationships of others stay as they are. */
   despawn(entity: Entity): void {
+    this.alive.delete(entity);
     for (const holders of this.values.values()) holders.delete(`${entity}`);
   }
 
@@ -115,6 +128,11 @@ export class TestWorld {
 
   removeResource(resource: Resource<unknown>): void {
     this.values.get(resource.path)?.delete("resource");
+  }
+
+  /** Writes a message for React to hear of. */
+  write<T>(message: MessageType<T>, value: NoInfer<T>): void {
+    this.deliver(message.path, value);
   }
 
   /** Runs `observer` whenever React sends `type`, in place of Bevy's own. */
@@ -160,23 +178,35 @@ export class TestWorld {
   }
 
   private find({ target, path }: Watch) {
-    const holders = this.values.get(path);
-    if (target !== "single") return holders?.get(target);
-    if (holders?.size !== 1) return undefined;
-    const [only] = holders.keys();
-    return { text: encode(BigInt(only)), tick: 0 };
+    if (target !== "matching") return this.values.get(path)?.get(target);
+    const [with_, without] = JSON.parse(path) as [string[], string[]];
+    const has = (entity: Entity, path: string) =>
+      this.values.get(path)?.has(`${entity}`) ?? false;
+    const found = [...this.alive].filter(
+      (entity) =>
+        with_.every((path) => has(entity, path)) &&
+        !without.some((path) => has(entity, path)),
+    );
+    return { text: encode(found), tick: 0 };
+  }
+
+  private deliver(path: string, value: unknown): void {
+    for (const watch of this.watches.values())
+      if (watch.target === "messages" && watch.path === path)
+        watch.waiting.push(encode(value));
   }
 
   private stamp(watch: Watch): string {
     const found = this.find(watch);
     if (!found) return "absent";
-    return watch.target === "single" ? found.text : `${found.tick}`;
+    return watch.target === "matching" ? found.text : `${found.tick}`;
   }
 
   /** As Bevy does, reports each change once until it is read again. */
   private changed(): number[] {
     const changed: number[] = [];
     for (const [handle, watch] of this.watches) {
+      if (watch.waiting.length > 0) changed.push(handle);
       if (watch.seen === null || watch.seen === this.stamp(watch)) continue;
       watch.seen = null;
       changed.push(handle);

@@ -5,7 +5,7 @@
 //! `--size` is the capture's size in physical pixels (default 1920×1080);
 //! the UI is laid out at 1080p logical whatever it is, like the window.
 //!
-//! Actions are strings the React app interprets (`debug.act` — see
+//! Actions are strings the React app interprets ([`Act`] — see
 //! `useDebug` in `ui/src/hooks.ts`): `go <screen>` jumps straight to a
 //! screen, `tab <name>`, `pick <value>`… (the verbs are listed in `App.tsx`).
 //! Two are Bevy's: `key <name>` presses and releases a key as the window
@@ -25,19 +25,17 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_dis
 use bevy::text::EditableText;
 use bevy::time::TimeSystems;
 use bevy::window::PrimaryWindow;
-use bevy_react::{ReactAppExt, ReactEvents, ReactNode, react_event};
+use bevy_react::{ReactEcsAppExt, ReactNode};
 
 use crate::UI_HEIGHT;
 use crate::datascape::MainCamera;
 
-/// Bevy → React: perform a scripted step (see the module docs).
-#[react_event(name = "debug.act")]
-pub struct Act {
-    pub action: String,
-}
+/// A scripted step for React to perform (see the module docs).
+#[derive(Message, Reflect)]
+struct Act(String);
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_event::<Act>();
+    app.register_react_message::<Act>();
 }
 
 pub struct ShootConfig {
@@ -169,7 +167,7 @@ fn drive(
     time: Res<Time>,
     mut shoot: ResMut<Shoot>,
     mounted: Query<(), With<ReactNode>>,
-    events: ReactEvents,
+    mut acts: MessageWriter<Act>,
     window: Single<Entity, With<PrimaryWindow>>,
     fields: Query<Entity, With<EditableText>>,
     mut focus: ResMut<InputFocus>,
@@ -221,7 +219,7 @@ fn drive(
             let field = fields.iter().next().expect("focus: no text field");
             focus.set(field, FocusCause::Navigated);
         } else {
-            events.send(&Act { action });
+            acts.write(Act(action));
         }
         shoot.next_step += 1;
     }

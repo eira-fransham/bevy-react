@@ -6,7 +6,8 @@ import {
   withSequence,
   withTiming,
 } from "bevy-react";
-import { useDebug, useEvent, useKeys } from "../hooks";
+import { KeyUp, useMessage } from "bevy-react";
+import { useDebug, useKeys } from "../hooks";
 import { sfx } from "../sound";
 import { C, F } from "../theme";
 import { FILL, Keycap } from "../ui/kit";
@@ -174,7 +175,7 @@ export function Credits({ onClose }: { onClose: () => void }) {
     if (e.key === "Escape") close();
     else if (forward(e.key)) speed(true);
   });
-  useEvent("keyUp", (e) => {
+  useMessage(KeyUp, (e) => {
     if (forward(e.key)) speed(false);
   });
   // `--shoot` step: `ff on|off`.

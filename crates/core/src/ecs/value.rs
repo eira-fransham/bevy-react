@@ -26,8 +26,10 @@ use bevy::reflect::{
     FromReflect, NamedField, PartialReflect, ReflectRef, TypeInfo, Typed, UnnamedField,
 };
 use serde_json::Value;
+use smol_str::SmolStr;
 
 use super::ReactValue;
+use super::watch::Inbox;
 
 /// Starts a string that stands for something else.
 pub(crate) const MARK: char = '\u{1}';
@@ -44,7 +46,11 @@ pub(crate) enum Use {
     Component(ComponentId, ReadFn),
     Resource(ComponentId, ReadFn),
     Event(SendFn),
-    Message(SendFn),
+    Message {
+        write: SendFn,
+        /// Starts collecting them for JS.
+        inbox: fn(&World) -> Inbox,
+    },
 }
 
 impl Use {
@@ -54,7 +60,7 @@ impl Use {
             Use::Component(..) => "component",
             Use::Resource(..) => "resource",
             Use::Event(_) => "event",
-            Use::Message(_) => "message",
+            Use::Message { .. } => "message",
         }
     }
 }
@@ -70,6 +76,7 @@ pub(crate) struct Entry {
 pub(crate) struct ValueType {
     pub info: &'static TypeInfo,
     pub as_info: &'static TypeInfo,
+    pub docs: Option<&'static str>,
     to: fn(&dyn PartialReflect) -> Option<Box<dyn PartialReflect>>,
     from: fn(Box<dyn PartialReflect>) -> Converted,
 }
@@ -104,6 +111,7 @@ impl ReactTypeRegistry {
             ValueType {
                 info: T::type_info(),
                 as_info: <T::As as Typed>::type_info(),
+                docs: T::DOCS.or(T::type_info().docs()),
                 to: |value| {
                     let value = value.try_downcast_ref::<T>()?;
                     Some(Box::new(value.to_react()))
@@ -127,6 +135,15 @@ impl ReactTypeRegistry {
     pub fn extend(&mut self, other: &Self) {
         self.entries.extend(&other.entries);
         self.values.extend(&other.values);
+    }
+
+    /// What `other` lacks.
+    pub fn without(&self, other: &Self) -> Self {
+        let mut own = self.clone();
+        own.entries
+            .retain(|path, _| !other.entries.contains_key(path));
+        own.values.retain(|id, _| !other.values.contains_key(id));
+        own
     }
 
     pub fn values(&self) -> impl Iterator<Item = &ValueType> {
@@ -163,7 +180,7 @@ impl Scalar {
             Self::Number
         } else if any!(i64, u64, i128, u128, isize, usize) {
             Self::BigInt
-        } else if any!(String, Cow<'static, str>, &'static str, char, Name) {
+        } else if any!(String, Cow<'static, str>, &'static str, char, Name, SmolStr) {
             Self::Text
         } else if any!(Entity) {
             Self::Entity
@@ -385,6 +402,7 @@ fn scalar_json(value: &dyn PartialReflect) -> Option<String> {
         Cow<'static, str> => |v| text(v),
         &'static str => |v| text(v),
         Name => |v| text(v.as_str()),
+        SmolStr => |v| text(v.as_str()),
         char => |v| text(v.encode_utf8(&mut [0; 4])),
     }
     None
@@ -633,6 +651,7 @@ fn scalar_from_json(info: &TypeInfo, json: &Value) -> Converted {
         String => text(),
         Cow<'static, str> => text().map(Cow::Owned),
         Name => text().map(Name::new),
+        SmolStr => text().map(SmolStr::new),
         char => text().and_then(|text| {
             let mut chars = text.chars();
             match (chars.next(), chars.next()) {
@@ -933,12 +952,19 @@ mod tests {
     #[test]
     #[should_panic(expected = "MoveItems is already registered as an event")]
     fn a_type_cannot_be_registered_as_two_kinds() {
+        use bevy::input::mouse::MouseWheel;
         let mut registry = ReactTypeRegistry::default();
         let info = MoveItems::type_info();
         assert_eq!(info.type_id(), TypeId::of::<MoveItems>());
         let nothing = |_: &mut World, _: Box<dyn PartialReflect>| Ok(());
         registry.add(info, Use::Event(nothing));
         registry.add(info, Use::Event(nothing));
-        registry.add(info, Use::Message(nothing));
+        registry.add(
+            info,
+            Use::Message {
+                write: nothing,
+                inbox: Inbox::new::<MouseWheel>,
+            },
+        );
     }
 }

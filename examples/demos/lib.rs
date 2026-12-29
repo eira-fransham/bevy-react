@@ -43,6 +43,7 @@ pub mod screenshot;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
+use bevy_react::UiSize;
 use bevy_react::prelude::*;
 
 use camera::CameraPlugin;
@@ -214,6 +215,9 @@ pub fn headless() -> App {
     register_react_bindings(&mut app);
     let cubes = (0..3).map(|_| app.world_mut().spawn_empty().id()).collect();
     app.insert_resource(scenes::crowded_cubes::Cubes(cubes));
+    // What `ReactUiPlugin` would add, with a window.
+    bevy_react::ecs::register_builtin_types(&mut app);
+    app.insert_resource(UiSize(Vec2::new(1280.0, 832.0)));
     app
 }
 

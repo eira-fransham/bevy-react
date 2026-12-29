@@ -78,6 +78,8 @@ export type { BevyStyle } from "./generated/style";
 export type { BevyIntrinsicElements } from "./generated/elements";
 export type * from "./generated/elements";
 export type * from "./jsx";
+// Bevy's types that every app has.
+export * from "./generated/types";
 
 // Canvas drawing. `CanvasContext` records an HTML-canvas-like display list
 // rasterized on the Bevy side — declaratively via `<canvas draw={(ctx) => …}/>`,
@@ -102,14 +104,17 @@ export {
   useSingle,
   useResource,
   useQuery,
+  useMessage,
 } from "./ecs/hooks";
+export { With, Without } from "./ecs/query";
+export type { Query, QueryData, QueryFilter, QueryRow } from "./ecs/query";
 export { world } from "./ecs/store";
 export type { WorldReader } from "./ecs/store";
 export { trigger, write } from "./ecs/pass";
-export { component, resource, event, message } from "./ecs/values";
+export { component, resource, event, message, Entity } from "./ecs/values";
 export type {
   Component,
-  Entity,
+  EntityType,
   EventType,
   MessageType,
   Resource,

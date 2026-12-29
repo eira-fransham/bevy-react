@@ -1,8 +1,10 @@
 // What JS has read of the World, kept until Bevy reports it changed.
 
 import { host, pass } from "./host";
+import { QueryShape } from "./query";
+import type { Query, QueryData, QueryFilter } from "./query";
 import { decode } from "./values";
-import type { Component, Entity, Resource } from "./values";
+import type { Component, Entity, MessageType, Resource } from "./values";
 
 /** Reads the `World`. What it gives can't change it, and may be kept. */
 export interface WorldReader {
@@ -14,13 +16,27 @@ export interface WorldReader {
     relationship: Component<readonly Entity[]>,
     entity: Entity,
   ): readonly Entity[];
-  /** The one entity with `component`, or `undefined` for none or several. */
-  single(component: Component<unknown>): Entity | undefined;
-  resource<T>(resource: Resource<T>): T | undefined;
+  /** Finds entities by their components: `world.query([Entity, Health],
+   *  With(Player)).all()`. */
+  query<const D extends QueryData>(
+    data: D,
+    ...filters: readonly QueryFilter[]
+  ): Query<D>;
+  /** Throws if there is no such resource. */
+  resource<T>(resource: Resource<T>): T;
+  getResource<T>(resource: Resource<T>): T | undefined;
+}
+
+/** What queries are made of. */
+export interface Reads {
+  get<T>(component: Component<T>, entity: Entity): T | undefined;
+  has(component: Component<unknown>, entity: Entity): boolean;
+  /** See `EcsHost.op_ecs_watch`. */
+  matching(components: string): readonly Entity[];
 }
 
 /** One thing that was read: an entity's component, a resource, or which
- *  entity is the only one with a component. */
+ *  entities match. */
 export class Cell {
   /** What Bevy knows it by, while it is watched. */
   handle: number | undefined;
@@ -80,11 +96,65 @@ export function cellsReplaced(): void {
   unswept = true;
 }
 
-/** Bevy reports that these have changed. */
+const inboxes = new Map<string, Inbox>();
+const inboxesByHandle = new Map<number, Inbox>();
+
+/** Those who want a type of message. */
+class Inbox {
+  readonly handlers = new Set<(message: unknown) => void>();
+  readonly handle: number;
+
+  constructor(readonly path: string) {
+    this.handle = host.op_ecs_watch("messages", path);
+    inboxes.set(path, this);
+    inboxesByHandle.set(this.handle, this);
+  }
+
+  deliver(): void {
+    // Another handler may have ended the last one.
+    if (this.handlers.size === 0) return;
+    const messages = decode(host.op_ecs_read(this.handle)!) as unknown[];
+    for (const message of messages)
+      for (const handler of [...this.handlers])
+        try {
+          handler(message);
+        } catch (e) {
+          console.error(`[js] error in a handler of ${this.path}:`, e);
+        }
+  }
+
+  close(): void {
+    host.op_ecs_unwatch(this.handle);
+    inboxes.delete(this.path);
+    inboxesByHandle.delete(this.handle);
+  }
+}
+
+/** Calls `handler` with each message that is written from now on. Returns what
+ *  stops it. */
+export function listen<T>(
+  message: MessageType<T>,
+  handler: (message: T) => void,
+): () => void {
+  if (!pass.running)
+    throw new Error("messages can only be followed from a React pass");
+  const inbox = inboxes.get(message.path) ?? new Inbox(message.path);
+  // A function of its own, so that a handler may be used twice.
+  const own = (value: unknown) => handler(value as T);
+  inbox.handlers.add(own);
+  return () => {
+    if (inbox.handlers.delete(own) && inbox.handlers.size === 0) inbox.close();
+  };
+}
+
+/** Bevy reports that these have changed, or have messages. */
 export function invalidate(handles: readonly number[]): void {
   if (handles.length === 0) return;
   const changed = new Set<Cell>();
+  const delivered: Inbox[] = [];
   for (const handle of handles) {
+    const inbox = inboxesByHandle.get(handle);
+    if (inbox) delivered.push(inbox);
     const cell = watched.get(handle);
     if (!cell) continue;
     cell.fresh = false;
@@ -97,6 +167,8 @@ export function invalidate(handles: readonly number[]): void {
       break;
     }
   }
+  // Last, as a handler may read the world.
+  delivered.forEach((inbox) => inbox.deliver());
 }
 
 /** Stops watching what nothing on screen was made from. */
@@ -118,7 +190,7 @@ export function sweep(): void {
 
 const NONE: readonly Entity[] = Object.freeze([]);
 
-class Reader implements WorldReader {
+class Reader implements WorldReader, Reads {
   /** `note` gets each cell that is read, with its value. */
   constructor(private readonly note?: (cell: Cell, value: unknown) => void) {}
 
@@ -147,11 +219,32 @@ class Reader implements WorldReader {
     return this.get(relationship, entity) ?? NONE;
   }
 
-  single(component: Component<unknown>): Entity | undefined {
-    return this.read("single", component.path) as Entity | undefined;
+  matching(components: string): readonly Entity[] {
+    return this.read("matching", components) as readonly Entity[];
   }
 
-  resource<T>(resource: Resource<T>): T | undefined {
+  query<const D extends QueryData>(
+    data: D,
+    ...filters: readonly QueryFilter[]
+  ): Query<D> {
+    const shape = new QueryShape(data, filters);
+    return {
+      all: () => shape.all(this),
+      get: (entity) => shape.get(this, entity),
+      single: () => shape.single(this),
+    } as Query<D>;
+  }
+
+  resource<T>(resource: Resource<T>): T {
+    const value = this.getResource(resource);
+    if (value === undefined)
+      throw new Error(
+        `the World has no resource ${resource.path}: use getResource if it comes and goes`,
+      );
+    return value;
+  }
+
+  getResource<T>(resource: Resource<T>): T | undefined {
     return this.read("resource", resource.path) as T | undefined;
   }
 }
@@ -162,6 +255,6 @@ class Reader implements WorldReader {
 export const world: WorldReader = new Reader();
 
 /** A reader that puts what it reads into `cells`. */
-export function trackingReader(cells: Map<Cell, unknown>): WorldReader {
+export function trackingReader(cells: Map<Cell, unknown>): WorldReader & Reads {
   return new Reader((cell, value) => cells.set(cell, value));
 }

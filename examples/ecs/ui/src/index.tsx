@@ -1,5 +1,6 @@
 import { memo, useCallback, useState } from "react";
 import {
+  Entity,
   mount,
   trigger,
   useComponent,
@@ -7,7 +8,7 @@ import {
   useResource,
   useSingle,
   world,
-  type Entity,
+  With,
 } from "bevy-react";
 import {
   Items,
@@ -24,7 +25,7 @@ const SLOT_WIDTH = 12;
 const BAG_HEIGHT = 40;
 
 function App() {
-  const inventory = useSingle(Inventory);
+  const inventory = useSingle(Entity, With(Inventory));
   const paused = useResource(Paused);
   const [moves, setMoves] = useState(0);
   const onMove = useCallback(() => setMoves((n) => n + 1), []);

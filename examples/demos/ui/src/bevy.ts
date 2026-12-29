@@ -3,7 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
-import { component, event, resource, type Entity } from "bevy-react";
+import { component, event, resource, type Entity, type Quat } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -11,7 +11,7 @@ import {
   removeEventListener as rawRemoveEventListener,
 } from "bevy-react";
 import type { ReactNode, Ref } from "react";
-import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, CssColor, DrawCmd } from "bevy-react";
+import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, Color, DrawCmd, Vec3 } from "bevy-react";
 
 export type BloomParams = { radius: number | string, threshold: number, intensity: number, };
 export type BlurParams = { radius: number | string, };
@@ -593,7 +593,7 @@ export interface BevyCubeProps extends BevyAttributes, BevyPointerProps {
   y?: Animatable<number>;
   z?: Animatable<number>;
   rotateY?: Animatable<number>;
-  color?: Animatable<CssColor>;
+  color?: Animatable<Color>;
   children?: ReactNode;
 }
 
@@ -817,12 +817,6 @@ export const FollowAnother = event<FollowAnother>("demos::scenes::crowded_cubes:
 export type FollowLive = boolean;
 export const FollowLive = resource<FollowLive>("demos::scenes::crowded_cubes::FollowLive");
 
-export type IVec2 = readonly [number, number];
-
-export type IVec3 = readonly [number, number, number];
-
-export type IVec4 = readonly [number, number, number, number];
-
 /** Sends a shockwave across the backdrop. The home page triggers it on a click. */
 export type NebulaBurst = {
   /** Where on the color wheel the shockwave lands, 0..1. */
@@ -840,8 +834,6 @@ export const OpenPage = event<OpenPage>("demos::page::OpenPage");
  */
 export type Page = string | null;
 export const Page = resource<Page>("demos::page::Page");
-
-export type Quat = readonly [number, number, number, number];
 
 /**
  * The root font size, in logical pixels.
@@ -955,18 +947,6 @@ export type Transform = {
   readonly scale: Vec3;
 };
 export const Transform = component<Transform>("bevy_transform::components::transform::Transform");
-
-export type UVec2 = readonly [number, number];
-
-export type UVec3 = readonly [number, number, number];
-
-export type UVec4 = readonly [number, number, number, number];
-
-export type Vec2 = readonly [number, number];
-
-export type Vec3 = readonly [number, number, number];
-
-export type Vec4 = readonly [number, number, number, number];
 
 /** A ball's velocity in world units per second (3D — it bounces off every face). */
 export type Velocity = Vec3;

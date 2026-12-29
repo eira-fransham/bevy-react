@@ -1,4 +1,4 @@
-import { useQuery, useSingle, type Entity } from "bevy-react";
+import { useSingle } from "bevy-react";
 import { Caption, InlineCode, Paragraph } from "@/components/typography";
 import { Transform, Velocity } from "@/bevy";
 import { Example, Stage } from "@/components";
@@ -7,13 +7,13 @@ import { BevyStyle } from "bevy-react/jsx";
 import { Colors, Fonts, FontSizes } from "@/theme";
 import { useDemoPage, type ExplanationData } from "@/explanationStore";
 
-const QUERY_TSX = `import { useQuery, type Entity } from "bevy-react";
+const QUERY_TSX = `import { useSingle } from "bevy-react";
 import { Transform, Velocity } from "./bevy"; // generated
 
-function Telemetry({ ball }: { ball: Entity }) {
-  const row = useQuery([Transform, Velocity], ball);
-  if (!row) return null;
-  const [transform, velocity] = row;
+function Telemetry() {
+  const ball = useSingle([Transform, Velocity]);
+  if (!ball) return null;
+  const [transform, velocity] = ball;
   return <Row position={transform.translation} velocity={velocity} />;
 }`;
 
@@ -30,10 +30,12 @@ const PAGE: ExplanationData = {
   info: (
     <>
       <Paragraph>
-        <InlineCode>useQuery</InlineCode> reads several components of an entity
-        at once, or gives <InlineCode>undefined</InlineCode> if it lacks one of
-        them. They can be Bevy's own: here the ball's{" "}
-        <InlineCode>Transform</InlineCode> comes straight from the 3D scene.
+        A query reads several components at once.{" "}
+        <InlineCode>useSingle</InlineCode> is for the one entity that has them
+        all; <InlineCode>useQuery</InlineCode> also gets those of a certain
+        entity, or of <InlineCode>all()</InlineCode>. They can be Bevy's own:
+        here the ball's <InlineCode>Transform</InlineCode> comes straight from
+        the 3D scene.
       </Paragraph>
       <CodeTabs tsx={QUERY_TSX} rust={QUERY_RUST} />
       <Paragraph>
@@ -70,18 +72,9 @@ function BallTelemetryExample() {
 }
 
 function BallTelemetryCard() {
-  const ball = useSingle(Velocity);
-  return ball ? (
-    <Telemetry ball={ball} />
-  ) : (
-    <Caption>waiting for the ball...</Caption>
-  );
-}
-
-function Telemetry({ ball }: { ball: Entity }) {
-  const row = useQuery([Transform, Velocity], ball);
-  if (!row) return null;
-  const [{ translation }, velocity] = row;
+  const ball = useSingle([Transform, Velocity]);
+  if (!ball) return <Caption>waiting for the ball...</Caption>;
+  const [{ translation }, velocity] = ball;
   const [x, y] = translation;
   const [vx, vy] = velocity;
   return (

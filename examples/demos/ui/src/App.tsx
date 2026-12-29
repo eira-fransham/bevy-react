@@ -8,25 +8,11 @@ import { Navigation } from "./Navigation";
 import { HeaderCard } from "./HeaderCard";
 import { ExampleModal } from "./ExampleModal";
 import { TopBar } from "./TopBar";
-import { useWindowSize } from "./hooks/useWindowSize";
 import { useSelectedDemo } from "./hooks/useSelectedDemo";
 import { useExplanationStore } from "./explanationStore";
 import { useContentWidth, useIsMobile } from "./hooks";
 
 export function App() {
-  const win = useWindowSize();
-
-  // Gate on a real viewport, not on truthiness: `useWindowSize` starts at
-  // 0×0 rather than null, so `!win` never fired and the shell spent its first
-  // frames laid out as if it were on a phone (0 < the compact breakpoint).
-  if (win.width === 0) {
-    return null;
-  }
-
-  return <Shell />;
-}
-
-function Shell() {
   const selectedDemo = useSelectedDemo();
   const columnWidth = useContentWidth();
   const headerTitle = useExplanationStore((s) => s.pageDefault?.title);

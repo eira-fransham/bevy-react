@@ -3,7 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
-import { event, resource } from "bevy-react";
+import { event, message, resource } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -11,9 +11,8 @@ import {
   removeEventListener as rawRemoveEventListener,
 } from "bevy-react";
 import type { ReactNode, Ref } from "react";
-import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, DrawCmd } from "bevy-react";
+import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, DrawCmd, Vec3 } from "bevy-react";
 
-export type Act = { action: string, };
 export type BloomParams = { radius: number | string, threshold: number, intensity: number, };
 export type BlurParams = { radius: number | string, };
 export type BrightnessParams = { amount: number, };
@@ -259,7 +258,6 @@ export interface ReactRequests {
 
 /** Every Bevy → React event name and the payload it carries. */
 export interface ReactEvents {
-  "debug.act": Act;
   gamepadConnected: GamepadConnected;
   gamepadDisconnected: GamepadDisconnected;
   gamepadInput: GamepadInputEvent;
@@ -522,6 +520,10 @@ export const bevy = {
   },
 } as const;
 
+/** A scripted step for React to perform (see the module docs). */
+export type Act = string;
+export const Act = message<Act>("cyberpunk::shoot::Act");
+
 export type ChangeSettings = Settings;
 export const ChangeSettings = event<ChangeSettings>("cyberpunk::settings::ChangeSettings");
 
@@ -532,12 +534,6 @@ export const ChangeSettings = event<ChangeSettings>("cyberpunk::settings::Change
 export type FilmWorld = string | null;
 export const FilmWorld = event<FilmWorld>("cyberpunk::dioramas::FilmWorld");
 
-export type IVec2 = readonly [number, number];
-
-export type IVec3 = readonly [number, number, number];
-
-export type IVec4 = readonly [number, number, number, number];
-
 export type PlaySfx = Sfx;
 export const PlaySfx = event<PlaySfx>("cyberpunk::sound::PlaySfx");
 
@@ -547,8 +543,6 @@ export const PlaySfx = event<PlaySfx>("cyberpunk::sound::PlaySfx");
  */
 export type PreviewDifficulty = number;
 export const PreviewDifficulty = event<PreviewDifficulty>("cyberpunk::dioramas::PreviewDifficulty");
-
-export type Quat = readonly [number, number, number, number];
 
 /** QUIT GAME, confirmed. */
 export type Quit = true;
@@ -585,15 +579,3 @@ export const Settings = resource<Settings>("cyberpunk::settings::Settings");
 
 /** A UI sound. */
 export type Sfx = "hover" | "click" | "back" | "tab" | "error" | "confirm" | "boot";
-
-export type UVec2 = readonly [number, number];
-
-export type UVec3 = readonly [number, number, number];
-
-export type UVec4 = readonly [number, number, number, number];
-
-export type Vec2 = readonly [number, number];
-
-export type Vec3 = readonly [number, number, number];
-
-export type Vec4 = readonly [number, number, number, number];

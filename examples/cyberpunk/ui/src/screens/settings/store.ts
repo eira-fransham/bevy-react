@@ -34,7 +34,7 @@ export function useSettings(): Values {
 }
 
 export function setSettings(values: Values) {
-  const settings = world.resource(Settings)!;
+  const settings = world.resource(Settings);
   const applied = Object.entries(values).filter(([id]) => id in settings);
   if (applied.length > 0)
     trigger(ChangeSettings, { ...settings, ...Object.fromEntries(applied) });

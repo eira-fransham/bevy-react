@@ -336,7 +336,7 @@ mod tests {
 
         pub static LEVEL: Attribute<f32> = Attribute::new("level");
         pub static LABEL: Attribute<String> =
-            Attribute::with_codec("label", Codec::serde_as("Animatable<CssColor>"));
+            Attribute::with_codec("label", Codec::serde_as("Animatable<Color>"));
         pub static WIRE: Attribute<f32> = Attribute {
             typed: false,
             ..Attribute::new("wire")
@@ -377,7 +377,7 @@ mod tests {
                 "export interface BevyDialProps extends BevyAttributes, BevyPointerProps {\n\
                  \x20 style?: BevyStyle;\n\
                  \x20 level: number;\n\
-                 \x20 label?: Animatable<CssColor>;\n\
+                 \x20 label?: Animatable<Color>;\n\
                  \x20 onTurn?: (payload: DialPayload) => void;\n\
                  \x20 onPing?: () => void;\n\
                  \x20 children?: ReactNode;\n}"
@@ -409,7 +409,7 @@ mod tests {
         assert!(
             ts.imports.contains(
                 "import type { Animatable, BevyAttributes, BevyKeyProps, BevyPointerProps, \
-                 BevyStyle, CssColor } from \"bevy-react\";"
+                 BevyStyle, Color } from \"bevy-react\";"
             ),
             "{}",
             ts.imports

@@ -53,6 +53,8 @@ erased-serde = "0.4"
 # Inline small-value storage for the style store (`crates/core/src/style/store.rs`):
 # a property value of ≤ 32 bytes lives in its entry, larger ones on the heap.
 smallbox = "0.8"
+# The text in Bevy's keyboard input. The version it uses itself.
+smol_str = "0.2"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
 tiny-skia = "0.12"

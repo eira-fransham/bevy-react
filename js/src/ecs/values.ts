@@ -6,6 +6,13 @@ declare const entityBrand: unique symbol;
 /** A Bevy entity. The same entity is always `===`, and works as a React key. */
 export type Entity = bigint & { readonly [entityBrand]: true };
 
+/** Stands for the entity itself in a query. */
+export interface EntityType {
+  readonly kind: "entity";
+}
+
+export const Entity: EntityType = { kind: "entity" };
+
 /** A component that Bevy registered for TypeScript. */
 export interface Component<T> {
   readonly kind: "component";

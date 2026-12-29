@@ -190,7 +190,7 @@ test("reading outside a pass throws", async () => {
   const { lib, start, Count, entity } = await counting();
   start(lib.createElement("node"));
   assert.throws(() => lib.world.get(Count, entity), OUTSIDE);
-  assert.throws(() => lib.world.single(Count), OUTSIDE);
+  assert.throws(() => lib.world.has(Count), OUTSIDE);
 });
 
 test("cells that nothing uses are dropped", async () => {

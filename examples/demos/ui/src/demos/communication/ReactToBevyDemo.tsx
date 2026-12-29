@@ -10,7 +10,7 @@ import { useDemoPage, type ExplanationData } from "@/explanationStore";
 const EVENT_TSX = `import { trigger, useResource } from "bevy-react";
 import { CubeCount, SetCubeCount } from "./bevy"; // generated
 
-const count = useResource(CubeCount) ?? 0;
+const count = useResource(CubeCount);
 
 <button onClick={() => trigger(SetCubeCount, count + 1)}>
   <text>{count}</text>
@@ -84,7 +84,7 @@ function CubeCounterExample() {
 }
 
 function CubeCounterCard() {
-  const count = useResource(CubeCount) ?? 0;
+  const count = useResource(CubeCount);
 
   return (
     <>

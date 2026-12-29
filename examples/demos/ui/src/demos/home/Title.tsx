@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useSharedValue, withDelay, withTiming } from "bevy-react";
 import { BevyStyle } from "bevy-react/jsx";
 import { Colors, Fonts } from "@/theme";
-import { useIsMobile, useWindowSize } from "@/hooks";
+import { useResource, UiSize } from "bevy-react";
+import { useIsMobile } from "@/hooks";
 import { Beats } from "./beats";
 
 /** The tag words the headline cycles; the last is the library's own name. Every
@@ -18,7 +19,7 @@ const LINE_WIDTH = 560;
 /** The headline: one line dusting through tag words, forever. */
 export function Title() {
   const [step, setStep] = useState(0);
-  const win = useWindowSize();
+  const [windowWidth] = useResource(UiSize);
   const isMobile = useIsMobile();
   const appear = useSharedValue(0);
   const word = TAG_WORDS[step];
@@ -49,7 +50,7 @@ export function Title() {
         // Fixed per viewport, never per step: a morph snapshot is layout-anchored,
         // so a rect changing with the word would stretch the frozen pixels.
         // `win` is 0×0 until the host answers, hence the floor.
-        width: Math.max(240, Math.min(LINE_WIDTH, win.width - 60)),
+        width: Math.max(240, Math.min(LINE_WIDTH, windowWidth - 60)),
         height: isMobile ? 56 : 78,
         opacity: { animated: appear },
         morphFilter: {

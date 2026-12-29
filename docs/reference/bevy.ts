@@ -10,7 +10,7 @@ import {
   removeEventListener as rawRemoveEventListener,
 } from "bevy-react";
 import type { ReactNode, Ref } from "react";
-import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, DrawCmd } from "bevy-react";
+import type { AnchorScaling, Animatable, BevyAttributes, BevyCanvasElement, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps, CanvasPainter, DrawCmd, Vec3 } from "bevy-react";
 
 export type BloomParams = { radius: number | string, threshold: number, intensity: number, };
 export type BlurParams = { radius: number | string, };
@@ -473,23 +473,3 @@ export const bevy = {
     size(): Promise<WindowSize> { return request("window.size", null); },
   },
 } as const;
-
-export type IVec2 = readonly [number, number];
-
-export type IVec3 = readonly [number, number, number];
-
-export type IVec4 = readonly [number, number, number, number];
-
-export type Quat = readonly [number, number, number, number];
-
-export type UVec2 = readonly [number, number];
-
-export type UVec3 = readonly [number, number, number];
-
-export type UVec4 = readonly [number, number, number, number];
-
-export type Vec2 = readonly [number, number];
-
-export type Vec3 = readonly [number, number, number];
-
-export type Vec4 = readonly [number, number, number, number];

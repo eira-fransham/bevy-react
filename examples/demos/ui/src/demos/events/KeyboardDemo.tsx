@@ -1,26 +1,20 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { KeyDown, KeyUp, useMessage, type KeyboardEventData } from "bevy-react";
 import { InlineCode, Paragraph, TextMono } from "@/components/typography";
-import { bevy, type KeyboardEventData } from "@/bevy";
 import { Example } from "@/components";
 import { Code } from "@/components/docs";
 import { BevyStyle } from "bevy-react/jsx";
 import { Colors, Fonts, FontSizes } from "@/theme";
 import { useDemoPage, type ExplanationData } from "@/explanationStore";
 
-const TYPESCRIPT = `import { bevy } from "@/bevy";
+const TYPESCRIPT = `import { KeyDown, KeyUp, useMessage } from "bevy-react";
 
-useEffect(() => {
-  const offDown = bevy.on("keyDown", (e) => {
-    if (e.key === "Escape") close();
-  });
-  const offUp = bevy.on("keyUp", (e) => {
-    /* ... */
-  });
-  return () => {
-    offDown();
-    offUp();
-  };
-}, []);`;
+useMessage(KeyDown, (e) => {
+  if (e.key === "Escape") close();
+});
+useMessage(KeyUp, (e) => {
+  /* ... */
+});`;
 
 function modifierLabel(e: KeyboardEventData | null): string {
   if (!e) {
@@ -40,10 +34,11 @@ const PAGE: ExplanationData = {
   info: (
     <>
       <Paragraph>
-        Bevy to React: window-global keystrokes. The typed{" "}
-        <InlineCode>bevy.on("keyDown")</InlineCode> /{" "}
-        <InlineCode>bevy.on("keyUp")</InlineCode> events are built into the core
-        plugin — no app-side Rust or registration needed. Each event carries{" "}
+        Bevy to React: window-global keystrokes. The{" "}
+        <InlineCode>KeyDown</InlineCode> and <InlineCode>KeyUp</InlineCode>{" "}
+        messages are built into the core plugin — no app-side Rust or
+        registration needed. <InlineCode>useMessage</InlineCode> calls its
+        handler once with each message. A key carries{" "}
         <InlineCode>key</InlineCode>, <InlineCode>code</InlineCode>,{" "}
         <InlineCode>repeat</InlineCode> and the modifier flags.
       </Paragraph>
@@ -67,11 +62,11 @@ function KeyboardExample() {
       info={
         <>
           <Paragraph>
-            One <InlineCode>keyDown</InlineCode> /{" "}
-            <InlineCode>keyUp</InlineCode> subscription pair: presses add to the
-            held-keys line (OS auto-repeat is filtered out via{" "}
+            One handler each for <InlineCode>KeyDown</InlineCode> and{" "}
+            <InlineCode>KeyUp</InlineCode>: presses add to the held-keys line
+            (OS auto-repeat is filtered out via{" "}
             <InlineCode>e.repeat</InlineCode>), releases remove them, and the
-            last event's modifier flags render below. Focus the app window and
+            last key's modifier flags render below. Focus the app window and
             press any key — no node needs focus.
           </Paragraph>
           <Code lang="tsx">{TYPESCRIPT}</Code>
@@ -86,22 +81,15 @@ function KeyboardCard() {
   const [lastEvent, setLastEvent] = useState<KeyboardEventData | null>(null);
   const [held, setHeld] = useState<string[]>([]);
 
-  useEffect(() => {
-    const offDown = bevy.on("keyDown", (e) => {
-      if (!e.repeat) {
-        setLastEvent(e);
-        setHeld((keys) => (keys.includes(e.code) ? keys : [...keys, e.key]));
-      }
-    });
-    const offUp = bevy.on("keyUp", (e) => {
-      setLastEvent(null);
-      setHeld((keys) => keys.filter((c) => c !== e.key));
-    });
-    return () => {
-      offDown();
-      offUp();
-    };
-  }, []);
+  useMessage(KeyDown, (e) => {
+    if (e.repeat) return;
+    setLastEvent(e);
+    setHeld((keys) => (keys.includes(e.key) ? keys : [...keys, e.key]));
+  });
+  useMessage(KeyUp, (e) => {
+    setLastEvent(null);
+    setHeld((keys) => keys.filter((key) => key !== e.key));
+  });
 
   return (
     <>

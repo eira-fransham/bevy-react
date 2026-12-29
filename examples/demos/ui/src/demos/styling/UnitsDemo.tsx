@@ -232,7 +232,7 @@ app.register_react_resource::<RemSize>()
 const DEFAULT_REM = 20;
 
 function RootSizeCard() {
-  const rem = useResource(RemSize) ?? DEFAULT_REM;
+  const rem = useResource(RemSize);
   // The root size belongs to the whole app: give it back with the page.
   useEffect(() => () => trigger(SetRemSize, DEFAULT_REM), []);
 

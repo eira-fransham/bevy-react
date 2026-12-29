@@ -29,6 +29,7 @@ use std::collections::HashMap;
 use ts_rs::{TS, TypeVisitor};
 
 use crate::ecs::ReactTypeRegistry;
+use crate::ecs::types::{EcsTypes, Names};
 use crate::element::ts::render_app_element_augmentation;
 use crate::event::ReactEventRegistry;
 use crate::ext::ExtRegistry;
@@ -538,62 +539,65 @@ fn with_reserved<'a, R>(
     merged
 }
 
-/// Adds what `register_react_*` registered (see [`crate::ecs`]). Panics
-/// with everything that has no TypeScript type.
-fn with_ecs_types(contents: String, registry: &ReactTypeRegistry) -> String {
+/// Adds what `register_react_*` registered (see [`crate::ecs`]). `library` are
+/// the types of the `bevy-react` package. Panics with everything that has no
+/// TypeScript type.
+fn with_ecs_types(contents: String, registry: &ReactTypeRegistry, library: &Names) -> String {
     const DECLARATIONS: [&str; 4] = ["type ", "interface ", "const ", "function "];
-    let mut taken = BTreeSet::from(["component", "event", "message", "resource", "Entity"]);
+    const PACKAGE: &str = "from \"bevy-react\";";
+    let imported = |ends: &str| -> BTreeSet<String> {
+        contents
+            .lines()
+            .filter(|line| line.starts_with("import type ") && line.ends_with(ends))
+            .flat_map(type_idents)
+            .collect()
+    };
+    let mut taken: BTreeSet<String> = ["component", "event", "message", "resource", "Entity"]
+        .map(String::from)
+        .into();
     taken.extend(contents.lines().filter_map(|line| {
         let line = line.strip_prefix("export ")?;
         let rest = DECLARATIONS.iter().find_map(|d| line.strip_prefix(d))?;
         rest.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
             .next()
+            .map(String::from)
     }));
-    let mut taken: BTreeSet<String> = taken.into_iter().map(String::from).collect();
-    taken.extend(imported_types(&contents));
-    let types = crate::ecs::types::render(registry, &taken).unwrap_or_else(|errors| {
-        panic!(
-            "these types can't be written as TypeScript:\n  {}",
-            errors.join("\n  ")
-        )
-    });
-    let imported = contents.lines().any(|line| {
-        line.starts_with("import type ") && type_idents(line).contains(&"Entity".into())
-    });
-    let imports = if imported {
-        types.imports.replace(", type Entity", "")
+    taken.extend(imported(""));
+    let types = render(registry, library, &taken);
+
+    let there = imported(PACKAGE);
+    let mut imports: Vec<_> = types.makers.iter().map(|name| name.to_string()).collect();
+    let own = types.library.iter().filter(|name| !there.contains(**name));
+    imports.extend(own.map(|name| format!("type {name}")));
+    let imports = if imports.is_empty() {
+        String::new()
     } else {
-        types.imports
+        format!("import {{ {} }} {PACKAGE}\n", imports.join(", "))
     };
     // Imports go together, after the header.
     let at = contents.find("import ").unwrap_or(0);
     format!(
-        "{}{}{}{}",
+        "{}{imports}{}{}",
         &contents[..at],
-        imports,
         &contents[at..],
         types.body
     )
 }
 
-/// The library types that `contents` imports.
-fn imported_types(contents: &str) -> Vec<String> {
-    contents
-        .lines()
-        .filter(|line| line.starts_with("import type "))
-        .flat_map(type_idents)
-        .collect()
+fn render(registry: &ReactTypeRegistry, library: &Names, taken: &BTreeSet<String>) -> EcsTypes {
+    crate::ecs::types::render(registry, library, taken).unwrap_or_else(|errors| {
+        panic!(
+            "these types can't be written as TypeScript:\n  {}",
+            errors.join("\n  ")
+        )
+    })
 }
 
-/// The built-in types and the app's.
-fn types(world: &World) -> ReactTypeRegistry {
-    let mut builtin = App::new();
-    crate::plugin::register_builtin_bindings(&mut builtin);
-    let mut types = builtin.world().resource::<ReactTypeRegistry>().clone();
-    if let Some(own) = world.get_resource::<ReactTypeRegistry>() {
-        types.extend(own);
-    }
-    types
+/// The types that every app has, which the `bevy-react` package declares.
+fn library_types() -> ReactTypeRegistry {
+    let mut app = App::new();
+    crate::plugin::register_builtin_bindings(&mut app);
+    app.world().resource::<ReactTypeRegistry>().clone()
 }
 
 pub(crate) fn export(world: &World, path: &Path) -> std::io::Result<()> {
@@ -602,7 +606,12 @@ pub(crate) fn export(world: &World, path: &Path) -> std::io::Result<()> {
     let empty_events = ReactEventRegistry::default();
     let empty_filters = FilterRegistry::default();
     let ext = crate::ext::ExtRegistry::default();
-    let types = types(world);
+    let library = library_types();
+    let own = world
+        .get_resource::<ReactTypeRegistry>()
+        .map(|types| types.without(&library))
+        .unwrap_or_default();
+    let names = render(&library, &Names::new(), &BTreeSet::new()).names;
     let contents = render_typescript(
         world
             .get_resource::<ReactRegistry>()
@@ -619,9 +628,11 @@ pub(crate) fn export(world: &World, path: &Path) -> std::io::Result<()> {
         world
             .get_resource::<crate::ext::ExtRegistry>()
             .unwrap_or(&ext),
-        &types,
+        &own,
     );
-    let contents = with_ecs_types(contents, &types);
+    let mut types = library;
+    types.extend(&own);
+    let contents = with_ecs_types(contents, &types, &names);
     // Create any missing parent directories so callers can point at a path whose
     // containing dir doesn't exist yet (e.g. `ui/src/bevy.ts`) without a NotFound
     // from `fs::write`.
@@ -1100,12 +1111,17 @@ mod tests {
         assert_eq!(imports.count(), 1, "{ts}");
     }
 
-    /// An element may take one of Bevy's vectors, which every file declares.
+    /// An element and a component may take the same one of Bevy's types.
     #[test]
-    fn vectors_are_declared_for_elements() {
+    fn the_librarys_types_are_imported_once() {
+        use crate::ecs::ReactEcsAppExt;
         use crate::element::{Attribute, Element};
         use crate::message::ReactAppExt;
         use crate::style::Codec;
+        use bevy::prelude::*;
+
+        #[derive(Component, Reflect)]
+        struct Glow(Color, Vec3);
 
         static AT: Attribute<[f32; 3]> = Attribute::with_codec("at", Codec::serde_as("Vec3"));
         static PIN: Element = Element {
@@ -1115,51 +1131,63 @@ mod tests {
 
         let path = std::env::temp_dir().join(format!("bevy-react-vec-{}.ts", std::process::id()));
         let mut app = App::new();
-        app.add_react_element(&PIN);
+        app.add_react_element(&PIN)
+            .register_react_component::<Glow>();
         app.export_react_typescript(&path).unwrap();
         let ts = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert!(ts.contains("  at?: Vec3;"), "{ts}");
-        assert!(
-            ts.contains("export type Vec3 = readonly [number, number, number];"),
-            "{ts}"
-        );
-        assert!(
-            !ts.lines()
-                .any(|line| line.starts_with("import ") && line.contains("Vec3")),
-            "{ts}"
-        );
-    }
-
-    /// The library's names leave Bevy's own free.
-    #[test]
-    fn library_types_leave_bevys_names_free() {
-        use crate::ecs::ReactEcsAppExt;
-        use bevy::prelude::*;
-
-        #[derive(Component, Reflect)]
-        struct Tint(Color, Vec3);
-
-        let contents = "import type { CssColor, Length } from \"bevy-react\";\n";
-        let mut app = App::new();
-        app.register_react_component::<Tint>();
-        let ts = with_ecs_types(contents.into(), app.world().resource());
-        assert!(ts.contains("export type Color ="), "{ts}");
+        assert!(ts.contains("type Glow = readonly [Color, Vec3];"), "{ts}");
+        let imports = |name: &str| {
+            let has = |line: &&str| line.starts_with("import ") && line.contains(name);
+            ts.lines().filter(has).count()
+        };
+        assert_eq!((imports("Vec3"), imports("Color")), (1, 1), "{ts}");
+        assert!(!ts.contains("export type Vec3"), "{ts}");
     }
 
     #[test]
-    #[should_panic(expected = "CssColor: `bevy.ts` already has a type CssColor")]
+    #[should_panic(expected = "Length: `bevy.ts` already has a type Length")]
     fn a_library_types_name_is_refused() {
         use crate::ecs::ReactEcsAppExt;
         use bevy::prelude::*;
 
         #[derive(Component, Reflect)]
-        struct CssColor;
+        struct Length;
 
-        let contents = "import type { CssColor, Length } from \"bevy-react\";\n";
+        let contents = "import type { Length } from \"bevy-react\";\n";
         let mut app = App::new();
-        app.register_react_component::<CssColor>();
-        with_ecs_types(contents.into(), app.world().resource());
+        app.register_react_component::<Length>();
+        with_ecs_types(contents.into(), app.world().resource(), &Names::new());
+    }
+
+    /// The committed types that the package declares. Regenerate with
+    /// `UPDATE_TYPES_TS=1` (`npm run types:generate`).
+    #[test]
+    fn library_types_are_current() {
+        const PATH: &str = "js/src/generated/types.ts";
+        let types = render(&library_types(), &Names::new(), &BTreeSet::new());
+        let mut imports: Vec<_> = types.makers.iter().map(|name| name.to_string()).collect();
+        imports.extend(types.library.iter().map(|name| format!("type {name}")));
+        let rendered = format!(
+            "// @generated by bevy-react from the types that `ReactUiPlugin` registers —\n\
+             // do not edit by hand. Regenerate with `npm run types:generate`.\n\n\
+             import {{ {} }} from \"../ecs/values\";\n{}",
+            imports.join(", "),
+            types.body
+        );
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH);
+        if std::env::var_os("UPDATE_TYPES_TS").is_some() {
+            std::fs::write(&path, &rendered).unwrap();
+            return;
+        }
+        let committed = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            committed == rendered,
+            "{PATH} is stale — regenerate with `npm run types:generate`"
+        );
     }
 
     /// `register_react_*` types join the file, and the rest stays as it is.

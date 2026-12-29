@@ -15,7 +15,8 @@ use bevy::color::{Color, Srgba};
 /// - the CSS named colors (case-insensitive) plus `transparent`;
 /// - functional notation `rgb()/rgba()`, `hsl()/hsla()`, `hwb()`, `oklab()`,
 ///   `oklch()` — accepting both the legacy comma form (`rgb(255, 0, 0)`) and the
-///   modern space form with an optional `/ alpha` (`rgb(255 0 0 / 50%)`).
+///   modern space form with an optional `/ alpha` (`rgb(255 0 0 / 50%)`);
+/// - `color(srgb 1 0.5 0)`, whose channels may pass 1.
 ///
 /// Returns `None` if the string matches none of these.
 pub fn parse_css_color(input: &str) -> Option<Srgba> {
@@ -49,6 +50,11 @@ pub fn parse_css_color(input: &str) -> Option<Srgba> {
 /// Dispatch a parsed function name + the raw argument string (without the
 /// surrounding parens) to the matching color-space constructor.
 fn parse_color_fn(name: &str, inner: &str) -> Option<Srgba> {
+    // `color()` starts with the name of a color space, of which there is one.
+    let inner = match name {
+        "color" => inner.trim().strip_prefix("srgb ")?,
+        _ => inner,
+    };
     let (comps, slash_alpha) = split_args(inner);
     // Alpha comes from a `/ alpha` segment (modern) or a trailing 4th component
     // (legacy comma form). Absent → fully opaque.
@@ -67,6 +73,14 @@ fn parse_color_fn(name: &str, inner: &str) -> Option<Srgba> {
                 parse_rgb_channel(c0)?,
                 parse_rgb_channel(c1)?,
                 parse_rgb_channel(c2)?,
+                a,
+            ));
+        }
+        "color" => {
+            return Some(Srgba::new(
+                parse_fraction(c0)?,
+                parse_fraction(c1)?,
+                parse_fraction(c2)?,
                 a,
             ));
         }

@@ -109,7 +109,7 @@ function FollowCamCard() {
       <Button onClick={() => trigger(FollowAnother)}>Pick another cube</Button>
       <Checkbox
         label="Continuous"
-        enabled={useResource(FollowLive) ?? true}
+        enabled={useResource(FollowLive)}
         onChange={(live) => trigger(SetFollowLive, live)}
       />
     </node>

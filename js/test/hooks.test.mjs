@@ -4,7 +4,7 @@
 
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanUp, newApp } from "./ecs-app.mjs";
+import { cleanUp, errors, newApp } from "./ecs-app.mjs";
 
 after(cleanUp);
 
@@ -158,7 +158,7 @@ test("a missing component is undefined, and is seen when it arrives", async () =
       [
         lib.useComponent(Name, bag),
         lib.useHas(Locked, bag),
-        lib.useResource(Paused),
+        lib.useWorld((world) => world.getResource(Paused), []),
       ].join(),
     );
   start(h(App));
@@ -212,29 +212,34 @@ test("a change between render and subscription is seen", async () => {
 
 test("useSingle is undefined for none and for several", async () => {
   const { lib, h, world, start, texts } = await tracking();
-  const Inventory = lib.component("test::Inventory");
-  const App = () => h("text", null, `${lib.useSingle(Inventory)}`);
+  const Name = lib.component("test::Name");
+  const App = () =>
+    h("text", null, `${lib.useSingle([lib.Entity, Name])?.join()}`);
   start(h(App));
   assert.deepEqual(texts(), ["undefined"]);
-  const one = world.spawn([Inventory, true]);
+  const one = world.spawn([Name, "Backpack"]);
   world.frame();
-  assert.deepEqual(texts(), [`${one}`]);
-  const other = world.spawn([Inventory, true]);
+  assert.deepEqual(texts(), [`${one},Backpack`]);
+  world.insert(one, Name, "Pouch");
+  world.frame();
+  assert.deepEqual(texts(), [`${one},Pouch`]);
+  const other = world.spawn([Name, "Satchel"]);
   world.frame();
   assert.deepEqual(texts(), ["undefined"]);
   world.despawn(one);
   world.frame();
-  assert.deepEqual(texts(), [`${other}`]);
+  assert.deepEqual(texts(), [`${other},Satchel`]);
 });
 
-test("useQuery needs all of its components", async () => {
+test("a query's get needs all of its components", async () => {
   const { lib, h, world, start, texts, render, rendered } = await tracking();
   const Name = lib.component("test::Name");
   const Weight = lib.component("test::Weight");
+  const Locked = lib.component("test::Locked");
   const bag = world.spawn([Name, "Backpack"]);
   function App() {
     render("App");
-    const row = lib.useQuery([Name, Weight], bag);
+    const row = lib.useQuery([Name, Weight], lib.Without(Locked)).get(bag);
     return h("text", null, row ? row.join() : "none");
   }
   start(h(App));
@@ -246,4 +251,166 @@ test("useQuery needs all of its components", async () => {
   world.insert(bag, Weight, 0.5);
   world.frame();
   assert.deepEqual(rendered(), [], "its items are the same");
+  world.insert(bag, Locked, true);
+  world.frame();
+  assert.deepEqual(texts(), ["none"], "it no longer passes the filter");
+});
+
+test("a query of entities ignores their values, and one of values doesn't", async () => {
+  const { lib, h, world, start, texts, render, rendered } = await tracking();
+  const Name = lib.component("test::Name");
+  const Locked = lib.component("test::Locked");
+  function Count() {
+    render("Count");
+    const open = lib.useQuery(lib.Entity, lib.With(Name), lib.Without(Locked));
+    return h("text", null, `${open.all().length}`);
+  }
+  function Names() {
+    render("Names");
+    return h("text", null, lib.useQuery(Name).all().join());
+  }
+  const first = world.spawn([Name, "Backpack"]);
+  start(h("node", null, h(Count), h(Names)));
+  assert.deepEqual(texts(), ["1", "Backpack"]);
+  rendered();
+
+  world.insert(first, Name, "Pouch");
+  world.frame();
+  assert.deepEqual(rendered(), ["Names"]);
+  world.insert(first, Locked, true);
+  world.frame();
+  assert.deepEqual(rendered(), ["Count"]);
+  world.spawn([Name, "Satchel"]);
+  world.frame();
+  assert.deepEqual(texts(), ["1", "Pouch,Satchel"]);
+});
+
+test("a query is a new object only when what was read has changed", async () => {
+  const { lib, h, world, start, texts, render, rendered } = await tracking();
+  const Name = lib.component("test::Name");
+  const Other = lib.component("test::Other");
+  const bags = ["Backpack", "Satchel"].map((name) =>
+    world.spawn([Name, name], [Other, 0]),
+  );
+  const rows = [];
+  function App() {
+    lib.useComponent(Other, bags[0]);
+    const names = lib.useQuery([lib.Entity, Name]);
+    const longest = lib.useMemo(() => {
+      render("memo");
+      rows.push(names.all());
+      return Math.max(...names.all().map(([, name]) => name.length));
+    }, [names]);
+    return h("text", null, `${longest}`);
+  }
+  start(h(App));
+  assert.deepEqual(rendered(), ["memo"]);
+  world.insert(bags[0], Other, 1);
+  world.frame();
+  assert.deepEqual(rendered(), [], "something else changed");
+  // Still followed, though the last render didn't read it.
+  world.insert(bags[1], Name, "Messenger bag");
+  world.frame();
+  assert.deepEqual(rendered(), ["memo"]);
+  assert.deepEqual(texts(), ["13"]);
+  assert.equal(rows.length, 2);
+});
+
+test("a handler reads through a query what is true now", async () => {
+  const { lib, h, world, start, click, texts } = await tracking();
+  const Name = lib.component("test::Name");
+  const bag = world.spawn([Name, "Backpack"]);
+  const Rename = lib.event("test::Rename");
+  world.observe(Rename, (name) => world.insert(bag, Name, name));
+  const seen = [];
+  function App() {
+    const names = lib.useQuery(Name);
+    lib.useMessage(lib.message("test::Note"), () => seen.push(names.get(bag)));
+    const onClick = () => {
+      lib.trigger(Rename, "Pouch");
+      lib.write(lib.message("test::Note"), 1);
+    };
+    return h("node", { onClick }, h("text", null, names.get(bag)));
+  }
+  start(h(App));
+  click();
+  assert.deepEqual(seen, ["Pouch"], "before it renders");
+  assert.deepEqual(texts(), ["Pouch"]);
+});
+
+test("world.query works in useWorld", async () => {
+  const { lib, h, world, start, texts, render, rendered } = await tracking();
+  const Name = lib.component("test::Name");
+  const bag = world.spawn([Name, "Backpack"]);
+  world.spawn([Name, "Satchel"]);
+  function App() {
+    render("App");
+    const rows = lib.useWorld(
+      (world) =>
+        world
+          .query([Name])
+          .all()
+          .filter(([name]) => name.startsWith("S")),
+      [],
+    );
+    return h("text", null, rows.join());
+  }
+  start(h(App));
+  assert.deepEqual(texts(), ["Satchel"]);
+  rendered();
+  world.insert(bag, Name, "Pouch");
+  world.frame();
+  assert.deepEqual(rendered(), [], "the rows are equal");
+});
+
+test("a missing resource throws, and says which", async () => {
+  const { lib, h, start } = await tracking();
+  const Paused = lib.resource("test::Paused");
+  const App = () => h("text", null, `${lib.useResource(Paused)}`);
+  const seen = await errors(() => start(h(App)));
+  assert.match(seen.join(), /no resource test::Paused/);
+});
+
+test("useMessage gets each message once, while it is mounted", async () => {
+  const { lib, h, world, start, texts } = await tracking();
+  const Opened = lib.message("test::Opened");
+  const Shown = lib.resource("test::Shown");
+  world.insertResource(Shown, true);
+  world.write(Opened, "too early");
+  function Doors() {
+    const [doors, setDoors] = lib.useState([]);
+    lib.useMessage(Opened, (door) => setDoors((all) => [...all, door]));
+    return h("text", null, doors.join());
+  }
+  start(h(() => (lib.useResource(Shown) ? h(Doors) : null)));
+  world.write(Opened, "north");
+  world.write(Opened, "south");
+  world.frame();
+  assert.deepEqual(texts(), ["north,south"]);
+  world.frame();
+  assert.deepEqual(texts(), ["north,south"]);
+  world.write(Opened, "east");
+  world.frame();
+  assert.deepEqual(texts(), ["north,south,east"]);
+  world.insertResource(Shown, false);
+  world.frame();
+  assert.equal(world.watching, 1, "only the resource");
+});
+
+test("a failing message handler leaves the others alone", async () => {
+  const { lib, h, world, start } = await tracking();
+  const Opened = lib.message("test::Opened");
+  const seen = [];
+  function App() {
+    lib.useMessage(Opened, () => {
+      throw new Error("mine");
+    });
+    lib.useMessage(Opened, (door) => seen.push(door));
+    return null;
+  }
+  start(h(App));
+  world.write(Opened, "north");
+  const logged = await errors(() => world.frame());
+  assert.match(logged.join(), /test::Opened.*mine/);
+  assert.deepEqual(seen, ["north"]);
 });

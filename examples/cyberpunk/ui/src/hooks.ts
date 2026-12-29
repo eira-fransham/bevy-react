@@ -1,37 +1,29 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import {
   interpolate,
+  KeyDown,
+  useMessage,
   useSharedValue,
   withDelay,
   withTiming,
   type BevyStyle,
+  type KeyboardEventData,
 } from "bevy-react";
-import { on, type KeyboardEventData, type ReactEvents } from "./bevy";
-
-/** Listen to a Bevy event while mounted; `run` always sees the latest
- *  render's state. */
-export function useEvent<K extends keyof ReactEvents>(
-  name: K,
-  run: (value: ReactEvents[K]) => void,
-) {
-  const latest = useRef(run);
-  latest.current = run;
-  useEffect(() => on(name, (value) => latest.current(value)), [name]);
-}
+import { Act } from "./bevy";
 
 /** Key presses (no auto-repeat unless `repeat`), while mounted. `run` gets
- *  the event; match on `e.key` or `e.code`. */
+ *  the message; match on `e.key` or `e.code`. */
 export function useKeys(run: (e: KeyboardEventData) => void, repeat = false) {
-  useEvent("keyDown", (e) => {
+  useMessage(KeyDown, (e) => {
     if (e.repeat && !repeat) return;
     run(e);
   });
 }
 
-/** A scripted step from `--shoot … --do "<secs> <verb> [arg]"` (the
- *  `debug.act` event): runs `run(arg)` for this component's `verb`. */
+/** A scripted step from `--shoot … --do "<secs> <verb> [arg]"`: runs
+ *  `run(arg)` for this component's `verb`. */
 export function useDebug(verb: string, run: (arg: string) => void) {
-  useEvent("debug.act", ({ action }) => {
+  useMessage(Act, (action) => {
     const [head, ...rest] = action.split(" ");
     if (head === verb) run(rest.join(" "));
   });

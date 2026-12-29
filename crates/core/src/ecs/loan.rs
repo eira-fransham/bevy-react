@@ -169,14 +169,9 @@ impl Loan {
         f(unsafe { world.0.as_ref() }, &mut state.watches)
     }
 
-    /// Starts watching a component or a resource. See [`Watches::add`].
+    /// Starts watching part of the world. See [`Watches::add`].
     pub(crate) fn watch(&self, target: &str, path: &str) -> Result<u32, String> {
-        self.with_world(|world, watches| {
-            let registry = world
-                .get_resource::<ReactTypeRegistry>()
-                .ok_or("no types are registered for TypeScript")?;
-            watches.add(registry, target, path)
-        })
+        self.with_world(|world, watches| watches.add(world, target, path))
     }
 
     pub(crate) fn read(&self, handle: u32) -> Result<Option<String>, String> {

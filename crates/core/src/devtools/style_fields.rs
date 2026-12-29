@@ -71,7 +71,7 @@ pub(super) fn category(keyword: Option<&'static str>, ts: &str) -> &'static str 
         "boolean" => "boolean",
         "string" => "string",
         "Length" | "FontSize" => "length",
-        "CssColor" => "color",
+        "Color" => "color",
         "Rect" => "rect",
         _ if is_keyword_union(ts) => "keyword",
         _ => "json",

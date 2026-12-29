@@ -12,7 +12,6 @@ use bevy::prelude::*;
 use bevy::window::CustomCursorImage;
 
 use crate::bridge::{JsBridge, OpReceiver, OutboundResource, OutboundSender};
-use crate::ecs::ReactEcsAppExt;
 use crate::elements::editable::{
     apply_pending_selections, on_text_edit_change, sync_editable_a11y,
 };
@@ -423,16 +422,7 @@ pub(crate) fn register_builtin_bindings(app: &mut App) {
         .add_react_event::<crate::gamepad::GamepadConnected>()
         .add_react_event::<crate::gamepad::GamepadDisconnected>()
         .add_react_event::<crate::gamepad::GamepadInputEvent>();
-    app.register_react_type::<Vec2>()
-        .register_react_type::<Vec3>()
-        .register_react_type::<Vec4>()
-        .register_react_type::<IVec2>()
-        .register_react_type::<IVec3>()
-        .register_react_type::<IVec4>()
-        .register_react_type::<UVec2>()
-        .register_react_type::<UVec3>()
-        .register_react_type::<UVec4>()
-        .register_react_type::<Quat>();
+    crate::ecs::register_builtin_types(app);
     crate::filters::register_builtin_filters(app);
 }
 
@@ -874,6 +864,11 @@ impl Plugin for ReactUiPlugin {
         app.add_systems(
             Update,
             crate::window::send_resize_events.after(apply_js_ops),
+        );
+
+        app.add_systems(
+            Update,
+            crate::window::update_ui_size.before(crate::frame_sync::ReactSyncSet),
         );
 
         // The built-in gamepad events (see `crate::gamepad`). A separate

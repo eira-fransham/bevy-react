@@ -10,7 +10,7 @@ import { DemoRow, Example, SecondaryButton } from "@/components";
 import { Code } from "@/components/docs";
 import { Colors } from "@/theme";
 import { useDemoPage, type ExplanationData } from "@/explanationStore";
-import { useWindowSize } from "@/hooks/useWindowSize";
+import { useResource, UiSize } from "bevy-react";
 
 // A pure-UI demo of the `<canvas>` host element: an anti-aliased vector line
 // chart drawn entirely with HTML-canvas-style commands (axes, gridlines, a
@@ -130,7 +130,7 @@ function GraphCard() {
   const frameRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const animateRef = useRef<(target: number[]) => void>(() => {});
 
-  const window = useWindowSize();
+  const [windowWidth] = useResource(UiSize);
 
   // One animation loop for the component's lifetime: an auto-shuffle every
   // PERIOD_MS, each tweening to its new data over DURATION_MS.
@@ -171,7 +171,7 @@ function GraphCard() {
   const shuffle = useCallback(() => animateRef.current(randomData(POINTS)), []);
 
   const draw = (ctx: CanvasContext) => {
-    const w = Math.min(window.width - 40, W);
+    const w = Math.min(windowWidth - 40, W);
 
     // Background panel: the plate the chart is drawn on.
     ctx.fillStyle = Colors.card;

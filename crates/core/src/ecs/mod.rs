@@ -12,6 +12,7 @@
 use bevy::prelude::*;
 use bevy::reflect::{FromReflect, Typed};
 
+mod color;
 pub(crate) mod loan;
 mod math;
 mod prop;
@@ -39,11 +40,15 @@ pub struct ReactEventsApplied;
 
 /// A type that TypeScript sees as another, and that may refuse a value from
 /// TypeScript. Register it with
-/// [`register_react_type`](ReactEcsAppExt::register_react_type). Bevy's vectors
-/// and `Quat` are arrays, which `ReactUiPlugin` registers.
+/// [`register_react_type`](ReactEcsAppExt::register_react_type). `ReactUiPlugin`
+/// registers Bevy's `Color`, a CSS color, and its vectors and `Quat`, which are
+/// arrays.
 pub trait ReactValue: Reflect + Typed + Sized {
     /// What TypeScript sees instead, such as `f64`.
     type As: FromReflect + Typed;
+
+    /// The documentation of the type in TypeScript, if Rust's doesn't fit.
+    const DOCS: Option<&'static str> = None;
 
     fn to_react(&self) -> Self::As;
 
@@ -69,7 +74,7 @@ pub trait ReactEcsAppExt {
     where
         E: FromReflect + Typed + for<'a> Event<Trigger<'a>: Default>;
 
-    /// Adds `M` to the app, and lets TypeScript write it.
+    /// Adds `M` to the app, and lets TypeScript write it and hear of it.
     fn register_react_message<M: Message + FromReflect + Typed>(&mut self) -> &mut Self;
 
     /// Lets TypeScript name `T`, which crosses as [`ReactValue::As`] wherever
@@ -105,7 +110,8 @@ impl ReactEcsAppExt for App {
             world.write_message(take::<M>(message)?);
             Ok(())
         };
-        add(self, M::type_info(), Use::Message(write))
+        let inbox = watch::Inbox::new::<M>;
+        add(self, M::type_info(), Use::Message { write, inbox })
     }
 
     fn register_react_type<T: ReactValue>(&mut self) -> &mut Self {
@@ -134,4 +140,25 @@ fn take<T: FromReflect + Typed>(value: Box<dyn PartialReflect>) -> Result<T, Str
             T::type_path()
         )
     })
+}
+/// Registers the types that every app has, which the `bevy-react` package
+/// exports. `ReactUiPlugin` does it; a headless `App` without it can too.
+pub fn register_builtin_types(app: &mut App) {
+    use crate::{keyboard, window};
+
+    app.register_react_type::<Vec2>()
+        .register_react_type::<Vec3>()
+        .register_react_type::<Vec4>()
+        .register_react_type::<IVec2>()
+        .register_react_type::<IVec3>()
+        .register_react_type::<IVec4>()
+        .register_react_type::<UVec2>()
+        .register_react_type::<UVec3>()
+        .register_react_type::<UVec4>()
+        .register_react_type::<Quat>()
+        .register_react_type::<Color>()
+        .init_resource::<window::UiSize>()
+        .register_react_resource::<window::UiSize>()
+        .register_react_message::<keyboard::KeyDown>()
+        .register_react_message::<keyboard::KeyUp>();
 }

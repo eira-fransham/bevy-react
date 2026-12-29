@@ -1538,6 +1538,7 @@ dependencies = [
  "serde-wasm-bindgen",
  "serde_json",
  "smallbox",
+ "smol_str",
  "tiny-skia 0.12.0",
  "tokio",
  "tracing",

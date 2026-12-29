@@ -102,7 +102,7 @@ pub static COLOR: Attribute<Animatable<String>> = Attribute {
         domain: DOMAIN,
         binding: animatable_binding::<String>,
     }),
-    ..Attribute::with_codec("color", Codec::serde_as("Animatable<CssColor>"))
+    ..Attribute::with_codec("color", Codec::serde_as("Animatable<Color>"))
 };
 
 /// `<cube>`: a node-less, detached element whose entity is a mesh.

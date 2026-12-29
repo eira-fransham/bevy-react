@@ -3,7 +3,8 @@ import { interpolate, useSharedValue, withDelay, withTiming } from "bevy-react";
 import { BevyStyle } from "bevy-react/jsx";
 import { Colors, Filters, Fonts, FontSizes, Responsiveness } from "@/theme";
 import { useDemoPage } from "@/explanationStore";
-import { useIsMobile, useWindowSize } from "@/hooks";
+import { useResource, UiSize } from "bevy-react";
+import { useIsMobile } from "@/hooks";
 import { Beats, FLIGHT_MS, GROW_DELAY_MS } from "./beats";
 import { Card } from "./Card";
 import { Logos } from "./Logos";
@@ -49,7 +50,7 @@ function gridGeometry(available: number): Grid {
 export function Home() {
   useDemoPage(null);
   const isMobile = useIsMobile();
-  const win = useWindowSize();
+  const [windowWidth, windowHeight] = useResource(UiSize);
 
   // Render-time reset, not an effect: an effect would commit the stale panel
   // first, and its unmount plus the wall tile's mount would pair as a stray
@@ -62,7 +63,7 @@ export function Home() {
 
   const contentPadding = Responsiveness.contentPadding;
   const grid = gridGeometry(
-    win.width -
+    windowWidth -
       Responsiveness.navWidth -
       (contentPadding + PAGE_PADDING + PAGE_BORDER) * 2,
   );
@@ -90,7 +91,7 @@ export function Home() {
           : {
               ...viewportStyle,
               justifyContent: "center",
-              minHeight: Math.max(600, win.height - contentPadding * 2),
+              minHeight: Math.max(600, windowHeight - contentPadding * 2),
             }
       }
     >

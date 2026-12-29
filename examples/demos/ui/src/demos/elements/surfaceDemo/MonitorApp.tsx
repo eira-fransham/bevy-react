@@ -19,7 +19,7 @@ const TITLE_DELAY_MS = 1500;
 /** The little OS that lives on the monitor's screen. */
 export function MonitorApp() {
   const [phase, setPhase] = useState<Phase | null>(null);
-  const crt = useResource(Crt) ?? true;
+  const crt = useResource(Crt);
 
   // Start the reboot: collapse to black (the wrapper animates because `powered` flips).
   function startReboot() {

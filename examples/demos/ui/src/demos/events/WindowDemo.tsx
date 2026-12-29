@@ -1,33 +1,25 @@
-import { useEffect, useState } from "react";
+import { UiSize, useResource } from "bevy-react";
 import { InlineCode, Paragraph } from "@/components/typography";
-import { bevy, type WindowSize } from "@/bevy";
 import { Example } from "@/components";
 import { Code } from "@/components/docs";
 import { BevyStyle } from "bevy-react/jsx";
 import { Colors, Fonts, FontSizes } from "@/theme";
 import { useDemoPage, type ExplanationData } from "@/explanationStore";
 
-const RESIZE_TYPESCRIPT = `const [size, setSize] = useState<WindowSize | null>(null);
+const SIZE_TSX = `import { UiSize, useResource } from "bevy-react";
 
-useEffect(() => {
-  // Current value on mount, via the request channel.
-  void bevy.window.size().then(setSize);
-  // Live updates from the built-in resize event.
-  return bevy.on("resize", setSize);
-}, []);`;
+const [width, height] = useResource(UiSize);`;
 
 const PAGE: ExplanationData = {
   title: "Window",
   info: (
     <>
       <Paragraph>
-        Built into the core plugin, no registration needed:{" "}
-        <InlineCode>bevy.on("resize")</InlineCode> streams the UI viewport's
-        logical size, and the <InlineCode>bevy.window.size()</InlineCode>{" "}
-        request pulls it on demand — here once on mount, to seed the value
-        before the first resize.
+        Built into the core plugin, no registration needed: the{" "}
+        <InlineCode>UiSize</InlineCode> resource holds the UI viewport's logical
+        size. Like any resource, it renders what reads it when it changes.
       </Paragraph>
-      <Code lang="tsx">{RESIZE_TYPESCRIPT}</Code>
+      <Code lang="tsx">{SIZE_TSX}</Code>
       <Paragraph>Resize the app window to see it update.</Paragraph>
     </>
   ),
@@ -41,16 +33,15 @@ export function WindowDemo() {
 function WindowSizeExample() {
   return (
     <Example
-      title="Window events"
+      title="Window size"
       info={
         <>
           <Paragraph>
-            The live viewport size: seeded once on mount by the{" "}
-            <InlineCode>bevy.window.size()</InlineCode> request, then kept fresh
-            by the built-in <InlineCode>resize</InlineCode> event. Resize the
-            app window to see it change.
+            The live viewport size, from the built-in{" "}
+            <InlineCode>UiSize</InlineCode> resource. Resize the app window to
+            see it change.
           </Paragraph>
-          <Code lang="tsx">{RESIZE_TYPESCRIPT}</Code>
+          <Code lang="tsx">{SIZE_TSX}</Code>
         </>
       }
       demo={WindowSizeCard}
@@ -59,19 +50,14 @@ function WindowSizeExample() {
 }
 
 function WindowSizeCard() {
-  const [size, setSize] = useState<WindowSize | null>(null);
-
-  useEffect(() => {
-    void bevy.window.size().then(setSize);
-    return bevy.on("resize", setSize);
-  }, []);
+  const [width, height] = useResource(UiSize);
 
   // The size arrives from Bevy, so it carries the engine's ember.
   return (
     <>
       <text style={promptStyle}>Resize the window to read the resolution</text>
       <text style={sizeStyle}>
-        {size ? `${Math.round(size.width)} x ${Math.round(size.height)}` : "-"}
+        {`${Math.round(width)} x ${Math.round(height)}`}
       </text>
     </>
   );

@@ -5,13 +5,14 @@
 //! (`InputDispatchPlugin`). [`follow_key`] notes the elements on the way with an
 //! `onKeyDown` / `onKeyUp` handler, and whether a widget used the key: one that
 //! does stops it short of the window. JS calls those handlers innermost
-//! first, then the app-global listeners, which any React component subscribes
-//! through the generated typed surface:
+//! first, then the app-global listeners. Those hear of a message:
 //!
 //! ```ts
-//! bevy.on("keyDown", (e) => { if (e.key === "Escape") close(); });
-//! bevy.on("keyUp",  (e) => { ... });
+//! useMessage(KeyDown, (e) => { if (e.key === "Escape") close(); });
+//! useMessage(KeyUp, (e) => { ... });
 //! ```
+//!
+//! `bevy.on("keyDown", …)` is the same, for use outside a component.
 //!
 //! [`KeyDown`] / [`KeyUp`] are framework built-ins: the exporter
 //! ([`ts_codegen`](crate::ts_codegen)) always seeds them into the generated
@@ -36,10 +37,10 @@ use crate::protocol::NodeId;
 use crate::protocol::outbound::{Outbound, UiEvent};
 use crate::react_event;
 
-/// Web-`KeyboardEvent`-like payload carried by [`KeyDown`] / [`KeyUp`]. Out-only.
-/// `rename_all` is set for both `serde` and `ts-rs` so the wire JSON and the
-/// generated TS type agree (`ctrl_key` → `ctrlKey`).
-#[derive(Serialize, TS)]
+/// A key, much as in the web's `KeyboardEvent`.
+// `rename_all` is set for both `serde` and `ts-rs` so the wire JSON and the
+// generated TS type agree (`ctrl_key` → `ctrlKey`).
+#[derive(Serialize, TS, Reflect, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct KeyboardEventData {
@@ -63,15 +64,15 @@ pub struct KeyboardEventData {
     handled: bool,
 }
 
-/// Built-in Bevy → React event for a key press (and OS auto-repeat). Subscribe
-/// with `bevy.on("keyDown", cb)`. A newtype over [`KeyboardEventData`] so codegen
-/// emits `type KeyDown = KeyboardEventData` and the wire payload stays flat.
+/// A key was pressed, or repeats: `useMessage(KeyDown, (key) => …)`. Also an
+/// event, `bevy.on("keyDown", cb)`.
 #[react_event(name = "keyDown")]
+#[derive(Message, Reflect, Debug, Clone, PartialEq)]
 pub struct KeyDown(pub KeyboardEventData);
 
-/// Built-in Bevy → React event for a key release. Subscribe with
-/// `bevy.on("keyUp", cb)`. See [`KeyDown`].
+/// A key was released.
 #[react_event(name = "keyUp")]
+#[derive(Message, Reflect, Debug, Clone, PartialEq)]
 pub struct KeyUp(pub KeyboardEventData);
 
 /// Map Bevy's logical [`Key`] to a web-`KeyboardEvent.key`-like string: the raw
@@ -102,6 +103,8 @@ pub(crate) struct DispatchedKeys(Vec<DispatchedKey>);
 /// Register everything that takes keys to React.
 pub(crate) fn add_keyboard(app: &mut App) {
     app.init_resource::<DispatchedKeys>()
+        .add_message::<KeyDown>()
+        .add_message::<KeyUp>()
         .add_observer(follow_key)
         .add_systems(
             PreUpdate,
@@ -195,6 +198,8 @@ pub fn collect_keyboard_events(
     mut dispatched: ResMut<DispatchedKeys>,
     keys: Res<ButtonInput<KeyCode>>,
     out: Res<OutboundResource>,
+    mut downs: MessageWriter<KeyDown>,
+    mut ups: MessageWriter<KeyUp>,
 ) {
     // Cheap when idle: no keys → the modifier snapshot below is skipped.
     // `ButtonInput` reflects this frame's end state (updated in `PreUpdate`),
@@ -221,8 +226,16 @@ pub fn collect_keyboard_events(
             handled: key.handled,
         };
         let (event, value) = match ev.state {
-            ButtonState::Pressed => (KeyDown::NAME, serde_json::to_value(KeyDown(data))),
-            ButtonState::Released => (KeyUp::NAME, serde_json::to_value(KeyUp(data))),
+            ButtonState::Pressed => {
+                let value = serde_json::to_value(&data);
+                downs.write(KeyDown(data));
+                (KeyDown::NAME, value)
+            }
+            ButtonState::Released => {
+                let value = serde_json::to_value(&data);
+                ups.write(KeyUp(data));
+                (KeyUp::NAME, value)
+            }
         };
         match value {
             Ok(value) => {

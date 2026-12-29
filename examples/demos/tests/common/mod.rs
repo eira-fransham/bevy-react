@@ -295,16 +295,13 @@ impl Harness {
     }
 }
 
-/// Answer the request the bundle can't run without: the demos shell's
-/// `window.size` bootstrap with [`WINDOW`] (the shell renders nothing until
-/// it knows the viewport, so a harness that dropped it would never see the
-/// nav). Every other request is dropped. Runs until the JS thread
-/// drops its sender.
+/// Answer the request that the devtools can't run without, with [`WINDOW`].
+/// Every other request is dropped. Runs until the JS thread drops its sender.
 fn answer_requests(request_rx: Receiver<RawRequest>, outbound_tx: UnboundedSender<Outbound>) {
     std::thread::spawn(move || {
         for req in request_rx {
             let value = match req.name.as_str() {
-                "window.size" | "devtools.windowSize" => {
+                "devtools.windowSize" => {
                     serde_json::json!({ "width": WINDOW.0, "height": WINDOW.1 })
                 }
                 _ => continue,

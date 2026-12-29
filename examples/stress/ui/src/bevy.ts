@@ -308,12 +308,6 @@ export type BenchOp = "create" | "append1" | "append1k" | "insert1" | "insertEve
 export type BenchStep = Op | null;
 export const BenchStep = resource<BenchStep>("stress::table_ops::BenchStep");
 
-export type IVec2 = readonly [number, number];
-
-export type IVec3 = readonly [number, number, number];
-
-export type IVec4 = readonly [number, number, number, number];
-
 /**
  * One benchmark operation. `n` is the table scale this step
  * belongs to (only `Create` consumes it JS-side; it rides on every step so
@@ -321,8 +315,6 @@ export type IVec4 = readonly [number, number, number, number];
  * row labels per step.
  */
 export type Op = { readonly op: BenchOp; readonly n: number; readonly seed: number };
-
-export type Quat = readonly [number, number, number, number];
 
 /**
  * The app finished committing the last step. `js_ms` is the time it
@@ -334,15 +326,3 @@ export type Quat = readonly [number, number, number, number];
  */
 export type StepDone = { readonly jsMs: number; readonly flushMs: number };
 export const StepDone = event<StepDone>("stress::table_ops::StepDone");
-
-export type UVec2 = readonly [number, number];
-
-export type UVec3 = readonly [number, number, number];
-
-export type UVec4 = readonly [number, number, number, number];
-
-export type Vec2 = readonly [number, number];
-
-export type Vec3 = readonly [number, number, number];
-
-export type Vec4 = readonly [number, number, number, number];
