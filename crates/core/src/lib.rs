@@ -29,6 +29,8 @@
 //! the element feature crates and the `ReactPlugins` group behind cargo
 //! features.
 
+#![deny(unsafe_code)]
+
 // Let the `#[react_message]` macro's generated `::bevy_react_core::…` paths resolve
 // inside this crate too (e.g. in our own tests and examples).
 extern crate self as bevy_react_core;

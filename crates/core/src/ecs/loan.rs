@@ -17,7 +17,10 @@
 //! In the browser JS shares Bevy's thread, so Bevy calls it for each pass, and
 //! JS calls back to read and to apply its events (see `host/web.rs`).
 
+#![expect(unsafe_code, reason = "JS reads the world through a pointer")]
+
 use std::collections::BTreeSet;
+use std::ptr::NonNull;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -87,7 +90,7 @@ enum Phase {
 
 /// The world, which its owner lends for as long as this is in [`State`].
 #[derive(Clone, Copy)]
-struct WorldPtr(*mut World);
+struct WorldPtr(NonNull<World>);
 
 // SAFETY: `World` is `Send` and `Sync`. When the pointer may be followed, and
 // by which thread, is up to `State`: see `lend` and `with_world`.
@@ -118,9 +121,9 @@ impl Shared {
     /// # Safety
     ///
     /// `world` must be on loan, with neither side following its pointer.
-    unsafe fn apply(&self, world: WorldPtr, json: &str) -> Result<Vec<u32>, String> {
+    unsafe fn apply(&self, mut world: WorldPtr, json: &str) -> Result<Vec<u32>, String> {
         // SAFETY: the caller's.
-        let world = unsafe { &mut *world.0 };
+        let world = unsafe { world.0.as_mut() };
         // Without the lock, as observers may need it.
         queue::apply(world, json)?;
         self.waker.wake();
@@ -163,7 +166,7 @@ impl Loan {
         // SAFETY: in `Lent`, the lender waits, and follows its own pointer only
         // to apply the events that this side has asked for, and is waiting
         // for. The lock is held, so the loan can't end meanwhile.
-        f(unsafe { &*world.0 }, &mut state.watches)
+        f(unsafe { world.0.as_ref() }, &mut state.watches)
     }
 
     /// Starts watching a component or a resource. See [`Watches::add`].
@@ -307,7 +310,7 @@ impl Loan {
     fn lend(&self, world: &mut World) -> bool {
         let shared = &*self.0;
         // From here on, `world` is only reached through this pointer.
-        let world = WorldPtr(world);
+        let world = WorldPtr(NonNull::from(world));
         let since = Instant::now();
         let deadline = since + shared.limit;
         // However this ends, a panicking observer included. Before `state`, so
@@ -319,7 +322,7 @@ impl Loan {
             return true;
         }
         // SAFETY: nothing else has the pointer yet.
-        state.notice_changes(unsafe { &*world.0 });
+        state.notice_changes(unsafe { world.0.as_ref() });
         state.since = Some(since);
         state.phase = Phase::Offered(world);
         shared.offered.notify_one();
@@ -361,13 +364,13 @@ impl Loan {
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn lend(&self, world: &mut World, passes: impl FnOnce()) {
         // From here on, `world` is only reached through this pointer.
-        let world = WorldPtr(world);
+        let world = WorldPtr(NonNull::from(world));
         let _taken_back = TakeBack(&self.0);
         {
             let mut state = self.0.lock();
             state.loan_ahead = false;
             // SAFETY: nothing else has the pointer yet.
-            state.notice_changes(unsafe { &*world.0 });
+            state.notice_changes(unsafe { world.0.as_ref() });
             state.since = Some(Instant::now());
             state.any_pass = false;
             state.any_message = false;

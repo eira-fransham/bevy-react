@@ -216,6 +216,7 @@ impl Engine for QuickJs {
         Ok(engine)
     }
 
+    #[expect(unsafe_code, reason = "rquickjs has no safe call for it")]
     fn version() -> String {
         // SAFETY: a pointer to a static NUL-terminated string.
         let version = unsafe { std::ffi::CStr::from_ptr(rquickjs::qjs::JS_GetVersion()) };
