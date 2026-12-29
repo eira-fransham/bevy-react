@@ -3,31 +3,35 @@
 // back to a single "No controllers detected" box.
 
 import { useMemo } from "react";
+import type { Entity } from "bevy-react";
 import { BevyStyle } from "bevy-react/jsx";
 import { Colors, FontSizes } from "@/theme";
 import { makePadPainter, PAD_CANVAS_H, PAD_CANVAS_W } from "./padPainter";
 import type { PadState } from "./usePads";
 
-export function PadVisualizer({ pads }: { pads: Record<number, PadState> }) {
-  const entries = Object.entries(pads);
+export function PadVisualizer({
+  pads,
+}: {
+  pads: (readonly [Entity, PadState])[];
+}) {
   return (
     <node style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
-      {entries.length === 0 ? (
+      {pads.length === 0 ? (
         <node style={boxStyle}>
           <text style={{ fontSize: FontSizes.sm, color: Colors.textDim }}>
             No controllers detected
           </text>
         </node>
       ) : (
-        entries.map(([id, pad]) => (
-          <PadBox key={id} id={Number(id)} pad={pad} />
+        pads.map(([entity, pad], i) => (
+          <PadBox key={entity} label={`#${i + 1} ${pad.name}`} pad={pad} />
         ))
       )}
     </node>
   );
 }
 
-function PadBox({ id, pad }: { id: number; pad: PadState }) {
+function PadBox({ label, pad }: { label: string; pad: PadState }) {
   const draw = useMemo(() => makePadPainter(pad), [pad]);
   return (
     <node style={boxStyle}>
@@ -38,7 +42,7 @@ function PadBox({ id, pad }: { id: number; pad: PadState }) {
           color: Colors.text,
         }}
       >
-        {`#${id} ${pad.info.name}`}
+        {label}
       </text>
       <canvas
         style={{ width: PAD_CANVAS_W, height: PAD_CANVAS_H }}

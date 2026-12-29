@@ -29,6 +29,7 @@ mod camera;
 mod clipboard;
 mod cube;
 mod filters;
+mod gamepads;
 mod page;
 mod scene;
 mod scenes;
@@ -193,6 +194,7 @@ pub fn build_app(window: Window, hot_reload: bool) -> App {
     // are left to register here.
     page::register_bindings(&mut app);
     clipboard::register_bindings(&mut app);
+    gamepads::register_bindings(&mut app);
     units::register_bindings(&mut app);
     filters::register_bindings(&mut app);
     app
@@ -242,6 +244,7 @@ pub fn register_react_bindings(app: &mut App) {
     page::register_bindings(app);
     filters::register_bindings(app);
     clipboard::register_bindings(app);
+    gamepads::register_bindings(app);
     units::register_bindings(app);
     // `scenes::named_pins` is intentionally absent: it registers no bindings
     // (it reaches React entities via `ReactNodes`).

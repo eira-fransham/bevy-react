@@ -3,7 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
-import { component, event, resource, type Entity, type Quat } from "bevy-react";
+import { component, event, message, resource, type Entity, type Quat } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -790,6 +790,16 @@ export const bevy = {
 export type Bounces = number;
 export const Bounces = component<Bounces>("demos::scenes::bouncing_ball::Bounces");
 
+/** The current "press" state of an element */
+export type ButtonState = "pressed" | "released";
+
+/**
+ * On every gamepad, for the UI to find them by. `Gamepad` itself can't cross:
+ * its fields are maps.
+ */
+export type Controller = true;
+export const Controller = component<Controller>("demos::gamepads::Controller");
+
 /** Puts text on the system clipboard. */
 export type CopyToClipboard = string;
 export const CopyToClipboard = event<CopyToClipboard>("demos::clipboard::CopyToClipboard");
@@ -817,6 +827,130 @@ export const FollowAnother = event<FollowAnother>("demos::scenes::crowded_cubes:
 export type FollowLive = boolean;
 export const FollowLive = resource<FollowLive>("demos::scenes::crowded_cubes::FollowLive");
 
+/**
+ * Represents gamepad input types that are mapped in the range [-1.0, 1.0].
+ *
+ * ## Usage
+ *
+ * This is used to determine which axis has changed its value when receiving a
+ * gamepad axis event. It is also used in the [`Gamepad`] component.
+ */
+export type GamepadAxis =
+  /** The horizontal value of the left stick. */
+  | { readonly kind: "leftStickX" }
+  /** The vertical value of the left stick. */
+  | { readonly kind: "leftStickY" }
+  /**
+   * Generally the throttle axis of a HOTAS setup.
+   * Refer to [`GamepadButton::LeftTrigger2`] for the analog trigger on a gamepad controller.
+   */
+  | { readonly kind: "leftZ" }
+  /** The horizontal value of the right stick. */
+  | { readonly kind: "rightStickX" }
+  /** The vertical value of the right stick. */
+  | { readonly kind: "rightStickY" }
+  /**
+   * The yaw of the main joystick, not supported on common gamepads.
+   * Refer to [`GamepadButton::RightTrigger2`] for the analog trigger on a gamepad controller.
+   */
+  | { readonly kind: "rightZ" }
+  /**
+   * Non-standard support for other axis types (i.e. HOTAS sliders, potentiometers, etc).
+   *
+   * Note that the value may not be stable across different platforms.
+   */
+  | { readonly kind: "other"; readonly value: number };
+
+/** [`GamepadAxis`] event triggered by an analog state change. */
+export type GamepadAxisChangedEvent = {
+  /** The entity that represents this gamepad. */
+  readonly entity: Entity;
+  /** The gamepad axis assigned to the event. */
+  readonly axis: GamepadAxis;
+  /** The value of this axis (rescaled to account for axis settings). */
+  readonly value: number;
+};
+export const GamepadAxisChangedEvent = message<GamepadAxisChangedEvent>("bevy_input::gamepad::GamepadAxisChangedEvent");
+
+/**
+ * Represents gamepad input types that are mapped in the range [0.0, 1.0].
+ *
+ * ## Usage
+ *
+ * This is used to determine which button has changed its value when receiving gamepad button events.
+ * It is also used in the [`Gamepad`] component.
+ */
+export type GamepadButton =
+  /** The bottom action button of the action pad (i.e. PS: Cross, Xbox: A). */
+  | { readonly kind: "south" }
+  /** The right action button of the action pad (i.e. PS: Circle, Xbox: B). */
+  | { readonly kind: "east" }
+  /** The upper action button of the action pad (i.e. PS: Triangle, Xbox: Y). */
+  | { readonly kind: "north" }
+  /** The left action button of the action pad (i.e. PS: Square, Xbox: X). */
+  | { readonly kind: "west" }
+  /** The C button. */
+  | { readonly kind: "c" }
+  /** The Z button. */
+  | { readonly kind: "z" }
+  /** The first left trigger. */
+  | { readonly kind: "leftTrigger" }
+  /** The second left trigger. */
+  | { readonly kind: "leftTrigger2" }
+  /** The first right trigger. */
+  | { readonly kind: "rightTrigger" }
+  /** The second right trigger. */
+  | { readonly kind: "rightTrigger2" }
+  /** The select button. */
+  | { readonly kind: "select" }
+  /** The start button. */
+  | { readonly kind: "start" }
+  /** The mode button. */
+  | { readonly kind: "mode" }
+  /** The left thumb stick button. */
+  | { readonly kind: "leftThumb" }
+  /** The right thumb stick button. */
+  | { readonly kind: "rightThumb" }
+  /** The up button of the D-Pad. */
+  | { readonly kind: "dPadUp" }
+  /** The down button of the D-Pad. */
+  | { readonly kind: "dPadDown" }
+  /** The left button of the D-Pad. */
+  | { readonly kind: "dPadLeft" }
+  /** The right button of the D-Pad. */
+  | { readonly kind: "dPadRight" }
+  /**
+   * Miscellaneous buttons, considered non-standard (i.e. Extra buttons on a flight stick that do not have a gamepad equivalent).
+   *
+   * Note that the value may not be stable across different platforms.
+   */
+  | { readonly kind: "other"; readonly value: number };
+
+/** [`GamepadButton`] event triggered by an analog state change. */
+export type GamepadButtonChangedEvent = {
+  /** The entity that represents this gamepad. */
+  readonly entity: Entity;
+  /** The gamepad button assigned to the event. */
+  readonly button: GamepadButton;
+  /** The pressed state of the button. */
+  readonly state: ButtonState;
+  /** The analog value of the button (rescaled to be in the 0.0..=1.0 range). */
+  readonly value: number;
+};
+export const GamepadButtonChangedEvent = message<GamepadButtonChangedEvent>("bevy_input::gamepad::GamepadButtonChangedEvent");
+
+/**
+ * Component used to identify an entity. Stores a hash for faster comparisons.
+ *
+ * The hash is eagerly re-computed upon each update to the name.
+ *
+ * [`Name`] should not be treated as a globally unique identifier for entities,
+ * as multiple entities can have the same name.  [`Entity`] should be
+ * used instead as the default unique identifier.
+ */
+export type Name = string;
+export const Name = component<Name>("bevy_ecs::name::Name");
+
 /** Sends a shockwave across the backdrop. The home page triggers it on a click. */
 export type NebulaBurst = {
   /** Where on the color wheel the shockwave lands, 0..1. */
@@ -843,6 +977,17 @@ export const Page = resource<Page>("demos::page::Page");
  */
 export type RemSize = number;
 export const RemSize = resource<RemSize>("bevy_text::text::RemSize");
+
+/** Rumbles a gamepad. */
+export type Rumble = {
+  readonly entity: Entity;
+  readonly seconds: number;
+  /** `0..1`. */
+  readonly strong: number;
+  /** `0..1`. */
+  readonly weak: number;
+};
+export const Rumble = event<Rumble>("demos::gamepads::Rumble");
 
 /**
  * Which 3D scene is live — React picks it with [`SelectScene`].

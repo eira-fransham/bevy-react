@@ -6,9 +6,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { InlineCode, ListItem, Paragraph, List } from "@/components/typography";
-import { bevy, type GamepadInputEvent } from "@/bevy";
+import { trigger, Entity, useMessage, useQuery, With } from "bevy-react";
+import {
+  GamepadAxisChangedEvent,
+  GamepadButtonChangedEvent,
+  Controller,
+  Rumble,
+} from "@/bevy";
 import { Example } from "@/components";
-import { Code } from "@/components/docs";
+import { CodeTabs } from "@/components/docs";
 import { useDemoPage, type ExplanationData } from "@/explanationStore";
 import { GameMenu } from "./GameMenu";
 import { PadVisualizer } from "./PadVisualizer";
@@ -24,54 +30,42 @@ import {
 } from "./menuNav";
 import { inputName, usePads } from "./usePads";
 
-const TYPESCRIPT = `import { bevy } from "@/bevy";
+const MENU_TSX = `import { trigger, useMessage } from "bevy-react";
+import { GamepadButtonChangedEvent, Rumble } from "./bevy"; // generated
 
-bevy.on("gamepadInput", (batch) => {
-  for (const b of batch.buttons) {
-    // Edge-detect: act on the pressed transition, not on
-    // every analog value tick.
-    if (b.pressed && !wasDown(b)) navigate(b.button);
+useMessage(GamepadButtonChangedEvent, ({ entity, button, state }) => {
+  if (state === "pressed" && button.kind === "south") {
+    select();
+    trigger(Rumble, { entity, seconds: 0.2, strong: 0.4, weak: 0.6 });
   }
-  for (const a of batch.axes) {
-    // Threshold-cross at +-0.5; stick up is +1 in Bevy.
-    step(a.axis, dir(a.value));
-  }
-});
-
-bevy.gamepad.rumble({
-  gamepad: id,
-  duration: 200, // ms
-  strongMotor: 0.4,
-  weakMotor: 0.6,
 });`;
+
+const MENU_RUST = `// Bevy's own messages work like the app's.
+app.register_react_message::<GamepadButtonChangedEvent>()
+    .register_react_event::<Rumble>()
+    .add_observer(rumble);`;
 
 const PAGE: ExplanationData = {
   title: "Gamepad",
   info: (
     <>
       <Paragraph>
-        A game-like menu driven entirely by the batched{" "}
-        <InlineCode>gamepadInput</InlineCode> event: LB/RB switch pages, the
-        d-pad or either stick moves the focus (hold to auto-repeat), and A
-        selects with a rumble on the acting pad via the{" "}
-        <InlineCode>bevy.gamepad.rumble</InlineCode> message. The mouse drives
-        the same menu actions, minus the rumble.
+        A game-like menu driven by Bevy's gamepad messages, which{" "}
+        <InlineCode>useMessage</InlineCode> hears one by one: LB/RB switch
+        pages, the d-pad or either stick moves the focus (hold to auto-repeat),
+        and A selects, with a rumble on the acting pad by an event of the app's
+        own. The mouse drives the same menu actions, minus the rumble.
       </Paragraph>
-      <Code lang="tsx">{TYPESCRIPT}</Code>
+      <CodeTabs tsx={MENU_TSX} rust={MENU_RUST} />
       <List>
         <ListItem>
-          The gamepad events (<InlineCode>gamepadConnected</InlineCode>,{" "}
-          <InlineCode>gamepadDisconnected</InlineCode>,{" "}
-          <InlineCode>gamepadInput</InlineCode>) are built into the core plugin
-          — no app-side Rust or registration needed.
+          A message of Bevy's needs only{" "}
+          <InlineCode>register_react_message</InlineCode>. The pad in it is its
+          entity.
         </ListItem>
         <ListItem>
           Sticks use Bevy's convention: up is +1 (the web Gamepad API is
           inverted).
-        </ListItem>
-        <ListItem>
-          <InlineCode>bevy.gamepad.getAll()</InlineCode> seeds pads that
-          connected before the demo mounted.
         </ListItem>
         <ListItem>
           Below the menu, every detected controller renders as a live canvas
@@ -102,7 +96,7 @@ export function GamepadDemo() {
 
   /** Apply an action and run its side effects (rumble targets the acting
    * pad; mouse actions pass no pad and stay silent). */
-  const applyAndCommit = useCallback((action: NavAction, gamepad?: number) => {
+  const applyAndCommit = useCallback((action: NavAction, pad?: Entity) => {
     const next = applyAction(navRef.current, action, MENU_PAGES);
     navRef.current = next;
     setNav(next);
@@ -111,13 +105,8 @@ export function GamepadDemo() {
       if (pulseTimer.current != null) clearTimeout(pulseTimer.current);
       setPulseKey(`${next.page}:${next.col}:${next.row}`);
       pulseTimer.current = setTimeout(() => setPulseKey(null), PULSE_MS);
-      if (gamepad != null) {
-        bevy.gamepad.rumble({
-          gamepad,
-          duration: 180,
-          strongMotor: 1,
-          weakMotor: 0.5,
-        });
+      if (pad !== undefined) {
+        trigger(Rumble, { entity: pad, seconds: 0.18, strong: 1, weak: 0.5 });
       }
     }
   }, []);
@@ -133,10 +122,10 @@ export function GamepadDemo() {
   /** Hold-to-repeat for direction steps: first step already happened; after
    * the initial delay, keep stepping until the source deactivates. */
   const startRepeat = useCallback(
-    (key: string, action: NavAction, gamepad: number) => {
+    (key: string, action: NavAction, pad: Entity) => {
       stopRepeat(key);
       const tick = () => {
-        applyAndCommit(action, gamepad);
+        applyAndCommit(action, pad);
         repeatTimers.current.set(key, setTimeout(tick, REPEAT_MS));
       };
       repeatTimers.current.set(key, setTimeout(tick, REPEAT_DELAY_MS));
@@ -144,53 +133,47 @@ export function GamepadDemo() {
     [applyAndCommit, stopRepeat],
   );
 
-  const handleBatch = useCallback(
-    (batch: GamepadInputEvent) => {
-      for (const b of batch.buttons) {
-        const name = inputName(b.button);
-        const key = `${b.gamepad}:${name}`;
-        const was = prevPressed.current.get(key) ?? false;
-        prevPressed.current.set(key, b.pressed);
-        // Rising edge only: analog ticks (triggers) keep pressed=true and
-        // must not re-fire the action.
-        if (b.pressed && !was) {
-          const action = actionForButton(name);
-          if (action) {
-            applyAndCommit(action, b.gamepad);
-            if (action.kind === "col" || action.kind === "row") {
-              startRepeat(key, action, b.gamepad);
-            }
-          }
-        } else if (!b.pressed && was) {
-          stopRepeat(key);
+  useMessage(GamepadButtonChangedEvent, ({ entity, button, state }) => {
+    const name = inputName(button);
+    const key = `${entity}:${name}`;
+    const pressed = state === "pressed";
+    const was = prevPressed.current.get(key) ?? false;
+    prevPressed.current.set(key, pressed);
+    // Rising edge only: analog ticks (triggers) stay pressed and must not
+    // re-fire the action.
+    if (pressed && !was) {
+      const action = actionForButton(name);
+      if (action) {
+        applyAndCommit(action, entity);
+        if (action.kind === "col" || action.kind === "row") {
+          startRepeat(key, action, entity);
         }
       }
-      for (const a of batch.axes) {
-        const name = inputName(a.axis);
-        const key = `${a.gamepad}:${name}`;
-        const dir = axisDir(a.value);
-        const prev = prevAxisDir.current.get(key) ?? 0;
-        if (dir === prev) continue;
-        prevAxisDir.current.set(key, dir);
-        stopRepeat(key);
-        if (dir !== 0) {
-          const action = actionForAxis(name, dir);
-          if (action) {
-            applyAndCommit(action, a.gamepad);
-            startRepeat(key, action, a.gamepad);
-          }
-        }
-      }
-    },
-    [applyAndCommit, startRepeat, stopRepeat],
-  );
+    } else if (!pressed && was) {
+      stopRepeat(key);
+    }
+  });
 
-  const pads = usePads(handleBatch);
+  useMessage(GamepadAxisChangedEvent, ({ entity, axis, value }) => {
+    const name = inputName(axis);
+    const key = `${entity}:${name}`;
+    const dir = axisDir(value);
+    if (dir === (prevAxisDir.current.get(key) ?? 0)) return;
+    prevAxisDir.current.set(key, dir);
+    stopRepeat(key);
+    const action = dir !== 0 ? actionForAxis(name, dir) : null;
+    if (action) {
+      applyAndCommit(action, entity);
+      startRepeat(key, action, entity);
+    }
+  });
+
+  const pads = useQuery(Entity, With(Controller)).all();
 
   // A pad that disconnects stops sending events; kill its held repeats.
   useEffect(() => {
     for (const key of [...repeatTimers.current.keys()]) {
-      if (!(Number(key.split(":")[0]) in pads)) stopRepeat(key);
+      if (!pads.some((pad) => key.startsWith(`${pad}:`))) stopRepeat(key);
     }
   }, [pads, stopRepeat]);
 
@@ -217,7 +200,7 @@ export function GamepadDemo() {
               pad. The mouse drives the same actions: hover focuses, click
               selects.
             </Paragraph>
-            <Code lang="tsx">{TYPESCRIPT}</Code>
+            <CodeTabs tsx={MENU_TSX} rust={MENU_RUST} />
           </>
         }
       >
@@ -232,15 +215,18 @@ export function GamepadDemo() {
   );
 }
 
-const PADS_TSX = `// Mirror connected pads and their live values from the
-// three built-in gamepad events.
-const offConnect = bevy.on("gamepadConnected", addPad);
-const offDisconnect = bevy.on("gamepadDisconnected", removePad);
-const offInput = bevy.on("gamepadInput", mergeBatch);
+const PADS_TSX = `import { Entity, useQuery, With } from "bevy-react";
+import { Controller, Name } from "./bevy"; // generated
 
-// Pads connected before this component mounted already had
-// their gamepadConnected event; pull them once.
-void bevy.gamepad.getAll().then(seedPads);`;
+const pads = useQuery([Entity, Name], With(Controller)).all();`;
+
+const PADS_RUST = `/// On every gamepad, for the UI to find them by.
+#[derive(Component, Reflect, Default)]
+struct Controller;
+
+app.register_required_components::<Gamepad, Controller>();
+app.register_react_component::<Controller>()
+    .register_react_component::<Name>();`;
 
 function DetectedControllersExample() {
   return (
@@ -250,12 +236,10 @@ function DetectedControllersExample() {
         <>
           <Paragraph>
             Every detected controller renders as a live canvas schematic —
-            buttons light up, triggers fill, stick dots follow the axes. The pad
-            state mirrors the three built-in gamepad events, seeded by the{" "}
-            <InlineCode>bevy.gamepad.getAll()</InlineCode> request for pads that
-            connected before the demo mounted.
+            buttons light up, triggers fill, stick dots follow the axes. A pad
+            is an entity, so a query lists those that are connected.
           </Paragraph>
-          <Code lang="tsx">{PADS_TSX}</Code>
+          <CodeTabs tsx={PADS_TSX} rust={PADS_RUST} />
         </>
       }
       demo={DetectedControllersCard}

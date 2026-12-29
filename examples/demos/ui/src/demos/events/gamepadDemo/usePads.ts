@@ -1,96 +1,53 @@
-// Shared pad-state hook: mirrors connected pads and their live button/axis
-// values from the three built-in gamepad events, seeded with
-// bevy.gamepad.getAll() for pads that connected before this component
-// mounted. An optional onBatch tap hands the raw per-frame gamepadInput
-// payload to the caller (the menu's edge-detection) after the state merge.
+// The connected pads with their live button and axis values.
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { Entity, useMessage, useQuery, With } from "bevy-react";
 import {
-  bevy,
-  type GamepadAxisName,
-  type GamepadButtonName,
-  type GamepadConnectedData,
-  type GamepadInputEvent,
+  Controller,
+  GamepadAxisChangedEvent,
+  GamepadButtonChangedEvent,
+  Name,
+  type GamepadAxis,
+  type GamepadButton,
 } from "@/bevy";
 
-export type PadState = {
-  info: GamepadConnectedData;
+type Inputs = {
   buttons: Record<string, { pressed: boolean; value: number }>;
   axes: Record<string, number>;
 };
 
-/** Collapse the wire name union: standard names are plain strings, the
- * non-standard arm crosses as { other: n }. */
-export function inputName(name: GamepadButtonName | GamepadAxisName): string {
-  return typeof name === "string" ? name : `other(${name.other})`;
+export type PadState = Inputs & { name: string };
+
+export function inputName(input: GamepadButton | GamepadAxis): string {
+  return input.kind === "other" ? `other(${input.value})` : input.kind;
 }
 
-export function usePads(
-  onBatch?: (batch: GamepadInputEvent) => void,
-): Record<number, PadState> {
-  const [pads, setPads] = useState<Record<number, PadState>>({});
-  // Read through a ref so the one-time subscription never sees a stale tap.
-  const onBatchRef = useRef(onBatch);
-  onBatchRef.current = onBatch;
+const RESTING: Inputs = { buttons: {}, axes: {} };
 
-  useEffect(() => {
-    const offConnect = bevy.on("gamepadConnected", (pad) => {
-      setPads((prev) => ({
-        ...prev,
-        [pad.gamepad]: { info: pad, buttons: {}, axes: {} },
-      }));
-    });
-    const offDisconnect = bevy.on("gamepadDisconnected", ({ gamepad }) => {
-      setPads((prev) => {
-        const next = { ...prev };
-        delete next[gamepad];
-        return next;
-      });
-    });
-    const offInput = bevy.on("gamepadInput", (batch) => {
-      setPads((prev) => {
-        const next = { ...prev };
-        for (const b of batch.buttons) {
-          const pad = next[b.gamepad];
-          if (!pad) continue;
-          next[b.gamepad] = {
-            ...pad,
-            buttons: {
-              ...pad.buttons,
-              [inputName(b.button)]: { pressed: b.pressed, value: b.value },
-            },
-          };
-        }
-        for (const a of batch.axes) {
-          const pad = next[a.gamepad];
-          if (!pad) continue;
-          next[a.gamepad] = {
-            ...pad,
-            axes: { ...pad.axes, [inputName(a.axis)]: a.value },
-          };
-        }
-        return next;
-      });
-      onBatchRef.current?.(batch);
-    });
-    // Pads connected before this component mounted already had their
-    // gamepadConnected event; pull them once, keyed merge so a connect event
-    // racing the reply never doubles up.
-    void bevy.gamepad.getAll().then((connected) => {
-      setPads((prev) => {
-        const next = { ...prev };
-        for (const pad of connected) {
-          next[pad.gamepad] ??= { info: pad, buttons: {}, axes: {} };
-        }
-        return next;
-      });
-    });
-    return () => {
-      offConnect();
-      offDisconnect();
-      offInput();
-    };
-  }, []);
+export function usePads(): (readonly [Entity, PadState])[] {
+  const pads = useQuery([Entity, Name], With(Controller)).all();
+  const [inputs, setInputs] = useState(new Map<Entity, Inputs>());
+  const update = (pad: Entity, change: (inputs: Inputs) => Inputs) =>
+    setInputs((all) => new Map(all).set(pad, change(all.get(pad) ?? RESTING)));
 
-  return pads;
+  useMessage(GamepadButtonChangedEvent, ({ entity, button, state, value }) =>
+    update(entity, (pad) => ({
+      ...pad,
+      buttons: {
+        ...pad.buttons,
+        [inputName(button)]: { pressed: state === "pressed", value },
+      },
+    })),
+  );
+  useMessage(GamepadAxisChangedEvent, ({ entity, axis, value }) =>
+    update(entity, (pad) => ({
+      ...pad,
+      axes: { ...pad.axes, [inputName(axis)]: value },
+    })),
+  );
+
+  return pads.map(([entity, name]) => [
+    entity,
+    { name, ...(inputs.get(entity) ?? RESTING) },
+  ]);
 }
