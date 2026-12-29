@@ -10,8 +10,6 @@
 //! | `NaN`, `inf`, `-inf` | the mark and `NaN`, `Infinity`, `-Infinity` |
 //! | Text that starts with the mark | the text, with one more in front |
 
-#![expect(dead_code, reason = "used once the World is lent")]
-
 use std::any::TypeId;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -69,7 +67,6 @@ pub(crate) struct Entry {
 /// A [`TypeScriptValue`], for its type erased.
 #[derive(Clone, Copy)]
 pub(crate) struct ValueType {
-    pub info: &'static TypeInfo,
     pub as_info: &'static TypeInfo,
     to: fn(&dyn PartialReflect) -> Option<Box<dyn PartialReflect>>,
     from: fn(Box<dyn PartialReflect>) -> Converted,
@@ -103,7 +100,6 @@ impl TypeScriptRegistry {
         self.values.insert(
             TypeId::of::<T>(),
             ValueType {
-                info: T::type_info(),
                 as_info: <T::As as Typed>::type_info(),
                 to: |value| {
                     let value = value.try_downcast_ref::<T>()?;

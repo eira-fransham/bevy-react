@@ -9,16 +9,22 @@
 //! committed, so reaching the marker means those commits are already queued for
 //! `apply_js_ops`, which runs next.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 use bevy::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
 use crossbeam_channel::Receiver;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::bridge::OutboundResource;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::protocol::outbound::Outbound;
 
 /// The wait in `Update` for React's answer to this frame's input, present with
-/// [`ReactUiPlugin::same_frame_commits`](crate::ReactUiPlugin::same_frame_commits).
+/// [`ReactUiPlugin::same_frame_commits`](crate::ReactUiPlugin::same_frame_commits)
+/// or [`ReactUiPlugin::lend_world`](crate::ReactUiPlugin::lend_world).
 /// Send [`ReactEvents`](crate::ReactEvents) `.before` it for React's answer to
 /// show in the same frame.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -33,6 +39,7 @@ pub struct ReactSyncStats {
     pub timeouts: u64,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Resource)]
 pub(crate) struct FrameSync {
     pub acks: Receiver<u64>,
@@ -40,6 +47,7 @@ pub(crate) struct FrameSync {
     pub last: u64,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn wait_for_react(
     mut sync: ResMut<FrameSync>,
     mut stats: ResMut<ReactSyncStats>,

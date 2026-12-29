@@ -149,6 +149,10 @@ pub enum Outbound {
     /// itself, so it never reaches JS.
     #[serde(skip)]
     Sync(u64),
+    /// The start of a loan of the world (see [`crate::ecs`]) that JS has work
+    /// for before any message: these handles have changed since JS last read
+    /// them, or it held work of its own.
+    Pause { changed: Vec<u32> },
     /// Hot-reload sentinel: make the JS event loop exit so the runtime rebuilds.
     Reload,
 }

@@ -125,6 +125,8 @@ pub fn spawn_js_thread(
                     reload_notify: Rc::new(Notify::new()),
                 },
             };
+            // Bevy would wait for a thread that has ended, or panicked.
+            let _close = CloseLoan(host.senders.loan.clone());
             match engine {
                 #[cfg(feature = "v8")]
                 JsEngine::V8 => rt.block_on(run::<v8::V8>(host, &vendor_path, &app_path)),
@@ -137,11 +139,22 @@ pub fn spawn_js_thread(
         .expect("spawn js-runtime thread");
 }
 
+struct CloseLoan(Option<crate::ecs::Loan>);
+
+impl Drop for CloseLoan {
+    fn drop(&mut self) {
+        if let Some(loan) = &self.0 {
+            loan.close();
+        }
+    }
+}
+
 /// The JS thread's life on engine `E`: build, then pump the event loop,
 /// re-executing the app on each reload until shutdown.
 async fn run<E: Engine>(host: Host, vendor_path: &Path, app_path: &Path) {
     let started = std::time::Instant::now();
     let event_loop = host.event_loop.clone();
+    let loan = host.senders.loan.clone();
     // The last app bundle that executed WITHOUT throwing. A reload that throws
     // (syntax error or a runtime error like an undefined identifier in a
     // component) is rejected and this is re-run instead, so a broken edit
@@ -172,7 +185,12 @@ async fn run<E: Engine>(host: Host, vendor_path: &Path, app_path: &Path) {
         event_loop.reload_flag.set(false);
         // `pump` drives the JS event loop: the initial/refreshed render
         // commits, then it parks on `op_next_event` until a reload or shutdown.
-        match pump(&mut runtime, &event_loop).await {
+        let pumped = pump(&mut runtime, &event_loop).await;
+        // An error may have ended the loop in the middle of a pass.
+        if let Some(loan) = &loan {
+            loan.give_back();
+        }
+        match pumped {
             Pumped::Shutdown => break,
             Pumped::Reload => {
                 // Re-execute the rebuilt app in the LIVE runtime. The next

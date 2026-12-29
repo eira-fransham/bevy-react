@@ -3,16 +3,31 @@
 //! are sent by their own types.
 //!
 //! What TypeScript may use is chosen by registering it ([`ReactEcsAppExt`]).
-//! Values cross as JSON made from Bevy's reflection ([`value`]).
+//! Values cross as JSON made from Bevy's reflection (`value`).
+//!
+//! JS reads the world while Bevy waits, once a frame ([`lend_world`]), so
+//! nothing changes while a handler or a render runs. Turned on with
+//! [`ReactUiPlugin::lend_world`](crate::ReactUiPlugin::lend_world).
 
 use bevy::prelude::*;
 use bevy::reflect::{FromReflect, Typed};
 
+pub(crate) mod loan;
+mod queue;
 pub(crate) mod types;
 mod value;
+mod watch;
 
+pub use loan::Loan;
+#[cfg(not(target_arch = "wasm32"))]
+pub use loan::lend_world;
 pub(crate) use value::TypeScriptRegistry;
 use value::Use;
+
+/// Triggered when events and messages that JS sent have been applied: once for
+/// each batch, after its observers have run.
+#[derive(Event, Debug, Clone, Copy)]
+pub struct ReactEventsApplied;
 
 /// A type that TypeScript sees as another, and that may refuse a value from
 /// TypeScript. Register it with

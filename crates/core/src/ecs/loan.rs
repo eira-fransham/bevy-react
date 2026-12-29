@@ -1,0 +1,356 @@
+//! Lends the [`World`] to JS while Bevy waits.
+//!
+//! [`lend_world`] runs in `Update` and hands JS a pointer to the world. JS
+//! then takes the waiting messages in *passes*: a handler, the events it sent,
+//! and the render that follows, all before the next message. Between passes JS
+//! gives the world back if the time limit has passed, but never within one, so
+//! what a pass reads can't change under it.
+//!
+//! On native, JS has its own thread:
+//!
+//! 1. Bevy offers the world and waits, up to the limit, for JS to accept.
+//! 2. Once it has, Bevy waits for as long as the passes take. While JS reads,
+//!    Bevy does nothing. While Bevy applies JS's events, JS does nothing.
+//! 3. JS gives the world back when no message is left.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use bevy::platform::time::Instant;
+use bevy::prelude::*;
+use bevy::window::RequestRedraw;
+
+use super::queue;
+use super::value::TypeScriptRegistry;
+use super::watch::Watches;
+use crate::frame_sync::ReactSyncStats;
+use crate::redraw::RedrawWaker;
+
+const NOT_LENT: &str = "the World can only be read during a React pass";
+
+/// The two sides' common ground: Bevy's thread lends through it, and the JS
+/// host reads through it. Present in an app that lends its world.
+#[derive(Resource, Clone)]
+pub struct Loan(Arc<Shared>);
+
+struct Shared {
+    limit: Duration,
+    waker: RedrawWaker,
+    state: Mutex<State>,
+    /// Signalled whenever the other thread may be waiting for `state`.
+    changed: Condvar,
+    /// Signalled when Bevy offers the world.
+    #[cfg(not(target_arch = "wasm32"))]
+    offered: tokio::sync::Notify,
+}
+
+#[derive(Default)]
+struct State {
+    phase: Phase,
+    since: Option<Instant>,
+    /// The passes of this loan so far.
+    passes: u32,
+    watches: Watches,
+    /// What changed since JS last ran.
+    notice: BTreeSet<u32>,
+    /// JS has work that needs a pass.
+    held: bool,
+    /// A message waits for a loan.
+    waiting: bool,
+    /// This frame's loan is still to come, so there is no need to wake Bevy.
+    loan_ahead: bool,
+    /// The JS side is gone.
+    closed: bool,
+    /// Events for Bevy to apply, and what came of it.
+    request: Option<String>,
+    reply: Option<Result<Vec<u32>, String>>,
+}
+
+#[derive(Clone, Copy, Default)]
+enum Phase {
+    #[default]
+    Idle,
+    Offered(WorldPtr),
+    Lent(WorldPtr),
+}
+
+/// The world, which its owner lends for as long as this is in [`State`].
+#[derive(Clone, Copy)]
+struct WorldPtr(*mut World);
+
+// SAFETY: `World` is `Send` and `Sync`. When the pointer may be followed, and
+// by which thread, is up to `State`: see `lend` and `with_world`.
+unsafe impl Send for WorldPtr {}
+
+/// What a pass without a message is for.
+pub(crate) struct Pause {
+    pub changed: Vec<u32>,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        // A panic elsewhere mustn't keep the world from being taken back.
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn wait<'a>(&self, state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
+        self.changed
+            .wait(state)
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn wake_unless_ahead(&self, state: MutexGuard<'_, State>) {
+        let wake = !state.loan_ahead;
+        drop(state);
+        if wake {
+            self.waker.wake();
+        }
+    }
+}
+
+impl Loan {
+    /// `limit` is how long a frame may wait for JS to start, and how long JS
+    /// may go on starting passes.
+    pub fn new(limit: Duration, waker: RedrawWaker) -> Self {
+        Self(Arc::new(Shared {
+            limit,
+            waker,
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            offered: tokio::sync::Notify::new(),
+        }))
+    }
+
+    // --- What JS calls ---
+
+    fn with_world<T>(
+        &self,
+        f: impl FnOnce(&World, &mut Watches) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut state = self.0.lock();
+        let Phase::Lent(world) = state.phase else {
+            return Err(NOT_LENT.into());
+        };
+        // SAFETY: in `Lent`, the lender waits, and follows its own pointer only
+        // to apply the events that this side has asked for, and is waiting
+        // for. The lock is held, so the loan can't end meanwhile.
+        f(unsafe { &*world.0 }, &mut state.watches)
+    }
+
+    /// Starts watching a component or a resource. See [`Watches::add`].
+    pub(crate) fn watch(&self, target: &str, path: &str) -> Result<u32, String> {
+        self.with_world(|world, watches| {
+            let registry = world
+                .get_resource::<TypeScriptRegistry>()
+                .ok_or("no types are registered for TypeScript")?;
+            watches.add(registry, target, path)
+        })
+    }
+
+    pub(crate) fn read(&self, handle: u32) -> Result<Option<String>, String> {
+        self.with_world(|world, watches| watches.read(world, handle))
+    }
+
+    /// Doesn't need the world.
+    pub(crate) fn unwatch(&self, handle: u32) {
+        let mut state = self.0.lock();
+        state.watches.remove(handle);
+        state.notice.remove(&handle);
+    }
+
+    /// Asks for a pass, as JS has work that waits for one.
+    pub(crate) fn hold(&self) {
+        let mut state = self.0.lock();
+        state.held = true;
+        self.0.wake_unless_ahead(state);
+    }
+
+    /// Applies `json`'s events and messages, and returns what changed.
+    pub(crate) fn apply(&self, json: String) -> Result<Vec<u32>, String> {
+        let mut state = self.0.lock();
+        if !matches!(state.phase, Phase::Lent(_)) {
+            return Err(NOT_LENT.into());
+        }
+        state.reply = None;
+        state.request = Some(json);
+        self.0.changed.notify_all();
+        loop {
+            if let Some(reply) = state.reply.take() {
+                return reply;
+            }
+            state = self.0.wait(state);
+        }
+    }
+
+    // --- The JS thread's side of the loan ---
+
+    /// Resolves once Bevy has offered the world, or soon after.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn offered(&self) {
+        self.0.offered.notified().await;
+    }
+
+    /// Takes the world, if it is still offered.
+    pub(crate) fn accept(&self) {
+        let mut state = self.0.lock();
+        if let Phase::Offered(world) = state.phase {
+            state.phase = Phase::Lent(world);
+            state.passes = 0;
+            state.waiting = false;
+            self.0.changed.notify_all();
+        }
+    }
+
+    pub(crate) fn is_lent(&self) -> bool {
+        matches!(self.0.lock().phase, Phase::Lent(_))
+    }
+
+    /// Whether another pass may start: always a first, and then up to the
+    /// time limit.
+    pub(crate) fn may_start_pass(&self) -> bool {
+        let state = self.0.lock();
+        state.passes == 0
+            || state
+                .since
+                .is_some_and(|since| since.elapsed() < self.0.limit)
+    }
+
+    pub(crate) fn pass_started(&self) {
+        self.0.lock().passes += 1;
+    }
+
+    /// The pass that JS needs before any message, if it does.
+    pub(crate) fn take_pause(&self) -> Option<Pause> {
+        let mut state = self.0.lock();
+        let held = std::mem::take(&mut state.held);
+        let changed: Vec<_> = std::mem::take(&mut state.notice).into_iter().collect();
+        (held || !changed.is_empty()).then_some(Pause { changed })
+    }
+
+    pub(crate) fn give_back(&self) {
+        let mut state = self.0.lock();
+        state.phase = Phase::Idle;
+        self.0.changed.notify_all();
+    }
+
+    /// A message has to wait for the next loan.
+    pub(crate) fn message_waits(&self) {
+        let mut state = self.0.lock();
+        state.waiting = true;
+        self.0.wake_unless_ahead(state);
+    }
+
+    /// JS has ended, so Bevy won't wait for it again.
+    pub(crate) fn close(&self) {
+        let mut state = self.0.lock();
+        state.closed = true;
+        state.phase = Phase::Idle;
+        self.0.changed.notify_all();
+    }
+
+    // --- Bevy's side ---
+
+    /// Lends `world` until JS gives it back. Returns whether JS took it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn lend(&self, world: &mut World) -> bool {
+        let shared = &*self.0;
+        // From here on, `world` is only reached through this pointer.
+        let world = WorldPtr(world);
+        let since = Instant::now();
+        let deadline = since + shared.limit;
+        // However this ends, a panicking observer included. Before `state`, so
+        // that the lock is free when it drops.
+        let _taken_back = TakeBack(shared);
+        let mut state = shared.lock();
+        state.loan_ahead = false;
+        if state.closed {
+            return true;
+        }
+        // SAFETY: nothing else has the pointer yet.
+        let changed = state.watches.changed(unsafe { &*world.0 });
+        state.notice.extend(changed);
+        state.since = Some(since);
+        state.phase = Phase::Offered(world);
+        shared.offered.notify_one();
+
+        while let Phase::Offered(_) = state.phase {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                state.phase = Phase::Idle;
+                return false;
+            }
+            state = shared
+                .changed
+                .wait_timeout(state, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        while let Phase::Lent(_) = state.phase {
+            if let Some(json) = state.request.take() {
+                drop(state);
+                // SAFETY: JS waits for the reply, so it isn't reading.
+                let applied = queue::apply(unsafe { &mut *world.0 }, &json);
+                state = shared.lock();
+                // SAFETY: as above.
+                let changed = state.watches.changed(unsafe { &*world.0 });
+                state.reply = Some(applied.map(|()| changed));
+                shared.changed.notify_all();
+                shared.waker.wake();
+            } else {
+                state = shared.wait(state);
+            }
+        }
+        true
+    }
+}
+
+/// Ends the loan when dropped.
+#[cfg(not(target_arch = "wasm32"))]
+struct TakeBack<'a>(&'a Shared);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for TakeBack<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.lock();
+        state.phase = Phase::Idle;
+        state.request = None;
+        if std::thread::panicking() {
+            state.reply = Some(Err("Bevy panicked while it applied the events".into()));
+        }
+        self.0.changed.notify_all();
+    }
+}
+
+/// Lends the world to JS until its passes are done. Does nothing without a
+/// [`Loan`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn lend_world(world: &mut World) {
+    let Some(loan) = world.get_resource::<Loan>().cloned() else {
+        return;
+    };
+    let started = Instant::now();
+    let taken = loan.lend(world);
+    if let Some(mut stats) = world.get_resource_mut::<ReactSyncStats>() {
+        stats.waited = started.elapsed();
+        stats.timeouts += u64::from(!taken);
+    }
+}
+
+/// In `First`: whatever comes up before this frame's loan needs no other one.
+pub(crate) fn expect_loan(loan: Res<Loan>) {
+    loan.0.lock().loan_ahead = true;
+}
+
+/// In `Last`: asks for another frame if JS has something to do in it, such as
+/// drawing a change made after the loan.
+pub(crate) fn request_next_loan(world: &World, mut redraw: MessageWriter<RequestRedraw>) {
+    let loan = world.resource::<Loan>();
+    let mut state = loan.0.lock();
+    let changed = state.watches.changed(world);
+    state.notice.extend(changed);
+    if !state.closed && (state.held || state.waiting || !state.notice.is_empty()) {
+        redraw.write(RequestRedraw);
+    }
+}

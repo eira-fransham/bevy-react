@@ -81,6 +81,51 @@ fn op_now() -> f64 {
     host::now()
 }
 
+#[op2(fast)]
+fn op_ecs_enabled(state: &mut OpState) -> bool {
+    state.borrow::<Host>().ecs_enabled()
+}
+
+#[op2(fast)]
+fn op_ecs_watch(
+    state: &mut OpState,
+    #[string] target: &str,
+    #[string] path: &str,
+) -> Result<u32, JsErrorBox> {
+    state
+        .borrow::<Host>()
+        .ecs_watch(target, path)
+        .map_err(JsErrorBox::generic)
+}
+
+#[op2]
+#[string]
+fn op_ecs_read(state: &mut OpState, handle: u32) -> Result<Option<String>, JsErrorBox> {
+    state
+        .borrow::<Host>()
+        .ecs_read(handle)
+        .map_err(JsErrorBox::generic)
+}
+
+#[op2(fast)]
+fn op_ecs_unwatch(state: &mut OpState, handle: u32) {
+    state.borrow::<Host>().ecs_unwatch(handle);
+}
+
+#[op2]
+#[string]
+fn op_ecs_apply(state: &mut OpState, #[string] json: String) -> Result<String, JsErrorBox> {
+    state
+        .borrow::<Host>()
+        .ecs_apply(json)
+        .map_err(JsErrorBox::generic)
+}
+
+#[op2(fast)]
+fn op_ecs_hold(state: &mut OpState) {
+    state.borrow::<Host>().ecs_hold();
+}
+
 /// A deno_core runtime with the bridge ops registered.
 pub(super) struct V8(JsRuntime);
 
@@ -96,6 +141,12 @@ impl Engine for V8 {
             op_sleep(),
             op_log(),
             op_now(),
+            op_ecs_enabled(),
+            op_ecs_watch(),
+            op_ecs_read(),
+            op_ecs_unwatch(),
+            op_ecs_apply(),
+            op_ecs_hold(),
         ];
         let ext = Extension {
             name: "bevy_react_bridge",

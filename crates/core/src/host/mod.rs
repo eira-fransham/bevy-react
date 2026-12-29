@@ -44,6 +44,8 @@ pub struct HostSenders {
     pub anim: Sender<AnimationCommand>,
     /// Answers [`Outbound::Sync`](crate::protocol::outbound::Outbound::Sync).
     pub synced: Sender<u64>,
+    /// The world on loan, in an app that lends it (see [`crate::ecs`]).
+    pub loan: Option<crate::ecs::Loan>,
     /// Wakes a sleeping event loop; called after each send.
     pub waker: crate::redraw::RedrawWaker,
 }

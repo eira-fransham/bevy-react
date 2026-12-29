@@ -156,6 +156,7 @@ impl Harness {
             request: request_tx,
             anim: anim_tx,
             synced: crossbeam_channel::unbounded().0,
+            loan: None,
             waker: Default::default(),
         };
         spawn_js_thread(

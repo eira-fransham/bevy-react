@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use bevy_react_core::animations::AnimationCommand;
+use bevy_react_core::ecs::Loan;
 use bevy_react_core::js_thread::{FlushInfo, HostSenders, JsEngine, spawn_js_thread};
 use bevy_react_core::protocol::op::Op;
 use bevy_react_core::protocol::outbound::{Outbound, UiEvent};
@@ -49,6 +50,27 @@ impl Js {
         app: impl AsRef<[u8]>,
         queued: Vec<Outbound>,
     ) -> Self {
+        Self::spawn_with(engine, test, app, queued, None)
+    }
+
+    /// [`Self::spawn`] in an app that lends its world through `loan`.
+    pub fn spawn_lending(
+        engine: JsEngine,
+        test: &str,
+        app: impl AsRef<[u8]>,
+        loan: Loan,
+        waker: RedrawWaker,
+    ) -> Self {
+        Self::spawn_with(engine, test, app, Vec::new(), Some((loan, waker)))
+    }
+
+    fn spawn_with(
+        engine: JsEngine,
+        test: &str,
+        app: impl AsRef<[u8]>,
+        queued: Vec<Outbound>,
+        lending: Option<(Loan, RedrawWaker)>,
+    ) -> Self {
         let dir = std::env::temp_dir().join(format!(
             "bevy-react-{test}-{engine:?}-{}",
             std::process::id()
@@ -70,7 +92,10 @@ impl Js {
             outbound.send(message).expect("the receiver is held");
         }
         let (reload, reload_rx) = tokio::sync::mpsc::unbounded_channel();
-        let waker = RedrawWaker::default();
+        let (loan, waker) = match lending {
+            Some((loan, waker)) => (Some(loan), waker),
+            None => (None, RedrawWaker::default()),
+        };
         let senders = HostSenders {
             ops: ops_tx,
             flush: flush_tx,
@@ -78,6 +103,7 @@ impl Js {
             request: request_tx,
             anim: anim_tx,
             synced: synced_tx,
+            loan,
             waker: waker.clone(),
         };
         spawn_js_thread(

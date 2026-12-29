@@ -33,6 +33,12 @@ const GLUE: &str = r#"
     op_sleep: raw.sleep,
     op_log: raw.log,
     op_now: raw.now,
+    op_ecs_enabled: raw.ecsEnabled,
+    op_ecs_watch: raw.ecsWatch,
+    op_ecs_read: (handle) => raw.ecsRead(handle) ?? null,
+    op_ecs_unwatch: raw.ecsUnwatch,
+    op_ecs_apply: raw.ecsApply,
+    op_ecs_hold: raw.ecsHold,
   };
 })();
 "#;
@@ -45,6 +51,11 @@ pub(super) struct QuickJs {
 /// A JSON argument the glue produced; `TypeError` if it doesn't decode.
 fn decode<'js, T: serde::de::DeserializeOwned>(ctx: &Ctx<'js>, json: &str) -> rquickjs::Result<T> {
     serde_json::from_str(json).map_err(|e| Exception::throw_type(ctx, &e.to_string()))
+}
+
+/// Throws a plain `Error`.
+fn throw(ctx: &Ctx<'_>, message: &str) -> rquickjs::Error {
+    Exception::throw_message(ctx, message)
 }
 
 fn install(ctx: &Ctx<'_>, host: Host) -> rquickjs::Result<()> {
@@ -84,6 +95,42 @@ fn install(ctx: &Ctx<'_>, host: Host) -> rquickjs::Result<()> {
             decode(&ctx, &json).map(|cmd| h.animate(cmd))
         })?,
     )?;
+    let h = host.clone();
+    raw.set(
+        "ecsEnabled",
+        Function::new(ctx.clone(), move || h.ecs_enabled())?,
+    )?;
+    let h = host.clone();
+    raw.set(
+        "ecsWatch",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx, target: String, path: String| {
+                h.ecs_watch(&target, &path).map_err(|e| throw(&ctx, &e))
+            },
+        )?,
+    )?;
+    let h = host.clone();
+    raw.set(
+        "ecsRead",
+        Function::new(ctx.clone(), move |ctx: Ctx, handle: u32| {
+            h.ecs_read(handle).map_err(|e| throw(&ctx, &e))
+        })?,
+    )?;
+    let h = host.clone();
+    raw.set(
+        "ecsUnwatch",
+        Function::new(ctx.clone(), move |handle: u32| h.ecs_unwatch(handle))?,
+    )?;
+    let h = host.clone();
+    raw.set(
+        "ecsApply",
+        Function::new(ctx.clone(), move |ctx: Ctx, json: String| {
+            h.ecs_apply(json).map_err(|e| throw(&ctx, &e))
+        })?,
+    )?;
+    let h = host.clone();
+    raw.set("ecsHold", Function::new(ctx.clone(), move || h.ecs_hold())?)?;
     raw.set(
         "nextEvent",
         Function::new(ctx.clone(), move || {

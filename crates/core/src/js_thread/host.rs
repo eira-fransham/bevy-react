@@ -9,8 +9,10 @@ use std::rc::Rc;
 use tokio::sync::Mutex;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::error::TryRecvError;
 
 use crate::animations::AnimationCommand;
+use crate::ecs::Loan;
 use crate::host::{FlushInfo, HostSenders};
 use crate::message::ReactMessage;
 use crate::protocol::{op::OpBatch, outbound::Outbound};
@@ -31,6 +33,76 @@ pub(super) struct EventLoop {
     /// so `pump` can break out of the engine's event loop even when perpetual
     /// timers (e.g. a `setInterval` clock) keep it from ever going idle.
     pub reload_notify: Rc<Notify>,
+}
+
+impl EventLoop {
+    /// What JS is told when the reload channel gives `signal`.
+    fn reloaded(&self, signal: Option<()>) -> Option<Outbound> {
+        signal?; // reload sender dropped => shutdown
+        self.reload_flag.set(true);
+        // Wake `pump`: timers may be keeping the event loop from going idle,
+        // so it can't notice the reload alone.
+        self.reload_notify.notify_one();
+        Some(Outbound::Reload)
+    }
+}
+
+/// [`Host::next_event`] in an app that lends its world: everything but a
+/// reload and a shutdown is handled on loan. JS asks for the next message when
+/// its last pass is done, so this is where the loan ends.
+async fn next_on_loan(handles: EventLoop, loan: &Loan) -> Option<Outbound> {
+    let mut events = handles.outbound.lock().await;
+    let mut reload = handles.reload.lock().await;
+    let mut announced = false;
+    let mut yielded = false;
+    loop {
+        if !loan.is_lent() {
+            tokio::select! {
+                signal = reload.recv() => return handles.reloaded(signal),
+                () = loan.offered() => {
+                    loan.accept();
+                    yielded = false;
+                }
+                open = events.arrive(), if !announced => {
+                    if !open {
+                        return None;
+                    }
+                    announced = true;
+                    loan.message_waits();
+                }
+            }
+            continue;
+        }
+        match reload.try_recv() {
+            Err(TryRecvError::Empty) => {}
+            signal => {
+                loan.give_back();
+                return handles.reloaded(signal.ok());
+            }
+        }
+        if loan.may_start_pass() {
+            let next = match loan.take_pause() {
+                Some(pause) => Some(Outbound::Pause {
+                    changed: pause.changed,
+                }),
+                None => events.try_next(),
+            };
+            if next.is_some() {
+                loan.pass_started();
+                return next;
+            }
+            if !yielded {
+                // Once, so that the microtasks the last pass left behind (a
+                // resolved request's `then`, say) can still ask for a pass.
+                yielded = true;
+                tokio::task::yield_now().await;
+                continue;
+            }
+        }
+        loan.give_back();
+        // What is left over is announced again, for the next loan.
+        announced = false;
+    }
 }
 
 /// The messages waiting for JS, in the order Bevy sent them. Moves and wheel
@@ -62,10 +134,34 @@ impl OutboundQueue {
         if let Some(marker) = self.passed.take() {
             return Some(Outbound::Sync(marker));
         }
-        let mut message = match self.held.take() {
+        let message = match self.held.take() {
             Some(held) => held,
             None => self.receiver.recv().await?,
         };
+        Some(self.merged(message))
+    }
+
+    /// Waits until there is a message, without taking it. `false` once every
+    /// sender is dropped and the queue is empty. Cancel-safe, as
+    /// [`next`](Self::next).
+    async fn arrive(&mut self) -> bool {
+        if self.held.is_none() {
+            self.held = self.receiver.recv().await;
+        }
+        self.held.is_some()
+    }
+
+    /// The next message, if one is there.
+    fn try_next(&mut self) -> Option<Outbound> {
+        let message = match self.held.take() {
+            Some(held) => held,
+            None => self.receiver.try_recv().ok()?,
+        };
+        Some(self.merged(message))
+    }
+
+    /// `message` with those after it that carry on the same gesture.
+    fn merged(&mut self, mut message: Outbound) -> Outbound {
         while let Ok(later) = self.receiver.try_recv() {
             // Frames that gave up waiting left their markers between the moves.
             if let Outbound::Sync(marker) = later {
@@ -77,7 +173,7 @@ impl OutboundQueue {
                 break;
             }
         }
-        Some(message)
+        message
     }
 }
 
@@ -152,28 +248,65 @@ impl Host {
         self.senders.waker.wake();
     }
 
+    /// Whether the app lends JS its world (see [`crate::ecs`]).
+    pub fn ecs_enabled(&self) -> bool {
+        self.senders.loan.is_some()
+    }
+
+    fn loan(&self) -> Result<&Loan, String> {
+        self.senders
+            .loan
+            .as_ref()
+            .ok_or_else(|| "the app doesn't lend its World: see ReactUiPlugin::lend_world".into())
+    }
+
+    /// Start watching a component or a resource, by its type path.
+    pub fn ecs_watch(&self, target: &str, path: &str) -> Result<u32, String> {
+        self.loan()?.watch(target, path)
+    }
+
+    /// The watched value as JSON, or `None` if it is absent.
+    pub fn ecs_read(&self, handle: u32) -> Result<Option<String>, String> {
+        self.loan()?.read(handle)
+    }
+
+    pub fn ecs_unwatch(&self, handle: u32) {
+        if let Some(loan) = &self.senders.loan {
+            loan.unwatch(handle);
+        }
+    }
+
+    /// Apply events and messages, and return the handles that changed as a
+    /// JSON array.
+    pub fn ecs_apply(&self, json: String) -> Result<String, String> {
+        let changed = self.loan()?.apply(json)?;
+        serde_json::to_string(&changed).map_err(|e| e.to_string())
+    }
+
+    /// Ask for a pass, as work waits for one.
+    pub fn ecs_hold(&self) {
+        if let Some(loan) = &self.senders.loan {
+            loan.hold();
+        }
+    }
+
     /// Bevy → JS: the next outbound message (UI event, app event, request
     /// response), the reload sentinel, or `None` on shutdown (all senders
     /// dropped). Async so the JS loop parks on it cheaply.
     pub fn next_event(&self) -> impl Future<Output = Option<Outbound>> + use<> {
         let handles = self.event_loop.clone();
         let synced = self.senders.synced.clone();
+        let loan = self.senders.loan.clone();
         async move {
+            if let Some(loan) = loan {
+                return next_on_loan(handles, &loan).await;
+            }
             let mut events = handles.outbound.lock().await;
             let mut reload = handles.reload.lock().await;
             loop {
                 let event = tokio::select! {
                     ev = events.next() => ev, // Some(outbound), or None on shutdown
-                    r = reload.recv() => match r {
-                        Some(()) => {
-                            handles.reload_flag.set(true);
-                            // Wake `pump`: timers may be keeping the event loop
-                            // from going idle, so it can't notice the reload alone.
-                            handles.reload_notify.notify_one();
-                            Some(Outbound::Reload)
-                        }
-                        None => None, // reload sender dropped => shutdown
-                    }
+                    r = reload.recv() => handles.reloaded(r),
                 };
                 let Some(Outbound::Sync(marker)) = event else {
                     return event;

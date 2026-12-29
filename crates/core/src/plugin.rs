@@ -111,6 +111,7 @@ pub struct ReactUiPlugin {
     engine: Option<crate::js_thread::JsEngine>,
     #[cfg(not(target_arch = "wasm32"))]
     same_frame_commits: Option<std::time::Duration>,
+    lend_world: Option<std::time::Duration>,
 }
 
 /// One partition's selection for [`PrecompileFilters`].
@@ -166,6 +167,7 @@ impl ReactUiPlugin {
             engine: None,
             #[cfg(not(target_arch = "wasm32"))]
             same_frame_commits: None,
+            lend_world: None,
         }
     }
 
@@ -276,6 +278,21 @@ impl ReactUiPlugin {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn same_frame_commits(mut self, limit: std::time::Duration) -> Self {
         self.same_frame_commits = Some(limit);
+        self
+    }
+
+    /// Lend React the [`World`] each frame, so that components read what is
+    /// registered for TypeScript (see [`crate::ecs`]) straight from it. Off by
+    /// default.
+    ///
+    /// React then only runs in a pause in `Update`: a frame waits up to `limit`
+    /// for it to start, and React starts no new handler after that. One that
+    /// has started is always waited for, with its render, so a slow render
+    /// delays the frame. In return, the world never changes while React runs,
+    /// and React's answer to input shows in the same frame. Takes the place of
+    /// `same_frame_commits`.
+    pub fn lend_world(mut self, limit: std::time::Duration) -> Self {
+        self.lend_world = Some(limit);
         self
     }
 
@@ -639,6 +656,9 @@ impl Plugin for ReactUiPlugin {
         app.insert_resource(ext_slot.clone());
         let waker = crate::redraw::RedrawWaker::default();
         app.insert_resource(waker.clone());
+        let loan = self
+            .lend_world
+            .map(|limit| crate::ecs::Loan::new(limit, waker.clone()));
         let outbound_tx = host::spawn(
             app,
             HostConfig {
@@ -655,6 +675,7 @@ impl Plugin for ReactUiPlugin {
                 request: request_tx,
                 anim: anim_tx,
                 synced: synced_tx,
+                loan: loan.clone(),
                 waker: waker.clone(),
             },
         );
@@ -844,19 +865,29 @@ impl Plugin for ReactUiPlugin {
         // round, every answer waits for the next one.
         app.configure_sets(
             Update,
-            (
-                #[cfg(not(target_arch = "wasm32"))]
-                crate::frame_sync::ReactSyncSet,
-                ReactApplySet,
-            )
+            (crate::frame_sync::ReactSyncSet, ReactApplySet)
                 .chain()
                 .after(PointerCaptureSet)
                 .after(collect_ui_events)
                 .after(collect_hover_events)
                 .after(crate::keyboard::collect_keyboard_events),
         );
+        if let Some(loan) = loan {
+            app.insert_resource(loan)
+                .init_resource::<crate::ecs::TypeScriptRegistry>()
+                .init_resource::<crate::frame_sync::ReactSyncStats>()
+                .add_systems(First, crate::ecs::loan::expect_loan)
+                .add_systems(Last, crate::ecs::loan::request_next_loan);
+            #[cfg(not(target_arch = "wasm32"))]
+            app.add_systems(
+                Update,
+                crate::ecs::lend_world.in_set(crate::frame_sync::ReactSyncSet),
+            );
+        }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(limit) = self.same_frame_commits {
+        if let Some(limit) = self.same_frame_commits
+            && self.lend_world.is_none()
+        {
             app.insert_resource(crate::frame_sync::FrameSync {
                 acks: synced_rx,
                 limit,
