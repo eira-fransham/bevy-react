@@ -95,6 +95,15 @@ mod window;
 pub mod js_thread;
 pub mod protocol;
 
+/// The page's JS host without the plugin, for `tests/web_lending.rs`. Not an
+/// API.
+#[cfg(target_arch = "wasm32")]
+#[doc(hidden)]
+pub mod web_host {
+    pub use crate::bridge::OutboundSender;
+    pub use crate::host::spawn_lending;
+}
+
 // Filter wire types (the layer-based `filter` chain) and, later, the filter
 // registry. Owns its wire format the way `animations` owns its own.
 pub mod filters;

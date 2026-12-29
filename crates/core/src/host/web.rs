@@ -2,7 +2,8 @@
 //! embedded engine, no thread, and no filesystem. We instead expose the op surface on
 //! `globalThis.__bevyHost` (the same methods `bridge.ts` calls), back the JS→Bevy
 //! ops with the shared crossbeam channels, and push Bevy→JS events from a per-frame
-//! Bevy system.
+//! Bevy system. In an app that lends its world, that system is [`lend_world`],
+//! which runs React inside the frame.
 //!
 //! Boot order on web: the wasm module's entry point builds the `App` (this runs in
 //! [`spawn`], installing `__bevyHost`) and starts Bevy; the HTML page then loads
@@ -20,6 +21,8 @@ use wasm_bindgen::prelude::*;
 use crate::animations::AnimationCommand;
 
 use crate::bridge::OutboundSender;
+use crate::ecs::Loan;
+use crate::ecs::loan::Pause;
 use crate::message::ReactMessage;
 use crate::protocol::{op::Op, op::OpBatch, outbound::Outbound};
 use crate::request::RawRequest;
@@ -51,6 +54,10 @@ struct WebHost {
     // non-empty — an arriving event resolves a waiter immediately, else it queues.
     pending_events: VecDeque<JsValue>,
     waiters: VecDeque<Function>,
+    /// The world on loan, in an app that lends it, and the page's function
+    /// for each message, which then replaces the queue above.
+    loan: Option<Loan>,
+    on_message: Option<Function>,
 }
 
 thread_local! {
@@ -65,6 +72,7 @@ pub(crate) fn spawn(app: &mut App, config: HostConfig, senders: HostSenders) -> 
     // page's engine runs React on the same thread).
     let (outbound_tx, outbound_rx) = crossbeam_channel::unbounded::<Outbound>();
 
+    let lending = senders.loan.is_some();
     HOST.with(|h| {
         *h.borrow_mut() = Some(WebHost {
             ops: senders.ops,
@@ -76,6 +84,8 @@ pub(crate) fn spawn(app: &mut App, config: HostConfig, senders: HostSenders) -> 
             held_flushes: VecDeque::new(),
             pending_events: VecDeque::new(),
             waiters: VecDeque::new(),
+            loan: senders.loan,
+            on_message: None,
         });
     });
 
@@ -85,13 +95,37 @@ pub(crate) fn spawn(app: &mut App, config: HostConfig, senders: HostSenders) -> 
         .expect("install globalThis.__bevyHost");
 
     app.insert_resource(OutboundDrain(outbound_rx))
-        .add_systems(First, release_held_flushes)
-        .add_systems(Last, drain_outbound);
+        .add_systems(First, release_held_flushes);
+    // Otherwise `lend_world` hands the messages over.
+    if !lending {
+        app.add_systems(Last, drain_outbound);
+    }
 
     outbound_tx
 }
 
-/// Build the `__bevyHost` object: the same five methods `bridge.ts` calls, each
+/// [`spawn`] with nobody behind the channels that aren't the loan's.
+#[doc(hidden)]
+pub fn spawn_lending(app: &mut App, loan: Loan) -> OutboundSender {
+    let config = HostConfig {
+        ext: default(),
+        bundle: default(),
+        hot_reload: false,
+    };
+    let senders = HostSenders {
+        ops: crossbeam_channel::unbounded().0,
+        flush: crossbeam_channel::unbounded().0,
+        emit: crossbeam_channel::unbounded().0,
+        request: crossbeam_channel::unbounded().0,
+        anim: crossbeam_channel::unbounded().0,
+        synced: crossbeam_channel::unbounded().0,
+        loan: Some(loan),
+        waker: default(),
+    };
+    spawn(app, config, senders)
+}
+
+/// Build the `__bevyHost` object: the same methods `bridge.ts` calls, each
 /// backed by a Rust closure. The closures are leaked (`forget`) — the host lives
 /// for the whole program, so there is nothing to free.
 fn install_host_object() -> Object {
@@ -177,7 +211,110 @@ fn install_host_object() -> Object {
     set_method(&host, "op_next_event", next.as_ref());
     next.forget();
 
+    install_ecs_methods(&host);
     host
+}
+
+/// The methods over the loan (see [`crate::ecs`]). Nothing here may borrow
+/// [`HOST`] while it uses the world: observers run in `op_ecs_apply`.
+fn install_ecs_methods(host: &Object) {
+    fn loan() -> Result<Loan, JsValue> {
+        with_host(|h| h.loan.clone()).ok_or_else(|| {
+            js_error("the app doesn't lend its World: see ReactUiPlugin::lend_world".into())
+        })
+    }
+    fn js_error(message: String) -> JsValue {
+        js_sys::Error::new(&message).into()
+    }
+
+    let enabled = Closure::<dyn Fn() -> bool>::new(|| loan().is_ok());
+    set_method(host, "op_ecs_enabled", enabled.as_ref());
+    enabled.forget();
+
+    let watch = Closure::<dyn Fn(String, String) -> Result<u32, JsValue>>::new(
+        |target: String, path: String| loan()?.watch(&target, &path).map_err(js_error),
+    );
+    set_method(host, "op_ecs_watch", watch.as_ref());
+    watch.forget();
+
+    let read = Closure::<dyn Fn(u32) -> Result<JsValue, JsValue>>::new(|handle| {
+        let value = loan()?.read(handle).map_err(js_error)?;
+        Ok(value.map_or(JsValue::NULL, |json| JsValue::from_str(&json)))
+    });
+    set_method(host, "op_ecs_read", read.as_ref());
+    read.forget();
+
+    let unwatch = Closure::<dyn Fn(u32)>::new(|handle| {
+        if let Ok(loan) = loan() {
+            loan.unwatch(handle);
+        }
+    });
+    set_method(host, "op_ecs_unwatch", unwatch.as_ref());
+    unwatch.forget();
+
+    let apply = Closure::<dyn Fn(String) -> Result<String, JsValue>>::new(|json| {
+        let changed = loan()?.apply(json).map_err(js_error)?;
+        serde_json::to_string(&changed).map_err(|e| js_error(e.to_string()))
+    });
+    set_method(host, "op_ecs_apply", apply.as_ref());
+    apply.forget();
+
+    let hold = Closure::<dyn Fn()>::new(|| {
+        if let Ok(loan) = loan() {
+            loan.hold();
+        }
+    });
+    set_method(host, "op_ecs_hold", hold.as_ref());
+    hold.forget();
+
+    // op_ecs_on_message(handle): the page's function for each message, called
+    // during a loan. Messages may be waiting for it.
+    let on_message = Closure::<dyn Fn(Function)>::new(|handle| {
+        with_host(|h| h.on_message = Some(handle));
+        if let Ok(loan) = loan() {
+            loan.message_waits();
+        }
+    });
+    set_method(host, "op_ecs_on_message", on_message.as_ref());
+    on_message.forget();
+}
+
+/// Lends the world to the page's JS, and calls it for each pass. Does nothing
+/// without a [`Loan`]. Until the page has given its function, messages wait.
+pub fn lend_world(world: &mut World) {
+    let Some(loan) = world.get_resource::<Loan>().cloned() else {
+        return;
+    };
+    let (Some(on_message), Some(messages)) = (
+        with_host(|h| h.on_message.clone()),
+        world
+            .get_resource::<OutboundDrain>()
+            .map(|drain| drain.0.clone()),
+    ) else {
+        return;
+    };
+    loan.lend(world, || {
+        let pass = |message: &Outbound| {
+            loan.pass_started();
+            if let Some(message) = to_js(message)
+                && let Err(e) = on_message.call1(&JsValue::NULL, &message)
+            {
+                web_sys::console::error_2(&JsValue::from_str("[js] error in a pass:"), &e);
+            }
+        };
+        if let Some(Pause { changed }) = loan.take_pause() {
+            pass(&Outbound::Pause { changed });
+        }
+        while loan.may_start_pass() {
+            let Ok(message) = messages.try_recv() else {
+                return;
+            };
+            pass(&message);
+        }
+        if !messages.is_empty() {
+            loan.message_waits();
+        }
+    });
 }
 
 /// Install the feature registry on this thread once the plugin's slot is
@@ -250,22 +387,24 @@ fn next_event_promise() -> Promise {
 #[derive(Resource)]
 struct OutboundDrain(Receiver<Outbound>);
 
+/// What the native host's JSON gives: plain JS objects (not `Map`s, or the
+/// bridge can't read serde_json `Value`s), `None`/unit as `null` (not
+/// `undefined`, which slips past an `x !== null` check), u64 ids as numbers.
+fn to_js(message: &Outbound) -> Option<JsValue> {
+    message
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .inspect_err(|e| error(&format!("outbound encode: {e}")))
+        .ok()
+}
+
 /// Push every pending Bevy event to the JS side: resolve a parked `op_next_event`
 /// caller if one exists, else queue the event for the next call. `resolve()` only
 /// schedules a microtask, so React handlers run after this system returns (and the
 /// resulting `op_flush` lands next frame) — no re-entrancy into the host borrow.
 fn drain_outbound(drain: Res<OutboundDrain>) {
     while let Ok(ev) = drain.0.try_recv() {
-        // What the native host's JSON gives: plain JS objects (not `Map`s, or the
-        // bridge can't read serde_json `Value`s), `None`/unit as `null` (not
-        // `undefined`, which slips past an `x !== null` check), u64 ids as numbers.
-        let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-        let js = match ev.serialize(&serializer) {
-            Ok(v) => v,
-            Err(e) => {
-                error(&format!("outbound encode: {e}"));
-                continue;
-            }
+        let Some(js) = to_js(&ev) else {
+            continue;
         };
         // Pop a waiter (or queue) inside the borrow; call `resolve` after releasing it.
         let resolve = with_host(|h| match h.waiters.pop_front() {

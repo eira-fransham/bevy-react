@@ -12,6 +12,9 @@
 //! 2. Once it has, Bevy waits for as long as the passes take. While JS reads,
 //!    Bevy does nothing. While Bevy applies JS's events, JS does nothing.
 //! 3. JS gives the world back when no message is left.
+//!
+//! In the browser JS shares Bevy's thread, so Bevy calls it for each pass, and
+//! JS calls back to read and to apply its events (see `host/web.rs`).
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -24,6 +27,7 @@ use bevy::window::RequestRedraw;
 use super::queue;
 use super::value::TypeScriptRegistry;
 use super::watch::Watches;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::frame_sync::ReactSyncStats;
 use crate::redraw::RedrawWaker;
 
@@ -83,6 +87,13 @@ struct WorldPtr(*mut World);
 // by which thread, is up to `State`: see `lend` and `with_world`.
 unsafe impl Send for WorldPtr {}
 
+impl State {
+    fn notice_changes(&mut self, world: &World) {
+        let changed = self.watches.changed(world);
+        self.notice.extend(changed);
+    }
+}
+
 /// What a pass without a message is for.
 pub(crate) struct Pause {
     pub changed: Vec<u32>,
@@ -94,10 +105,25 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn wait<'a>(&self, state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
         self.changed
             .wait(state)
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Applies `json`'s events and messages, and returns what changed.
+    ///
+    /// # Safety
+    ///
+    /// `world` must be on loan, with neither side following its pointer.
+    unsafe fn apply(&self, world: WorldPtr, json: &str) -> Result<Vec<u32>, String> {
+        // SAFETY: the caller's.
+        let world = unsafe { &mut *world.0 };
+        // Without the lock, as observers may need it.
+        queue::apply(world, json)?;
+        self.waker.wake();
+        Ok(self.lock().watches.changed(world))
     }
 
     fn wake_unless_ahead(&self, state: MutexGuard<'_, State>) {
@@ -168,6 +194,18 @@ impl Loan {
     }
 
     /// Applies `json`'s events and messages, and returns what changed.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn apply(&self, json: String) -> Result<Vec<u32>, String> {
+        let Phase::Lent(world) = self.0.lock().phase else {
+            return Err(NOT_LENT.into());
+        };
+        // SAFETY: the lender is waiting in `lend`, and JS, which has called
+        // this, can't read before it returns.
+        unsafe { self.0.apply(world, &json) }
+    }
+
+    /// Applies `json`'s events and messages, and returns what changed.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn apply(&self, json: String) -> Result<Vec<u32>, String> {
         let mut state = self.0.lock();
         if !matches!(state.phase, Phase::Lent(_)) {
@@ -184,7 +222,7 @@ impl Loan {
         }
     }
 
-    // --- The JS thread's side of the loan ---
+    // --- The JS host's side of the loan ---
 
     /// Resolves once Bevy has offered the world, or soon after.
     #[cfg(not(target_arch = "wasm32"))]
@@ -192,6 +230,7 @@ impl Loan {
         self.0.offered.notified().await;
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Takes the world, if it is still offered.
     pub(crate) fn accept(&self) {
         let mut state = self.0.lock();
@@ -203,6 +242,7 @@ impl Loan {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn is_lent(&self) -> bool {
         matches!(self.0.lock().phase, Phase::Lent(_))
     }
@@ -229,6 +269,7 @@ impl Loan {
         (held || !changed.is_empty()).then_some(Pause { changed })
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn give_back(&self) {
         let mut state = self.0.lock();
         state.phase = Phase::Idle;
@@ -242,6 +283,7 @@ impl Loan {
         self.0.wake_unless_ahead(state);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// JS has ended, so Bevy won't wait for it again.
     pub(crate) fn close(&self) {
         let mut state = self.0.lock();
@@ -269,8 +311,7 @@ impl Loan {
             return true;
         }
         // SAFETY: nothing else has the pointer yet.
-        let changed = state.watches.changed(unsafe { &*world.0 });
-        state.notice.extend(changed);
+        state.notice_changes(unsafe { &*world.0 });
         state.since = Some(since);
         state.phase = Phase::Offered(world);
         shared.offered.notify_one();
@@ -291,26 +332,41 @@ impl Loan {
             if let Some(json) = state.request.take() {
                 drop(state);
                 // SAFETY: JS waits for the reply, so it isn't reading.
-                let applied = queue::apply(unsafe { &mut *world.0 }, &json);
+                let reply = unsafe { shared.apply(world, &json) };
                 state = shared.lock();
-                // SAFETY: as above.
-                let changed = state.watches.changed(unsafe { &*world.0 });
-                state.reply = Some(applied.map(|()| changed));
+                state.reply = Some(reply);
                 shared.changed.notify_all();
-                shared.waker.wake();
             } else {
                 state = shared.wait(state);
             }
         }
         true
     }
+
+    /// Lends `world` while `passes` runs.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn lend(&self, world: &mut World, passes: impl FnOnce()) {
+        // From here on, `world` is only reached through this pointer.
+        let world = WorldPtr(world);
+        let _taken_back = TakeBack(&self.0);
+        {
+            let mut state = self.0.lock();
+            state.loan_ahead = false;
+            // SAFETY: nothing else has the pointer yet.
+            state.notice_changes(unsafe { &*world.0 });
+            state.since = Some(Instant::now());
+            state.passes = 0;
+            state.waiting = false;
+            state.phase = Phase::Lent(world);
+        }
+        // Without the lock, as JS calls back in.
+        passes();
+    }
 }
 
 /// Ends the loan when dropped.
-#[cfg(not(target_arch = "wasm32"))]
 struct TakeBack<'a>(&'a Shared);
 
-#[cfg(not(target_arch = "wasm32"))]
 impl Drop for TakeBack<'_> {
     fn drop(&mut self) {
         let mut state = self.0.lock();
@@ -348,8 +404,7 @@ pub(crate) fn expect_loan(loan: Res<Loan>) {
 pub(crate) fn request_next_loan(world: &mut World) {
     let wanted = {
         let mut state = world.resource::<Loan>().0.lock();
-        let changed = state.watches.changed(world);
-        state.notice.extend(changed);
+        state.notice_changes(world);
         !state.closed && (state.held || state.waiting || !state.notice.is_empty())
     };
     if wanted {

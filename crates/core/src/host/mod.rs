@@ -92,3 +92,5 @@ pub(crate) use native::spawn;
 mod web;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use web::spawn;
+#[cfg(target_arch = "wasm32")]
+pub use web::{lend_world, spawn_lending};

@@ -877,12 +877,11 @@ impl Plugin for ReactUiPlugin {
                 .init_resource::<crate::ecs::TypeScriptRegistry>()
                 .init_resource::<crate::frame_sync::ReactSyncStats>()
                 .add_systems(First, crate::ecs::loan::expect_loan)
-                .add_systems(Last, crate::ecs::loan::request_next_loan);
-            #[cfg(not(target_arch = "wasm32"))]
-            app.add_systems(
-                Update,
-                crate::ecs::lend_world.in_set(crate::frame_sync::ReactSyncSet),
-            );
+                .add_systems(Last, crate::ecs::loan::request_next_loan)
+                .add_systems(
+                    Update,
+                    crate::ecs::lend_world.in_set(crate::frame_sync::ReactSyncSet),
+                );
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(limit) = self.same_frame_commits

@@ -19,6 +19,8 @@ pub(crate) mod types;
 mod value;
 mod watch;
 
+#[cfg(target_arch = "wasm32")]
+pub use crate::host::lend_world;
 pub use loan::Loan;
 #[cfg(not(target_arch = "wasm32"))]
 pub use loan::lend_world;
