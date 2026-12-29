@@ -554,12 +554,20 @@ fn with_ecs_types(contents: String, registry: &crate::ecs::TypeScriptRegistry) -
             errors.join("\n  ")
         )
     });
+    let imported = contents.lines().any(|line| {
+        line.starts_with("import type ") && type_idents(line).contains(&"Entity".into())
+    });
+    let imports = if imported {
+        types.imports.replace(", type Entity", "")
+    } else {
+        types.imports
+    };
     // Imports go together, after the header.
     let at = contents.find("import ").unwrap_or(0);
     format!(
         "{}{}{}{}",
         &contents[..at],
-        types.imports,
+        imports,
         &contents[at..],
         types.body
     )
@@ -1031,6 +1039,38 @@ mod tests {
         assert!(ts.contains("    blur: CustomBlurParams;"), "{ts}");
         assert!(!ts.contains("    blur: BlurParams;"), "{ts}");
         assert_eq!(ts.matches("blur:").count(), 1, "{ts}");
+    }
+
+    /// An element's attribute and an ECS type may both need `Entity`, which can
+    /// only be imported once.
+    #[test]
+    fn entity_is_imported_once() {
+        use crate::ecs::{PropEntity, ReactEcsAppExt};
+        use crate::element::{Attribute, Element};
+        use crate::message::ReactAppExt;
+        use bevy::prelude::*;
+
+        #[derive(Component, Reflect)]
+        struct Target(Entity);
+
+        static OF: Attribute<PropEntity> = Attribute::new("of");
+        static PROBE: Element = Element {
+            attrs: &[&OF],
+            ..Element::new("probe")
+        };
+
+        let path = std::env::temp_dir().join(format!("bevy-react-once-{}.ts", std::process::id()));
+        let mut app = App::new();
+        app.add_react_element(&PROBE)
+            .register_typescript_component::<Target>();
+        app.export_react_typescript(&path).unwrap();
+        let ts = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(ts.contains("of?: Entity;"), "{ts}");
+        let imports = ts
+            .lines()
+            .filter(|line| line.starts_with("import ") && line.contains("Entity"));
+        assert_eq!(imports.count(), 1, "{ts}");
     }
 
     /// `register_typescript_*` types join the file, and the rest stays as it is.

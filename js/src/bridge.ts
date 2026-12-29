@@ -4,6 +4,9 @@
 
 import { BevyCanvasElement, recordDrawing } from "./canvas";
 import type { CanvasPainter, DrawCmd } from "./canvas";
+import { lending } from "./ecs/host";
+import { invalidate } from "./ecs/store";
+import { bigintProp } from "./ecs/values";
 import type { BevyElement, KeyboardEventData, KeyEvent } from "./jsx";
 
 // The whole Rust<->JS op surface, installed on `globalThis.__bevyHost` before
@@ -23,6 +26,9 @@ interface BevyHost {
    *  `op_flush` batch (dev builds with devtools; optional so a prod host may
    *  omit it). Called only when a bridge tap is installed. */
   op_take_decode_warnings?(): DecodeWarning[];
+  /** For a host that lends its `World` by calling into JS, where a promise
+   *  can't continue until JS returns: takes the place of `op_next_event`. */
+  op_ecs_on_message?(handle: (message: Outbound) => void): void;
 }
 
 /** Mirrors `bevy_react::diag::Warning`: one invalid style/prop value the
@@ -68,6 +74,9 @@ export type Outbound =
   | { t: "key"; event: string; path: number[]; value: KeyboardEventData }
   | { t: "response"; id: number; result: ResponseResult }
   | { t: "animationFinished"; id: number; token: number; finished: boolean }
+  // The app lends its `World`, and these cells have changed (`ecs/store.ts`),
+  // or JS asked for a pass.
+  | { t: "pause"; changed: number[] }
   | { t: "reload" };
 
 // Mirrors `protocol::ResponseResult` (internally tagged with `status`).
@@ -276,8 +285,8 @@ export function __installBridgeTap(tap: BridgeTap | null): void {
 // cost of a host-side object walk (serde_v8 / serde_wasm_bindgen pay per-property
 // API traffic for every key of every op). `JSON.stringify` drops `undefined`
 // props and `null`s NaN/Infinity, exactly like the object walk treated them;
-// nothing in an `Op` is a BigInt (a bigint prop crosses as a number — see
-// `serializePropInto`). Rust decodes synchronously as part of this call; a
+// a BigInt nested in a prop makes it throw, and only then is it done again with a
+// replacer. Rust decodes synchronously as part of this call; a
 // structurally malformed op throws a TypeError HERE and the whole batch is lost
 // (Bevy never sees it) — callers sending hand-built ops (devtools edits) must
 // flush them in isolation inside try/catch so an invalid value can never eat
@@ -288,7 +297,7 @@ export function flushRaw(batch: Op[], devtools = false): void {
   const t0 = nowMs();
   // The flag crosses the bridge with the ops, so Rust can attribute the apply
   // (devtools batch-stats skip the panel's own commits — no self-observation).
-  ops.op_flush(JSON.stringify(batch), devtools);
+  ops.op_flush(stringify(batch), devtools);
   (
     globalThis as { __bevyReactFlush?: { ms: number; ops: number } }
   ).__bevyReactFlush = {
@@ -299,6 +308,16 @@ export function flushRaw(batch: Op[], devtools = false): void {
   // the tap is null and the op is never called (and may not even exist).
   if (bridgeTap)
     bridgeTap.flush(batch, devtools, ops.op_take_decode_warnings?.());
+}
+
+function stringify(batch: Op[]): string {
+  try {
+    return JSON.stringify(batch);
+  } catch {
+    return JSON.stringify(batch, (_key, value: unknown) =>
+      typeof value === "bigint" ? bigintProp(value) : value,
+    );
+  }
 }
 
 // Flush the ops accumulated during the current commit. `devtools` is true when
@@ -506,8 +525,8 @@ export function registerHandlers(
 // prop is wire-visible: a handler closure becomes `true`; a `<canvas>`'s
 // `draw` painter is recorded into its display list (the one kind-aware value —
 // `canvas.ts` is the documented exception to the generic wire); a bigint
-// crosses as a number (the wire is JSON, which has none — lossless below
-// 2^53, e.g. an `<anchor entity>`'s `Entity::to_bits()`); any other function,
+// crosses as a number, e.g. an `<anchor entity>`'s `Entity::to_bits()`, or as a
+// string past 2^53 (see `bigintProp`); any other function,
 // `undefined`, `children` and `ref` never cross.
 function serializePropInto(
   out: SerializedProps,
@@ -526,7 +545,7 @@ function serializePropInto(
     }
     return false;
   }
-  out[key] = typeof value === "bigint" ? Number(value) : value;
+  out[key] = typeof value === "bigint" ? bigintProp(value) : value;
   return true;
 }
 
@@ -806,15 +825,14 @@ export async function runEventLoop(
       bridgeTap.wrapEnd(nowMs() - t0);
     }
   };
-  for (;;) {
-    const msg = await ops.op_next_event();
-    if (msg == null) break; // shutdown
+  const handleMessage = (msg: Outbound): void => {
     // The single Bevy→JS drain: every outbound message passes the tap here,
     // before routing (so the devtools log sees events even with no listener).
     if (bridgeTap) bridgeTap.outbound(msg);
     switch (msg.t) {
-      case "reload":
-        return; // runtime is being rebuilt
+      case "pause":
+        timedWrap(() => invalidate(msg.changed));
+        break;
       case "uiEvent": {
         const fn = handlers.get(msg.event.id)?.[msg.event.kind];
         if (fn) {
@@ -835,7 +853,11 @@ export async function runEventLoop(
         // replay — the surface was cleared), whether or not a user handler
         // is registered (Rust sends it unconditionally).
         if (msg.event === "resize" && canvasSizes.has(msg.id)) {
-          handleCanvasResize(msg.id, msg.payload as CanvasSize);
+          const replay = () =>
+            handleCanvasResize(msg.id, msg.payload as CanvasSize);
+          // A painter may read the `World`, which takes a pass.
+          if (lending) timedWrap(replay);
+          else replay();
         }
         const fn = handlers.get(msg.id)?.[msg.event];
         if (fn) {
@@ -908,5 +930,18 @@ export async function runEventLoop(
         break;
       }
     }
+  };
+  if (lending && ops.op_ecs_on_message) {
+    ops.op_ecs_on_message(handleMessage);
+    return;
+  }
+  for (;;) {
+    const msg = await ops.op_next_event();
+    if (msg == null) break; // shutdown
+    if (msg.t === "reload") {
+      if (bridgeTap) bridgeTap.outbound(msg);
+      return; // runtime is being rebuilt
+    }
+    handleMessage(msg);
   }
 }

@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use bevy::reflect::{FromReflect, Typed};
 
 pub(crate) mod loan;
+mod prop;
 mod queue;
 pub(crate) mod types;
 mod value;
@@ -21,6 +22,7 @@ mod watch;
 pub use loan::Loan;
 #[cfg(not(target_arch = "wasm32"))]
 pub use loan::lend_world;
+pub use prop::PropEntity;
 pub(crate) use value::TypeScriptRegistry;
 use value::Use;
 

@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 import { reset, runEventLoop } from "./bridge";
+import { lending } from "./ecs/host";
+import { hold, runPass } from "./ecs/pass";
 import { flushSync, render } from "./renderer";
 
 interface HmrApi {
@@ -36,16 +38,29 @@ export async function mount(element: ReactNode): Promise<void> {
     // swallowed rejection that skips the re-park below — the JS event loop would
     // then go idle and the JS thread would exit (UI freezes, no further reloads).
     // Catch it, surface it, and fall through to re-park regardless.
-    try {
-      hmr.applyUpdate();
-    } catch (e) {
-      console.error("[js] fast refresh error:", e);
-    }
+    inPass(() => {
+      try {
+        hmr.applyUpdate();
+      } catch (e) {
+        console.error("[js] fast refresh error:", e);
+      }
+    });
   } else {
     if (hmr) hmr.mounted = true;
-    reset();
-    render(element);
+    inPass(() => {
+      reset();
+      render(element);
+    });
   }
 
-  await runEventLoop(flushSync);
+  await runEventLoop(
+    lending ? (handler) => runPass(handler, flushSync) : flushSync,
+  );
+}
+
+/** Runs `work` at once, or in the next pass if the app lends its `World`: a
+ *  render may read it. */
+function inPass(work: () => void): void {
+  if (lending) hold(work);
+  else work();
 }

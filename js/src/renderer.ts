@@ -23,6 +23,9 @@ import {
   serializeProps,
 } from "./bridge";
 import { installDevtools, noteOwner } from "./devtools";
+import { withHeldScheduler } from "./ecs/hold-scheduler";
+import { lending, pass } from "./ecs/host";
+import { hold } from "./ecs/pass";
 import { setupRefreshRuntime } from "./hmr";
 import type { BevyElement } from "./jsx";
 
@@ -102,9 +105,10 @@ const hostConfig: Reconciler.HostConfig<
   cancelTimeout: (handle: number) => clearTimeout(handle),
   // Let React drain non-flushSync updates on the microtask queue (the isolate
   // provides `queueMicrotask`); otherwise every such update detours through
-  // React's Scheduler and the `setTimeout(_, 0)` polyfill.
+  // React's Scheduler and the `setTimeout(_, 0)` polyfill. An app that lends its
+  // `World` renders only in passes.
   supportsMicrotasks: true,
-  scheduleMicrotask: (fn: () => void) => queueMicrotask(fn),
+  scheduleMicrotask: lending ? hold : (fn: () => void) => queueMicrotask(fn),
 
   // Track whether we're inside a `<text>`, so a nested `<text>` becomes a span,
   // an `<image>` an inline box, and bare strings inheriting `TextSpan` runs
@@ -319,7 +323,8 @@ const hostConfig: Reconciler.HostConfig<
   getInstanceFromScope: () => null,
 };
 
-const reconciler = Reconciler(hostConfig);
+// The scheduler loads here, not with the import above.
+const reconciler = withHeldScheduler(() => Reconciler(hostConfig));
 
 // Register the reconciler with the devtools global hook. This is what gives the
 // react-refresh runtime a `scheduleRefresh` handler for our renderer; without
@@ -334,8 +339,13 @@ if (DEV) {
   });
 }
 
-/** Run `fn` and synchronously commit any state updates it triggers. */
+/** Run `fn` and synchronously commit any state updates it triggers. In an app
+ *  that lends its `World`, outside a pass, they are committed in the next. */
 export function flushSync(fn: () => void): void {
+  if (lending && !pass.running) {
+    fn();
+    return;
+  }
   // react-reconciler 0.33 renamed the instance method `flushSync` →
   // `flushSyncFromReconciler`.
   reconciler.flushSyncFromReconciler(fn);

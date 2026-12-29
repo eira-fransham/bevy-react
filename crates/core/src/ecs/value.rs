@@ -30,7 +30,7 @@ use serde_json::Value;
 use super::TypeScriptValue;
 
 /// Starts a string that stands for something else.
-const MARK: char = '\u{1}';
+pub(crate) const MARK: char = '\u{1}';
 
 pub(crate) type ReadFn = for<'w> fn(EntityRef<'w>) -> Option<&'w dyn PartialReflect>;
 /// Gives an event or a message to the world, or says why it can't.
