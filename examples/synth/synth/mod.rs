@@ -1,11 +1,11 @@
-//! The patch, audible. React sends what the patch is made of (`synth.set`:
-//! the modules, their knobs, the cables, the transport) whenever that
-//! changes — never on a move — and this module resolves it into a running
+//! The patch, audible. Whenever what the patch is made of changes (its
+//! modules, their knobs, the wires, the transport, but never where a module
+//! is), this module resolves it into a running
 //! order and hands it to the audio thread, where [`engine`] plays it one
 //! sample at a time. The audio thread picks up the latest patch at the top
 //! of each block without ever waiting for the main thread, and tells it
 //! where its transport is: the sound is the clock the step lights and the
-//! wires' pulses show ([`Transport`]).
+//! wires' pulses show ([`Playhead`]).
 
 mod drums;
 mod effects;
@@ -21,45 +21,17 @@ use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 // `std`'s panics on the web.
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
+use bevy_react::ReactEcsAppExt;
 use bevy_react::animations::{AnimationSet, SharedId, SharedValues};
-use bevy_react::{ReactAppExt, react_message};
-use serde::Deserialize;
-use ts_rs::TS;
 
-use engine::{Engine, INS, Kind, OUTS, Patch, RATE, SLOTS, Spec};
+use crate::graph::{Leaving, Module, Transport, Wire};
+use engine::{Engine, INS, Kind, OUTS, Params, Patch, RATE, SLOTS, Spec};
 
-/// One end of a cable: a module and the index of its socket.
-#[derive(Deserialize, TS, Clone, Debug)]
-pub struct Jack {
-    pub node: String,
-    pub port: u32,
-}
-
-/// A cable, from an output to an input.
-#[derive(Deserialize, TS, Clone, Debug)]
-pub struct Cable {
-    pub from: Jack,
-    pub to: Jack,
-}
-
-#[derive(Deserialize, TS, Clone, Debug)]
-pub struct Module {
-    pub id: String,
-    pub kind: Kind,
-    /// The catalog's params by name; the engine reads the ones it knows.
-    pub params: HashMap<String, f32>,
-}
-
-/// React → Bevy: what the patch is made of.
-#[react_message(name = "synth.set")]
-pub struct SetSynth {
-    pub modules: Vec<Module>,
-    pub cables: Vec<Cable>,
-    pub playing: bool,
-    pub bpm: f32,
-    /// The shared value React's step lights read (its `steps.id`): Bevy
-    /// drives it from the sound.
-    pub lights: u32,
+/// Drive this shared value of the UI's from the sound: its step lights read
+/// it.
+#[derive(Event, Reflect, Clone, Debug)]
+pub struct DriveLights {
+    pub value: u32,
 }
 
 /// Frames rendered per block: the audio thread checks for a new patch this
@@ -89,11 +61,11 @@ struct Rendered {
 #[derive(Resource, Clone, Default)]
 struct Heard(Arc<Mutex<Option<Rendered>>>);
 
-/// The transport as the screen shows it — React's step lights (the shared
-/// value `lights`) and the wires' pulses: where the sound is, or with no
-/// sound (`--shoot`) a clock of its own.
+/// The transport as the screen shows it — the UI's step lights and the
+/// wires' pulses: where the sound is, or with no sound (`--shoot`) a clock of
+/// its own.
 #[derive(Resource, Default)]
-pub struct Transport {
+pub struct Playhead {
     /// Eighth notes into the two-bar loop.
     pub steps: f32,
     playing: bool,
@@ -114,7 +86,9 @@ impl Plugin for SynthPlugin {
         app.add_audio_source::<Live>()
             .insert_resource(Post(mailbox.clone()))
             .insert_resource(heard.clone())
-            .init_resource::<Transport>()
+            .init_resource::<Playhead>()
+            .add_observer(drive_lights)
+            .add_systems(PostUpdate, post.run_if(patch_changed))
             .add_systems(
                 Update,
                 show_transport
@@ -134,26 +108,43 @@ impl Plugin for SynthPlugin {
 }
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_handler(on_set);
+    app.register_react_event::<DriveLights>();
 }
 
-fn on_set(set: On<SetSynth>, post: Res<Post>, mut transport: ResMut<Transport>) {
-    let ev = set.event();
+fn drive_lights(drive: On<DriveLights>, mut playhead: ResMut<Playhead>) {
+    playhead.lights = Some(drive.value);
+}
+
+/// What changes the sound: a knob, a card on its way out, a wire.
+type PatchChange = Or<(Changed<Module>, Added<Leaving>, Changed<Wire>)>;
+
+fn patch_changed(
+    changed: Query<(), PatchChange>,
+    modules: RemovedComponents<Module>,
+    wires: RemovedComponents<Wire>,
+    transport: Res<Transport>,
+) -> bool {
+    !changed.is_empty() || !modules.is_empty() || !wires.is_empty() || transport.is_changed()
+}
+
+/// Hand the patch to the audio thread.
+fn post(
+    modules: Query<(Entity, &Module), Without<Leaving>>,
+    wires: Query<&Wire>,
+    transport: Res<Transport>,
+    post: Res<Post>,
+    mut playhead: ResMut<Playhead>,
+) {
     // The screen's own clock restarts with the sound's (on play and on a
     // new tempo); it shows only while nothing is heard.
-    if ev.playing && (!transport.playing || ev.bpm != transport.bpm) {
-        transport.steps = 0.0;
+    if transport.playing && (!playhead.playing || transport.bpm != playhead.bpm) {
+        playhead.steps = 0.0;
     }
-    transport.playing = ev.playing;
-    transport.bpm = ev.bpm;
-    transport.lights = Some(ev.lights);
-    let patch = Arc::new(resolve(ev));
-    debug!(
-        "synth: {} modules, {} cables, playing {}",
-        patch.modules.len(),
-        set.event().cables.len(),
-        patch.playing
-    );
+    playhead.playing = transport.playing;
+    playhead.bpm = transport.bpm;
+    let modules: Vec<_> = modules.iter().map(|(id, module)| (id, *module)).collect();
+    let wires: Vec<_> = wires.iter().copied().collect();
+    let patch = Arc::new(resolve(&modules, &wires, &transport));
     let mut mailbox = post.0.lock().unwrap();
     *mailbox = (mailbox.0 + 1, patch);
 }
@@ -176,12 +167,12 @@ fn heard_steps(r: &Rendered, now: Instant) -> f32 {
 fn show_transport(
     time: Res<Time>,
     heard: Res<Heard>,
-    mut transport: ResMut<Transport>,
+    mut playhead: ResMut<Playhead>,
     mut values: ResMut<SharedValues>,
 ) {
     let now = Instant::now();
     let rendered = heard.0.lock().ok().and_then(|r| *r);
-    let t = &mut *transport;
+    let t = &mut *playhead;
     match rendered.filter(|r| now.saturating_duration_since(r.at) < Duration::from_millis(500)) {
         Some(r) => t.steps = heard_steps(&r, now),
         None if t.playing => {
@@ -196,32 +187,28 @@ fn show_transport(
     }
 }
 
-/// The message as the engine runs it: params in slots, cables as indexes,
+/// The patch as the engine runs it: knobs in slots, wires as indexes,
 /// modules upstream first. What is left of a feedback loop runs in any
-/// order and reads its sources' previous sample. A cable to or from a
-/// socket a module doesn't have is dropped.
-fn resolve(set: &SetSynth) -> Patch {
-    let index: HashMap<&str, usize> = set
-        .modules
+/// order and reads its sources' previous sample.
+fn resolve(modules: &[(Entity, Module)], wires: &[Wire], transport: &Transport) -> Patch {
+    let index: HashMap<Entity, usize> = modules
         .iter()
         .enumerate()
-        .map(|(i, m)| (m.id.as_str(), i))
+        .map(|(i, (id, _))| (*id, i))
         .collect();
-    let mut inputs = vec![[None; INS]; set.modules.len()];
+    let mut inputs = vec![[None; INS]; modules.len()];
     let mut wiring = Vec::new();
-    for cable in &set.cables {
-        let (Some(&from), Some(&to)) = (
-            index.get(cable.from.node.as_str()),
-            index.get(cable.to.node.as_str()),
-        ) else {
+    for Wire { from, to, .. } in wires {
+        let (Some(&source), Some(&target)) = (index.get(&from.module), index.get(&to.module))
+        else {
             continue;
         };
-        let port = cable.from.port as usize;
-        if let Some(slot) = inputs[to].get_mut(cable.to.port as usize)
+        let port = from.port as usize;
+        if let Some(slot) = inputs[target].get_mut(to.port as usize)
             && port < OUTS
         {
-            *slot = Some((from, port));
-            wiring.push((&cable.from.node, port, &cable.to.node, cable.to.port));
+            *slot = Some((source, port));
+            wiring.push((from.module, port, to.module, to.port));
         }
     }
     wiring.sort();
@@ -229,7 +216,7 @@ fn resolve(set: &SetSynth) -> Patch {
     wiring.hash(&mut hasher);
 
     // Kahn's algorithm over "feeds".
-    let n = set.modules.len();
+    let n = modules.len();
     let mut waiting: Vec<usize> = inputs
         .iter()
         .map(|ins| ins.iter().flatten().count())
@@ -267,14 +254,11 @@ fn resolve(set: &SetSynth) -> Patch {
     let modules = order
         .iter()
         .map(|&i| {
-            let m = &set.modules[i];
-            let mut params = [0.0; SLOTS];
-            for (slot, name) in params.iter_mut().zip(m.kind.params()) {
-                *slot = m.params.get(*name).copied().unwrap_or(0.0);
-            }
+            let (id, module) = &modules[i];
+            let (kind, params) = module.slots();
             Spec {
-                id: m.id.clone(),
-                kind: m.kind,
+                id: *id,
+                kind,
                 params,
                 inputs: inputs[i].map(|src| src.map(|(from, port)| (rank[from], port))),
             }
@@ -282,9 +266,66 @@ fn resolve(set: &SetSynth) -> Patch {
         .collect();
     Patch {
         modules,
-        playing: set.playing,
-        bpm: set.bpm,
+        playing: transport.playing,
+        bpm: transport.bpm,
         wiring: hasher.finish(),
+    }
+}
+
+impl Module {
+    /// Its kind and its knobs, in the order the engine reads them.
+    fn slots(self) -> (Kind, Params) {
+        fn first<const N: usize>(kind: Kind, knobs: [f32; N]) -> (Kind, Params) {
+            let mut slots = [0.0; SLOTS];
+            slots[..N].copy_from_slice(&knobs);
+            (kind, slots)
+        }
+        match self {
+            Self::Clock { div, swing } => first(Kind::Clock, [div as f32, swing]),
+            Self::Sequencer { steps, mask } => {
+                let mut slots = [mask as f32; SLOTS];
+                slots[..steps.len()].copy_from_slice(&steps);
+                (Kind::Sequencer, slots)
+            }
+            Self::Beat { lanes } => first(Kind::Beat, lanes.map(|lane| lane as f32)),
+            Self::Oscillator {
+                wave,
+                tune,
+                level,
+                detune,
+            } => first(Kind::Oscillator, [wave as f32, tune, level, detune]),
+            Self::Noise { color, level } => first(Kind::Noise, [color as f32, level]),
+            Self::Lfo { shape, rate, depth } => first(Kind::Lfo, [shape as f32, rate, depth]),
+            Self::Drum {
+                voice,
+                tune,
+                decay,
+                level,
+            } => first(Kind::Drum, [voice as f32, tune, decay, level]),
+            Self::Envelope {
+                attack,
+                decay,
+                sustain,
+                release,
+            } => first(Kind::Envelope, [attack, decay, sustain, release]),
+            Self::Filter {
+                mode,
+                cutoff,
+                res,
+                sweep,
+            } => first(Kind::Filter, [mode as f32, cutoff, res, sweep]),
+            Self::Vca { gain, curve } => first(Kind::Vca, [gain, curve as f32]),
+            Self::Glide { time } => first(Kind::Glide, [time]),
+            Self::Mixer { levels } => first(Kind::Mixer, levels),
+            Self::Delay {
+                time,
+                feedback,
+                mix,
+                sync,
+            } => first(Kind::Delay, [time, feedback, mix, sync as u8 as f32]),
+            Self::Reverb { size, damp, mix } => first(Kind::Reverb, [size, damp, mix]),
+            Self::Output { volume } => first(Kind::Output, [volume]),
+        }
     }
 }
 
@@ -385,55 +426,66 @@ impl Source for Voice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::{Signal, Socket};
 
-    fn module(id: &str, kind: Kind) -> Module {
-        Module {
-            id: id.into(),
-            kind,
-            params: HashMap::new(),
+    fn wire(from: Entity, to: Entity, port: u32) -> Wire {
+        let socket = |module, output, port| Socket {
+            module,
+            output,
+            port,
+        };
+        Wire {
+            from: socket(from, true, 0),
+            to: socket(to, false, port),
+            signal: Signal::Audio,
         }
     }
 
-    fn cable(from: &str, to: &str, port: u32) -> Cable {
-        Cable {
-            from: Jack {
-                node: from.into(),
-                port: 0,
-            },
-            to: Jack {
-                node: to.into(),
-                port,
-            },
-        }
-    }
-
-    /// Sources run before what they feed, whatever order React lists them
+    /// Sources run before what they feed, whatever order the modules come
     /// in, and a feedback loop still places every module once.
     #[test]
     fn upstream_runs_first() {
-        let patch = resolve(&SetSynth {
-            modules: vec![
-                module("out", Kind::Output),
-                module("mix", Kind::Mixer),
-                module("dly", Kind::Delay),
-                module("osc", Kind::Oscillator),
+        let mut world = World::new();
+        let [out, mix, dly, osc] = [(); 4].map(|()| world.spawn_empty().id());
+        let patch = resolve(
+            &[
+                (out, Module::Output { volume: 1.0 }),
+                (mix, Module::Mixer { levels: [1.0; 4] }),
+                (
+                    dly,
+                    Module::Delay {
+                        time: 0.5,
+                        feedback: 0.5,
+                        mix: 0.5,
+                        sync: false,
+                    },
+                ),
+                (
+                    osc,
+                    Module::Oscillator {
+                        wave: 0,
+                        tune: 0.5,
+                        level: 1.0,
+                        detune: 0.0,
+                    },
+                ),
             ],
-            cables: vec![
-                cable("osc", "mix", 0),
-                cable("dly", "mix", 1),
-                cable("mix", "dly", 0),
-                cable("mix", "out", 0),
+            &[
+                wire(osc, mix, 0),
+                wire(dly, mix, 1),
+                wire(mix, dly, 0),
+                wire(mix, out, 0),
             ],
-            playing: true,
-            bpm: 120.0,
-            lights: 0,
-        });
-        let ids: Vec<&str> = patch.modules.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids.len(), 4);
-        let at = |id| ids.iter().position(|i| *i == id).unwrap();
-        assert!(at("osc") < at("mix") && at("mix") < at("out"));
+            &Transport {
+                playing: true,
+                bpm: 120.0,
+            },
+        );
+        assert_eq!(patch.modules.len(), 4);
+        let at = |id| patch.modules.iter().position(|m| m.id == id).unwrap();
+        assert!(at(osc) < at(mix) && at(mix) < at(out));
         // The output's input points at the mixer's new place.
-        assert_eq!(patch.modules[at("out")].inputs[0], Some((at("mix"), 0)));
+        assert_eq!(patch.modules[at(out)].inputs[0], Some((at(mix), 0)));
     }
 
     /// The lights show where the sound is heard: the device's period after
@@ -486,50 +538,5 @@ mod tests {
             r.steps,
             r.lag
         );
-    }
-
-    /// Every module the catalog lists runs here, reading the params the
-    /// catalog gives it, by name.
-    #[test]
-    fn params_match_the_catalog() {
-        let ts = include_str!("../ui/src/graph/catalog.ts");
-        let mut lines = ts
-            .split("export const KINDS = {")
-            .nth(1)
-            .and_then(|rest| rest.split("} satisfies").next())
-            .unwrap()
-            .lines();
-        let (mut kind, mut seen) = (None, 0);
-        while let Some(line) = lines.next() {
-            if let Some(name) = line.strip_prefix("  ").and_then(|l| l.strip_suffix(": {"))
-                && !name.starts_with(' ')
-            {
-                let named = serde_json::from_str::<Kind>(&format!("\"{name}\""));
-                kind = Some(named.unwrap_or_else(|_| panic!("the engine has no {name:?}")));
-            }
-            let Some(rest) = line.trim_start().strip_prefix("params: {") else {
-                continue;
-            };
-            let mut body = rest.to_string();
-            while !body.contains('}') {
-                body += lines.next().unwrap();
-            }
-            let mut keys: Vec<&str> = body
-                .split('}')
-                .next()
-                .unwrap()
-                .split(',')
-                .filter_map(|pair| pair.split(':').next())
-                .map(str::trim)
-                .filter(|key| !key.is_empty())
-                .collect();
-            let kind = kind.unwrap();
-            let mut want = kind.params().to_vec();
-            keys.sort_unstable();
-            want.sort_unstable();
-            assert_eq!(keys, want, "{kind:?}");
-            seen += 1;
-        }
-        assert!(seen > 0, "no kinds found in catalog.ts");
     }
 }

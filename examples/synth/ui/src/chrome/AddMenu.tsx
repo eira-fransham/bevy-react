@@ -1,37 +1,42 @@
 import { useEffect, useState } from "react";
-import { interpolate, useSharedValue, withSpring } from "bevy-react";
-import { bevy } from "../bevy";
-import { CATEGORIES, type Category, type Kind, KINDS } from "../graph/catalog";
+import {
+  interpolate,
+  KeyDown,
+  trigger,
+  UiSize,
+  useMessage,
+  useResource,
+  useSharedValue,
+  withSpring,
+} from "bevy-react";
+import { CloseAddMenu, Pulled } from "../bevy";
+import {
+  CATEGORIES,
+  type Category,
+  type Kind,
+  KINDS,
+  kind,
+} from "../graph/catalog";
+import type { Vec } from "../graph/model";
 import { Icon } from "../graph/NodeCard";
-import { useLatest, useWindowSize } from "../hooks";
 import { C, alpha, glass } from "../theme";
 
 const WIDTH = 240;
 const ITEM = 34;
 const HEAD = 22;
 
-/** Whether a menu is open: the app's single-key shortcuts step aside while
- *  it takes typing. */
-let open = 0;
-export const menuOpen = () => open > 0;
-
 /** The Add menu: every module, or only those a dropped wire fits. Typing
- *  filters, Enter takes the first, Escape closes (the canvas). */
+ *  filters, Enter takes the first, Escape closes (the app). */
 export function AddMenu({
-  x,
-  y,
-  accepts,
+  at: [x, y],
   onPick,
-  onClose,
 }: {
-  x: number;
-  y: number;
-  accepts?: (k: Kind) => boolean;
+  at: Vec;
   onPick: (k: Kind) => void;
-  onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const size = useWindowSize();
+  const [width, windowHeight] = useResource(UiSize);
+  const pull = useResource(Pulled);
   const t = useSharedValue(0);
   useEffect(() => {
     t.value = withSpring(1, { stiffness: 420, damping: 28 });
@@ -39,36 +44,30 @@ export function AddMenu({
 
   const kinds = (Object.keys(KINDS) as Kind[]).filter(
     (k) =>
-      (!accepts || accepts(k)) &&
+      (!pull ||
+        (pull.from.output ? kind(k).inputs : kind(k).outputs).some(
+          (port) => port.signal === pull.signal,
+        )) &&
       KINDS[k].title.toLowerCase().includes(query.toLowerCase()),
   );
   const groups = (Object.keys(CATEGORIES) as Category[])
     .map((c) => [c, kinds.filter((k) => KINDS[k].category === c)] as const)
     .filter(([, ks]) => ks.length);
 
-  const latest = useLatest({ kinds, onPick, onClose });
-  useEffect(() => {
-    open++;
-    const off = bevy.on("keyDown", (e) => {
-      const { kinds, onPick, onClose } = latest.current;
-      if (e.key === "Backspace") setQuery((q) => q.slice(0, -1));
-      else if (e.key === "Enter") {
-        if (kinds[0]) onPick(kinds[0]);
-        else onClose();
-      } else if (e.text && /^[\w ]$/.test(e.text) && !e.ctrlKey) {
-        setQuery((q) => q + e.text);
-      }
-    });
-    return () => {
-      open--;
-      off();
-    };
-  }, [latest]);
+  useMessage(KeyDown, (e) => {
+    if (e.key === "Backspace") setQuery((q) => q.slice(0, -1));
+    else if (e.key === "Enter") {
+      if (kinds[0]) onPick(kinds[0]);
+      else trigger(CloseAddMenu);
+    } else if (e.text && /^[\w ]$/.test(e.text) && !e.ctrlKey) {
+      setQuery((q) => q + e.text);
+    }
+  });
 
   const height =
     44 + groups.reduce((h, [, ks]) => h + HEAD + ks.length * ITEM, 0);
-  const left = Math.max(8, Math.min(x, size.width - WIDTH - 8));
-  const top = Math.max(8, Math.min(y, size.height - height - 8));
+  const left = Math.max(8, Math.min(x, width - WIDTH - 8));
+  const top = Math.max(8, Math.min(y, windowHeight - height - 8));
 
   return (
     <node
@@ -105,7 +104,7 @@ export function AddMenu({
           size={14}
         />
         <text style={{ fontSize: 12, color: query ? C.text : C.faint }}>
-          {query || (accepts ? "Plug into…" : "Add a module…")}
+          {query || (pull ? "Plug into…" : "Add a module…")}
         </text>
       </node>
       {groups.map(([c, ks]) => (

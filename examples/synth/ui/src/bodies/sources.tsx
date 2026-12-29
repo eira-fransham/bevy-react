@@ -12,8 +12,8 @@ const WAVES = [
   (p: number) => 1 - 4 * Math.abs(p - 0.5),
 ];
 
-export function Oscillator({ node, set, color }: BodyProps) {
-  const { wave, tune, level, detune } = node.params;
+export function Oscillator({ module, set, color }: BodyProps<"oscillator">) {
+  const { wave, tune, level, detune } = module;
   const semis = Math.round(tune * 24 - 12);
   return (
     <Col>
@@ -27,21 +27,21 @@ export function Oscillator({ node, set, color }: BodyProps) {
       <Tabs
         options={["SIN", "SAW", "SQR", "TRI"]}
         value={wave}
-        onChange={(i) => set("wave", i)}
+        onChange={(i) => set({ wave: i })}
         color={color}
       />
       <Row gap={18}>
         <Knob
           name="TUNE"
           value={tune}
-          onChange={(v) => set("tune", v)}
+          onChange={(v) => set({ tune: v })}
           color={color}
           show={() => `${semis > 0 ? "+" : ""}${semis}`}
         />
         <Knob
           name="DETUNE"
           value={detune}
-          onChange={(v) => set("detune", v)}
+          onChange={(v) => set({ detune: v })}
           color={color}
           // Cents each way (`Osc::step` in `synth/voices.rs`).
           show={(v) => `${Math.round(v * v * 35)}c`}
@@ -49,7 +49,7 @@ export function Oscillator({ node, set, color }: BodyProps) {
         <Knob
           name="LEVEL"
           value={level}
-          onChange={(v) => set("level", v)}
+          onChange={(v) => set({ level: v })}
           color={color}
           show={pct}
         />
@@ -58,8 +58,8 @@ export function Oscillator({ node, set, color }: BodyProps) {
   );
 }
 
-export function Noise({ node, set, color }: BodyProps) {
-  const { color: tint, level } = node.params;
+export function Noise({ module, set, color }: BodyProps<"noise">) {
+  const { color: tint, level } = module;
   // Fewer, smoother points the darker the noise.
   const points = [48, 18, 8][tint];
   const noise = (p: number) => {
@@ -84,14 +84,14 @@ export function Noise({ node, set, color }: BodyProps) {
       <Tabs
         options={["WHITE", "PINK", "BROWN"]}
         value={tint}
-        onChange={(i) => set("color", i)}
+        onChange={(i) => set({ color: i })}
         color={color}
       />
       <Row gap={18}>
         <Knob
           name="LEVEL"
           value={level}
-          onChange={(v) => set("level", v)}
+          onChange={(v) => set({ level: v })}
           color={color}
           show={pct}
         />
@@ -110,8 +110,8 @@ export function Noise({ node, set, color }: BodyProps) {
 /** The LFO's rate in Hz: 0.02 to 20, logarithmic (`Lfo::step`). */
 const hz = (rate: number) => 0.02 * 1000 ** rate;
 
-export function Lfo({ node, set, color }: BodyProps) {
-  const { shape, rate, depth } = node.params;
+export function Lfo({ module, set, color }: BodyProps<"lfo">) {
+  const { shape, rate, depth } = module;
   const scale = 0.25 + 0.75 * depth;
   // Random steps hold a level a cycle each: four of them across the scope.
   const steps = [0.6, -0.8, 0.2, -0.3].map(
@@ -137,14 +137,14 @@ export function Lfo({ node, set, color }: BodyProps) {
       <Tabs
         options={["SIN", "TRI", "SQR", "S&H"]}
         value={shape}
-        onChange={(i) => set("shape", i)}
+        onChange={(i) => set({ shape: i })}
         color={color}
       />
       <Row gap={22}>
         <Knob
           name="RATE"
           value={rate}
-          onChange={(v) => set("rate", v)}
+          onChange={(v) => set({ rate: v })}
           color={color}
           show={(v) => {
             const f = hz(v);
@@ -154,7 +154,7 @@ export function Lfo({ node, set, color }: BodyProps) {
         <Knob
           name="DEPTH"
           value={depth}
-          onChange={(v) => set("depth", v)}
+          onChange={(v) => set({ depth: v })}
           color={color}
           show={pct}
         />

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { C, SIGNAL, alpha, r } from "../theme";
 import { Knob, Tabs, rand, stepLight } from "../widgets";
-import { type BodyProps, Col, Row, pct } from "./kit";
+import { type BodyProps, Col, Row, pct, replaced } from "./kit";
 
 /** The drum machine: the beat's grid of hits and the drum voice. */
 
@@ -11,11 +11,11 @@ const LANES = ["A", "B", "C", "D"];
  *  its sixteenth, 0..31). */
 const sixteenth = (i: number) => (j: number) => (j % 16 === i ? 1 : 0);
 
-export function Beat({ node, set, color, steps }: BodyProps) {
+export function Beat({ module, set, color, steps }: BodyProps<"beat">) {
   return (
     <Col gap={5}>
       {LANES.map((name, lane) => {
-        const mask = node.params[`k${lane}`];
+        const mask = module.lanes[lane];
         return (
           <Lane key={name} name={name}>
             {(i) => {
@@ -26,7 +26,11 @@ export function Beat({ node, set, color, steps }: BodyProps) {
                   on={on}
                   downbeat={i % 4 === 0}
                   color={color}
-                  onClick={() => set(`k${lane}`, mask ^ (1 << i))}
+                  onClick={() =>
+                    set({
+                      lanes: replaced(module.lanes, lane, mask ^ (1 << i)),
+                    })
+                  }
                   glow={on ? stepLight(steps, sixteenth(i), 0, 2) : null}
                 />
               );
@@ -157,22 +161,22 @@ const PITCH = [
   (v: number) => `${(9 * 2 ** (v - 0.5)).toFixed(1)}k`,
 ];
 
-export function Drum({ node, set, color }: BodyProps) {
-  const { voice, tune, decay, level } = node.params;
+export function Drum({ module, set, color }: BodyProps<"drum">) {
+  const { voice, tune, decay, level } = module;
   return (
     <Col>
       <Hit voice={voice} decay={decay} level={level} />
       <Tabs
         options={VOICES}
         value={voice}
-        onChange={(i) => set("voice", i)}
+        onChange={(i) => set({ voice: i })}
         color={color}
       />
       <Row gap={16}>
         <Knob
           name="TUNE"
           value={tune}
-          onChange={(v) => set("tune", v)}
+          onChange={(v) => set({ tune: v })}
           color={color}
           size={32}
           show={PITCH[voice]}
@@ -180,7 +184,7 @@ export function Drum({ node, set, color }: BodyProps) {
         <Knob
           name="DECAY"
           value={decay}
-          onChange={(v) => set("decay", v)}
+          onChange={(v) => set({ decay: v })}
           color={color}
           size={32}
           show={(v) => `${Math.round(DECAYS[voice](v) * 1000)}ms`}
@@ -188,7 +192,7 @@ export function Drum({ node, set, color }: BodyProps) {
         <Knob
           name="LEVEL"
           value={level}
-          onChange={(v) => set("level", v)}
+          onChange={(v) => set({ level: v })}
           color={color}
           size={32}
           show={pct}

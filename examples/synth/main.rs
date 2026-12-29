@@ -1,9 +1,11 @@
 //! **Synth** — a node graph editor for a modular synth, built with
 //! bevy-react: patch the modules together and hear it.
 //!
-//!   * React owns the patch (`ui/src/graph/`): nodes, sockets, knobs, the
-//!     palette, menus and every gesture.
-//!   * Bevy owns what moves between them: the wires (`wires/`) — cables with
+//!   * Bevy owns the patch (`graph.rs`): each module and each wire is an
+//!     entity.
+//!   * React draws it from those entities (`ui/src/graph/`): cards, sockets,
+//!     knobs, the palette, menus and every gesture.
+//!   * Bevy owns what moves between the cards: the wires (`wires/`) — cables with
 //!     a little physics, drawn under the UI by one shader with the dotted
 //!     backdrop, signals flowing along them — the view's glide (`view.rs`),
 //!     which keeps text crisp at any zoom, and the sound (`synth/`), the
@@ -14,6 +16,8 @@
 //!   npm install && npm run build -w synth
 //!   cargo run -p synth
 
+mod graph;
+mod menu;
 mod shoot;
 mod spotlight;
 mod synth;
@@ -78,11 +82,14 @@ fn build_app(window: Window, shoot: bool) -> App {
     }))
     .add_plugins(ReactPlugins.set(react))
     .add_plugins((
+        graph::GraphPlugin,
+        menu::MenuPlugin,
         view::ViewPlugin,
         wires::WiresPlugin,
         spotlight::SpotlightPlugin,
         synth::SynthPlugin { audible: !shoot },
     ));
+    shoot::register_bindings(&mut app);
     app
 }
 
@@ -91,8 +98,9 @@ fn build_app(window: Window, shoot: bool) -> App {
 /// calls its own `register_bindings` in `build`).
 fn register_bindings(app: &mut App) {
     ReactPlugins::register_bindings(app);
+    graph::register_bindings(app);
     view::register_bindings(app);
-    wires::register_bindings(app);
+    menu::register_bindings(app);
     spotlight::register_bindings(app);
     synth::register_bindings(app);
     shoot::register_bindings(app);

@@ -56,25 +56,25 @@ function trace(w: number, h: number, f: (x: number) => number, n = 64) {
   return d;
 }
 
-export function Envelope({ node, set, color, steps }: BodyProps) {
-  const { a, d, s, r: rel } = node.params;
+export function Envelope({ module, set, color, steps }: BodyProps<"envelope">) {
+  const { attack, decay, sustain, release } = module;
   const W = 220;
   const H = 50;
   const top = 5;
   const floor = H - 3;
   const quarter = W / 4;
-  const x1 = 2 + a * quarter;
-  const x2 = x1 + 6 + d * quarter;
-  const ys = floor - s * (floor - top);
+  const x1 = 2 + attack * quarter;
+  const x2 = x1 + 6 + decay * quarter;
+  const ys = floor - sustain * (floor - top);
   const x3 = x2 + quarter * 0.8;
-  const x4 = Math.min(W - 2, x3 + 6 + rel * quarter);
+  const x4 = Math.min(W - 2, x3 + 6 + release * quarter);
   const line = `M2 ${floor} L${x1} ${top} Q${x1 + (x2 - x1) * 0.3} ${ys} ${x2} ${ys} L${x3} ${ys} Q${x3 + (x4 - x3) * 0.3} ${floor} ${x4} ${floor}`;
-  const knobs: [string, string][] = [
-    ["a", "ATK"],
-    ["d", "DEC"],
-    ["s", "SUS"],
-    ["r", "REL"],
-  ];
+  const knobs = [
+    ["attack", "ATK"],
+    ["decay", "DEC"],
+    ["sustain", "SUS"],
+    ["release", "REL"],
+  ] as const;
   return (
     <Col>
       <node
@@ -120,8 +120,8 @@ export function Envelope({ node, set, color, steps }: BodyProps) {
           <Knob
             key={key}
             name={name}
-            value={node.params[key]}
-            onChange={(v) => set(key, v)}
+            value={module[key]}
+            onChange={(v) => set({ [key]: v })}
             color={color}
             size={30}
           />
@@ -131,8 +131,8 @@ export function Envelope({ node, set, color, steps }: BodyProps) {
   );
 }
 
-export function Filter({ node, set, color }: BodyProps) {
-  const { mode, cutoff, res, mod } = node.params;
+export function Filter({ module, set, color }: BodyProps<"filter">) {
+  const { mode, cutoff, res, sweep } = module;
   const W = 212;
   const H = 50;
   // The resonant peak grows with Q (0.5 to 25, as the engine maps it).
@@ -162,28 +162,28 @@ export function Filter({ node, set, color }: BodyProps) {
       <Tabs
         options={["LOW", "BAND", "HIGH"]}
         value={mode}
-        onChange={(i) => set("mode", i)}
+        onChange={(i) => set({ mode: i })}
         color={color}
       />
       <Row gap={18}>
         <Knob
           name="CUTOFF"
           value={cutoff}
-          onChange={(v) => set("cutoff", v)}
+          onChange={(v) => set({ cutoff: v })}
           color={color}
           show={(v) => `${Math.round(20 * 1000 ** v)}`}
         />
         <Knob
           name="RES"
           value={res}
-          onChange={(v) => set("res", v)}
+          onChange={(v) => set({ res: v })}
           color={color}
           show={pct}
         />
         <Knob
           name="MOD"
-          value={mod}
-          onChange={(v) => set("mod", v)}
+          value={sweep}
+          onChange={(v) => set({ sweep: v })}
           color={color}
           // How far the `cutoff` input opens it, octaves.
           show={(v) => `${(v * 6).toFixed(1)}`}
@@ -193,8 +193,8 @@ export function Filter({ node, set, color }: BodyProps) {
   );
 }
 
-export function Vca({ node, set, color }: BodyProps) {
-  const { gain, curve } = node.params;
+export function Vca({ module, set, color }: BodyProps<"vca">) {
+  const { gain, curve } = module;
   const line = trace(188, 44, (x) => (curve ? x ** 3 : x) * gain);
   return (
     <Col>
@@ -204,14 +204,14 @@ export function Vca({ node, set, color }: BodyProps) {
           <Tabs
             options={["LIN", "EXP"]}
             value={curve}
-            onChange={(i) => set("curve", i)}
+            onChange={(i) => set({ curve: i })}
             color={color}
           />
         </node>
         <Knob
           name="GAIN"
           value={gain}
-          onChange={(v) => set("gain", v)}
+          onChange={(v) => set({ gain: v })}
           color={color}
           size={34}
           show={pct}
@@ -224,8 +224,8 @@ export function Vca({ node, set, color }: BodyProps) {
 /** The glide's time constant, seconds (`Dsp::Glide` in `synth/engine.rs`). */
 const slew = (time: number) => 0.001 + time * time * 0.5;
 
-export function Glide({ node, set, color }: BodyProps) {
-  const { time } = node.params;
+export function Glide({ module, set, color }: BodyProps<"glide">) {
+  const { time } = module;
   const W = 176;
   const H = 40;
   // Five notes a fifth of a second each: the steps as played, and slewed.
@@ -256,7 +256,7 @@ export function Glide({ node, set, color }: BodyProps) {
         <Knob
           name="TIME"
           value={time}
-          onChange={(v) => set("time", v)}
+          onChange={(v) => set({ time: v })}
           color={color}
           size={34}
           show={(v) => `${Math.round(slew(v) * 1000)}ms`}

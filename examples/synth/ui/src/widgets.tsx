@@ -2,22 +2,19 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import {
   cancelAnimation,
   interpolate,
+  useResource,
   useSharedValue,
   withRepeat,
   withTiming,
   type SharedValue,
 } from "bevy-react";
+import { Transport } from "./bevy";
 import { C, FONT_MONO, alpha, r } from "./theme";
 
-/** The transport, shared by every module: `steps` runs 0 → 16 over two
- *  bars of eighth notes while playing (Bevy drives it; the wires' gate
- *  pulses keep the same time), `spin` turns the selection rings. */
-export type Live = {
-  playing: boolean;
-  bpm: number;
-  steps: SharedValue;
-  spin: SharedValue;
-};
+/** What every module moves with: `steps` runs 0 → 16 over two bars of eighth
+ *  notes while playing (Bevy drives it; the wires' gate pulses keep the same
+ *  time), `spin` turns the selection rings. */
+export type Live = { steps: SharedValue; spin: SharedValue };
 export const LiveContext = createContext<Live>(null!);
 export const useLive = () => useContext(LiveContext);
 
@@ -263,7 +260,7 @@ export function Scope({
   width: number;
   height?: number;
 }) {
-  const { playing } = useLive();
+  const { playing } = useResource(Transport);
   const zoom = useContext(ZoomContext);
   const t = useSharedValue(0);
   useEffect(() => {

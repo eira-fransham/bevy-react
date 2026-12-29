@@ -1,9 +1,15 @@
 import { useRef } from "react";
-import type { PointerEventData } from "bevy-react";
-import type { WindowSize } from "../bevy";
+import {
+  Entity,
+  UiSize,
+  useQuery,
+  useResource,
+  With,
+  type PointerEventData,
+} from "bevy-react";
+import { Selected, View, Wire } from "../bevy";
 import { CATEGORIES, kind } from "../graph/catalog";
-import { type Graph, bounds, live, nodeBox } from "../graph/model";
-import type { View } from "../graph/Canvas";
+import { bounds, cardBox, setView, useCards } from "../graph/model";
 import { C, alpha, glass } from "../theme";
 
 const W = 208;
@@ -13,26 +19,23 @@ const H = 132;
  *  svg in world coordinates — the modules, their wires, the view's outline —
  *  framed by its `viewBox`, so a pan or a zoom changes the frame and the
  *  outline, not every module. */
-export function Minimap({
-  graph,
-  view,
-  size,
-  onCenter,
-}: {
-  graph: Graph;
-  view: View;
-  size: WindowSize;
-  /** Center the view on a world point; `glide` ms. */
-  onCenter: (x: number, y: number, glide: number) => void;
-}) {
-  const nodes = live(graph);
+export function Minimap() {
+  const { pan, zoom } = useResource(View);
+  const [width, height] = useResource(UiSize);
+  const selected = useQuery(Entity, With(Selected)).all();
+  const wired = useQuery(Wire).all();
+  const cards = useCards().map(([entity, { kind }, place]) => ({
+    entity,
+    kind,
+    box: cardBox(kind, place),
+  }));
   const seen = {
-    x: -view.x / view.zoom,
-    y: -view.y / view.zoom,
-    w: size.width / view.zoom,
-    h: size.height / view.zoom,
+    x: -pan[0] / zoom,
+    y: -pan[1] / zoom,
+    w: width / zoom,
+    h: height / zoom,
   };
-  const b = bounds(nodes) ?? seen;
+  const b = bounds(cards.map((c) => c.box)) ?? seen;
   const pad = 80;
   const x0 = Math.min(b.x, seen.x) - pad;
   const y0 = Math.min(b.y, seen.y) - pad;
@@ -48,15 +51,17 @@ export function Minimap({
   const frozen = useRef<{ s: number; ox: number; oy: number } | null>(null);
   const fly = (e: PointerEventData, glide: number) => {
     const m = frozen.current ?? { s, ox, oy };
-    onCenter((e.x * W - m.ox) / m.s, (e.y * H - m.oy) / m.s, glide);
+    const x = (e.x * W - m.ox) / m.s;
+    const y = (e.y * H - m.oy) / m.s;
+    setView(width / 2 - x * zoom, height / 2 - y * zoom, zoom, glide);
   };
 
   let wires = "";
-  for (const l of graph.links) {
-    const a = graph.nodes[l.from.node];
-    const z = graph.nodes[l.to.node];
+  for (const { from, to } of wired) {
+    const a = cards.find((c) => c.entity === from.module)?.box;
+    const z = cards.find((c) => c.entity === to.module)?.box;
     if (!a || !z) continue;
-    const [ax, ay] = [a.x + kind(a.kind).width, a.y + 50];
+    const [ax, ay] = [a.x + a.w, a.y + 50];
     const [zx, zy] = [z.x, z.y + 50];
     const mid = Math.round((ax + zx) / 2);
     wires += `M${ax} ${ay}C${mid} ${ay} ${mid} ${zy} ${zx} ${zy}`;
@@ -100,21 +105,19 @@ export function Minimap({
           stroke={alpha("#ffffff", 0.22)}
           strokeWidth={px}
         />
-        {nodes.map((n) => {
-          const r = nodeBox(n);
-          const color = CATEGORIES[kind(n.kind).category].color;
-          const sel = graph.selected.includes(n.id);
+        {cards.map(({ entity, kind: k, box }) => {
+          const color = CATEGORIES[kind(k).category].color;
           return (
             <rect
-              key={n.id}
-              x={r.x}
-              y={r.y}
-              width={r.w}
-              height={r.h}
+              key={entity}
+              x={box.x}
+              y={box.y}
+              width={box.w}
+              height={box.h}
               // World units: about 2 map px, and it never changes with the
               // frame.
               rx={30}
-              fill={alpha(color, sel ? 0.9 : 0.45)}
+              fill={alpha(color, selected.includes(entity) ? 0.9 : 0.45)}
             />
           );
         })}

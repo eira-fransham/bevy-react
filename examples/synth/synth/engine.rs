@@ -7,8 +7,7 @@
 
 use std::sync::Arc;
 
-use serde::Deserialize;
-use ts_rs::TS;
+use bevy::prelude::Entity;
 
 use super::drums::Drum;
 use super::effects::{Delay, Plate};
@@ -34,9 +33,8 @@ const MASTER: f32 = 1.6;
 
 pub type Params = [f32; SLOTS];
 
-/// The modules, as `KINDS` names them in `ui/src/graph/catalog.ts`.
-#[derive(Deserialize, TS, Clone, Copy, PartialEq, Eq, Debug)]
-#[serde(rename_all = "lowercase")]
+/// What a module does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Clock,
     Sequencer,
@@ -55,33 +53,10 @@ pub enum Kind {
     Output,
 }
 
-impl Kind {
-    /// The params the engine reads, in slot order (the catalog's names).
-    pub fn params(self) -> &'static [&'static str] {
-        match self {
-            Kind::Clock => &["div", "swing"],
-            Kind::Sequencer => &["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "mask"],
-            Kind::Beat => &["k0", "k1", "k2", "k3"],
-            Kind::Oscillator => &["wave", "tune", "level", "detune"],
-            Kind::Noise => &["color", "level"],
-            Kind::Lfo => &["shape", "rate", "depth"],
-            Kind::Drum => &["voice", "tune", "decay", "level"],
-            Kind::Envelope => &["a", "d", "s", "r"],
-            Kind::Filter => &["mode", "cutoff", "res", "mod"],
-            Kind::Vca => &["gain", "curve"],
-            Kind::Glide => &["time"],
-            Kind::Mixer => &["l0", "l1", "l2", "l3"],
-            Kind::Delay => &["time", "feedback", "mix", "sync"],
-            Kind::Reverb => &["size", "damp", "mix"],
-            Kind::Output => &["volume"],
-        }
-    }
-}
-
 /// A module ready to run: wiring resolved to indexes on the main thread.
 #[derive(Clone, Debug)]
 pub struct Spec {
-    pub id: String,
+    pub id: Entity,
     pub kind: Kind,
     pub params: Params,
     /// Each input's source: (index in [`Patch::modules`], output port).
@@ -107,7 +82,7 @@ pub struct Ctx {
 }
 
 struct Module {
-    id: String,
+    id: Entity,
     kind: Kind,
     target: Params,
     /// `target`, glided (the continuous knobs read this).
@@ -141,7 +116,9 @@ impl Module {
         // Any non-zero seed, different per module.
         let mut rng = Rng(spec
             .id
-            .bytes()
+            .to_bits()
+            .to_le_bytes()
+            .into_iter()
             .fold(0x9e37_79b9_u32, |h, b| h.rotate_left(5) ^ b as u32)
             | 1);
         let dsp = match spec.kind {
@@ -162,7 +139,7 @@ impl Module {
             Kind::Output => Dsp::Output,
         };
         Self {
-            id: spec.id.clone(),
+            id: spec.id,
             kind: spec.kind,
             target: spec.params,
             params: spec.params,
@@ -172,8 +149,8 @@ impl Module {
         }
     }
 
-    /// One sample: inputs in, outputs out. Each kind's params are its
-    /// `Kind::params` in slot order; discrete ones (tabs, masks) read the
+    /// One sample: inputs in, outputs out. Each kind's params are in the
+    /// order of `graph::Module::slots`; discrete ones (tabs, masks) read the
     /// target, continuous ones the glided value. `clock` is the division and
     /// swing of the clock feeding input 0, if a clock does.
     fn step(&mut self, ins: [f32; INS], ctx: &Ctx, clock: Option<(f32, f32)>) -> [f32; OUTS] {

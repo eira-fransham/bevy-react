@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { bevy } from "../bevy";
+import { useState } from "react";
+import { KeyDown, useMessage } from "bevy-react";
 import { Icon } from "../graph/NodeCard";
 import { C, FONT_MONO, SIGNAL, alpha, glass } from "../theme";
 
@@ -19,12 +19,9 @@ export function Presets({
   const [open, setOpen] = useState(false);
   const step = (by: number) =>
     onChange((value + by + presets.length) % presets.length);
-  useEffect(() => {
-    if (!open) return;
-    return bevy.on("keyDown", (e) => {
-      if (e.key === "Escape") setOpen(false);
-    });
-  }, [open]);
+  useMessage(KeyDown, (e) => {
+    if (e.key === "Escape") setOpen(false);
+  });
   return (
     <node style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
       <Arrow d="M15 6l-6 6 6 6" onClick={() => step(-1)} />

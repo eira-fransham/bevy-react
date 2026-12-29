@@ -20,8 +20,7 @@ quickjs = ["bevy-react/quickjs"]
 bevy = { workspace = true, features = ["default"] }
 # `<svg>` for the node previews and knobs; devtools for F12.
 bevy-react = { workspace = true, features = ["svg", "devtools"] }
-# For the nested payload types (`Wire`, `Drag`) the macros don't derive
-# themselves.
+# For the `spotlight` style's value.
 serde = { workspace = true }
 ts-rs = { workspace = true }
 

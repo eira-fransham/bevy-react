@@ -7,7 +7,9 @@ import { Clock, Sequencer } from "./rhythm";
 import { Envelope, Filter, Glide, Vca } from "./shapers";
 import { Lfo, Noise, Oscillator } from "./sources";
 
-export const BODIES: Record<Kind, (p: BodyProps) => ReactNode> = {
+export const BODIES: {
+  [K in Kind]: (p: BodyProps<K>) => ReactNode;
+} = {
   clock: Clock,
   sequencer: Sequencer,
   beat: Beat,

@@ -1,9 +1,12 @@
-import type { Kind as EngineKind, Signal } from "../bevy";
+import type { Module, Signal } from "../bevy";
 
 /** The modular synth's modules: every kind, its sockets and the knobs it
- *  starts with. Bevy plays them (`synth/` in Rust): the kinds are the
- *  engine's (`satisfies` below), the params its slots by name (a Rust test
- *  reads this file). */
+ *  starts with. Bevy plays them (`synth/` in Rust). */
+
+export type Kind = Module["kind"];
+
+/** A module of one kind, with its knobs. */
+export type Of<K extends Kind> = Extract<Module, { kind: K }>;
 
 export type Category = "timing" | "source" | "shaper" | "effect" | "output";
 
@@ -29,7 +32,8 @@ export type KindDef = {
   /** Card width and the body's height under the socket rows, world px. */
   width: number;
   body: number;
-  params: Record<string, number>;
+  /** A new one, as it starts. */
+  start: Module;
 };
 
 const port = (name: string, signal: Signal): Port => ({ name, signal });
@@ -44,7 +48,7 @@ export const KINDS = {
     outputs: [port("pulse", "gate")],
     width: 220,
     body: 78,
-    params: { div: 1, swing: 0 },
+    start: { kind: "clock", div: 1, swing: 0 },
   },
   sequencer: {
     title: "Sequencer",
@@ -55,15 +59,9 @@ export const KINDS = {
     outputs: [port("pitch", "cv"), port("gate", "gate")],
     width: 272,
     body: 96,
-    params: {
-      p0: 0.3,
-      p1: 0.55,
-      p2: 0.3,
-      p3: 0.8,
-      p4: 0.45,
-      p5: 0.3,
-      p6: 0.65,
-      p7: 0.95,
+    start: {
+      kind: "sequencer",
+      steps: [0.3, 0.55, 0.3, 0.8, 0.45, 0.3, 0.65, 0.95],
       mask: 0b11011011,
     },
   },
@@ -83,7 +81,7 @@ export const KINDS = {
     body: 108,
     // A bar per lane, bit `i` the `i`-th sixteenth: four on the floor,
     // a backbeat, off-beat eighths.
-    params: { k0: 0x1111, k1: 0x1010, k2: 0x4444, k3: 0 },
+    start: { kind: "beat", lanes: [0x1111, 0x1010, 0x4444, 0] },
   },
   oscillator: {
     title: "Oscillator",
@@ -94,7 +92,7 @@ export const KINDS = {
     outputs: [port("out", "audio")],
     width: 236,
     body: 150,
-    params: { wave: 1, tune: 0.5, level: 0.8, detune: 0 },
+    start: { kind: "oscillator", wave: 1, tune: 0.5, level: 0.8, detune: 0 },
   },
   noise: {
     title: "Noise",
@@ -105,7 +103,7 @@ export const KINDS = {
     outputs: [port("out", "audio")],
     width: 212,
     body: 146,
-    params: { color: 1, level: 0.5 },
+    start: { kind: "noise", color: 1, level: 0.5 },
   },
   lfo: {
     title: "LFO",
@@ -116,7 +114,7 @@ export const KINDS = {
     outputs: [port("out", "cv")],
     width: 212,
     body: 150,
-    params: { shape: 0, rate: 0.55, depth: 0.6 },
+    start: { kind: "lfo", shape: 0, rate: 0.55, depth: 0.6 },
   },
   drum: {
     title: "Drum",
@@ -127,7 +125,7 @@ export const KINDS = {
     outputs: [port("out", "audio")],
     width: 236,
     body: 140,
-    params: { voice: 0, tune: 0.4, decay: 0.4, level: 0.8 },
+    start: { kind: "drum", voice: 0, tune: 0.4, decay: 0.4, level: 0.8 },
   },
   envelope: {
     title: "Envelope",
@@ -138,7 +136,13 @@ export const KINDS = {
     outputs: [port("env", "cv")],
     width: 244,
     body: 132,
-    params: { a: 0.12, d: 0.35, s: 0.55, r: 0.45 },
+    start: {
+      kind: "envelope",
+      attack: 0.12,
+      decay: 0.35,
+      sustain: 0.55,
+      release: 0.45,
+    },
   },
   filter: {
     title: "Filter",
@@ -149,7 +153,7 @@ export const KINDS = {
     outputs: [port("out", "audio")],
     width: 236,
     body: 156,
-    params: { mode: 0, cutoff: 0.55, res: 0.4, mod: 0.6 },
+    start: { kind: "filter", mode: 0, cutoff: 0.55, res: 0.4, sweep: 0.6 },
   },
   vca: {
     title: "VCA",
@@ -160,7 +164,7 @@ export const KINDS = {
     outputs: [port("out", "audio")],
     width: 212,
     body: 120,
-    params: { gain: 0.8, curve: 0 },
+    start: { kind: "vca", gain: 0.8, curve: 0 },
   },
   glide: {
     title: "Glide",
@@ -171,7 +175,7 @@ export const KINDS = {
     outputs: [port("out", "cv")],
     width: 200,
     body: 112,
-    params: { time: 0.3 },
+    start: { kind: "glide", time: 0.3 },
   },
   mixer: {
     title: "Mixer",
@@ -187,7 +191,7 @@ export const KINDS = {
     outputs: [port("mix", "audio")],
     width: 220,
     body: 112,
-    params: { l0: 0.8, l1: 0.6, l2: 0.6, l3: 0.6 },
+    start: { kind: "mixer", levels: [0.8, 0.6, 0.6, 0.6] },
   },
   delay: {
     title: "Delay",
@@ -198,7 +202,7 @@ export const KINDS = {
     outputs: [port("out", "audio")],
     width: 236,
     body: 154,
-    params: { time: 0.4, feedback: 0.45, mix: 0.3, sync: 1 },
+    start: { kind: "delay", time: 0.4, feedback: 0.45, mix: 0.3, sync: true },
   },
   reverb: {
     title: "Reverb",
@@ -209,7 +213,7 @@ export const KINDS = {
     outputs: [port("left", "audio"), port("right", "audio")],
     width: 236,
     body: 116,
-    params: { size: 0.6, damp: 0.4, mix: 0.3 },
+    start: { kind: "reverb", size: 0.6, damp: 0.4, mix: 0.3 },
   },
   output: {
     title: "Output",
@@ -220,11 +224,9 @@ export const KINDS = {
     outputs: [],
     width: 224,
     body: 132,
-    params: { volume: 0.7 },
+    start: { kind: "output", volume: 0.7 },
   },
-} satisfies Record<EngineKind, KindDef>;
-
-export type Kind = keyof typeof KINDS;
+} satisfies Record<Kind, KindDef>;
 
 export const kind = (k: Kind): KindDef => KINDS[k];
 

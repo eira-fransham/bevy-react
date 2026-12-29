@@ -1,4 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
+import { useResource } from "bevy-react";
+import { Transport, View } from "../bevy";
+import { setTransport } from "../graph/model";
 import { Icon } from "../graph/NodeCard";
 import type { Preset } from "../graph/presets";
 import { C, FONT_MONO, SIGNAL, alpha, glass } from "../theme";
@@ -49,25 +52,17 @@ export function TopBar({
   presets,
   preset,
   onPreset,
-  playing,
-  onPlay,
-  bpm,
-  onBpm,
-  zoom,
   onArrange,
   onFit,
 }: {
   presets: Preset[];
   preset: number;
   onPreset: (i: number) => void;
-  playing: boolean;
-  onPlay: () => void;
-  bpm: number;
-  onBpm: (bpm: number) => void;
-  zoom: number;
   onArrange: () => void;
   onFit: () => void;
 }) {
+  const { playing, bpm } = useResource(Transport);
+  const { zoom } = useResource(View);
   return (
     <node
       style={{
@@ -102,8 +97,11 @@ export function TopBar({
         <Divider />
         <Presets presets={presets} value={preset} onChange={onPreset} />
         <Divider />
-        <Play playing={playing} onPlay={onPlay} />
-        <Tempo bpm={bpm} onBpm={onBpm} />
+        <Play
+          playing={playing}
+          onPlay={() => setTransport({ playing: !playing })}
+        />
+        <Tempo bpm={bpm} onBpm={(bpm) => setTransport({ bpm })} />
         <Divider />
         <Button
           icon="M4 6h6v4H4z M14 14h6v4h-6z M10 8h2v8h2"

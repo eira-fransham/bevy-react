@@ -8,7 +8,8 @@ fn spec(id: &str, kind: Kind, params: &[f32], inputs: &[Option<(usize, usize)>])
     let mut ins = [None; INS];
     ins[..inputs.len()].copy_from_slice(inputs);
     Spec {
-        id: id.into(),
+        // Any entity, different per name.
+        id: Entity::from_bits(id.bytes().fold(1, |bits, b| bits << 8 | b as u64)),
         kind,
         params: slots,
         inputs: ins,

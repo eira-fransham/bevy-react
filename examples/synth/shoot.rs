@@ -2,8 +2,8 @@
 //! renders the app into an offscreen image (independent of window focus or
 //! occlusion), plays the scripted actions, captures one PNG and exits.
 //!
-//! Actions are strings the React app interprets (`debug.act` — see
-//! `useDebug` in `ui/src/hooks.ts`). A few are Bevy's own and play input on
+//! Actions are strings the React app interprets (`useDebug` in
+//! `ui/src/hooks.ts`). A few are Bevy's own and play input on
 //! the capture: `ptr move <x> <y>`, `ptr press <button>` and
 //! `ptr release <button>` drive a pointer (logical px; button `0` left, `1`
 //! middle, `2` right), `key <Delete|Escape|Space|Shift|A> [down|up]` presses a
@@ -23,18 +23,16 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 use bevy::window::PrimaryWindow;
-use bevy_react::{ReactAppExt, ReactEvents, ReactNode, react_event};
+use bevy_react::{ReactEcsAppExt, ReactNode};
 
 use crate::wires::{MainCamera, WirePointer};
 
-/// Bevy → React: perform a scripted step (see the module docs).
-#[react_event(name = "debug.act")]
-pub struct Act {
-    pub action: String,
-}
+/// A scripted step for React to perform (see the module docs).
+#[derive(Message, Reflect)]
+struct Act(String);
 
 pub fn register_bindings(app: &mut App) {
-    app.add_react_event::<Act>();
+    app.register_react_message::<Act>();
 }
 
 pub struct ShootConfig {
@@ -241,7 +239,7 @@ fn drive(
     time: Res<Time>,
     mut shoot: ResMut<Shoot>,
     mounted: Query<(), With<ReactNode>>,
-    events: ReactEvents,
+    mut acts: MessageWriter<Act>,
     window: Single<Entity, With<PrimaryWindow>>,
     mut pointer: MessageWriter<PointerInput>,
     mut commands: Commands,
@@ -272,7 +270,7 @@ fn drive(
         }
         info!("shoot: {action} at {t:.2}s");
         if !play(&action, &mut shoot, *window, &mut pointer) {
-            events.send(&Act { action });
+            acts.write(Act(action));
         }
         shoot.next_step += 1;
     }

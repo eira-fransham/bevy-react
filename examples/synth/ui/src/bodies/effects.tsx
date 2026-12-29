@@ -2,11 +2,11 @@ import { useRef } from "react";
 import { interpolate } from "bevy-react";
 import { C, SIGNAL, alpha, r } from "../theme";
 import { Knob, Meter, STEPS, Tabs, clamp01, rand, stepLight } from "../widgets";
-import { type BodyProps, Col, Row, pct } from "./kit";
+import { type BodyProps, Col, Row, pct, replaced } from "./kit";
 
 /** The modules that move levels and space: mixer, delay, reverb, output. */
 
-export function Mixer({ node, set, color }: BodyProps) {
+export function Mixer({ module, set, color }: BodyProps<"mixer">) {
   return (
     <Row gap={12}>
       {[0, 1, 2, 3].map((i) => (
@@ -18,13 +18,13 @@ export function Mixer({ node, set, color }: BodyProps) {
             style={{ flexDirection: "row", gap: r(6), alignItems: "center" }}
           >
             <Fader
-              value={node.params[`l${i}`]}
-              onChange={(v) => set(`l${i}`, v)}
+              value={module.levels[i]}
+              onChange={(v) => set({ levels: replaced(module.levels, i, v) })}
               color={color}
             />
             <Meter
               seed={11 + i}
-              gain={node.params[`l${i}`]}
+              gain={module.levels[i]}
               color={SIGNAL.audio}
               height={68}
               width={6}
@@ -110,8 +110,8 @@ function Fader({
 /** A synced delay's note values (`NOTES` in `synth/effects.rs`). */
 const NOTES = ["1/16", "1/8", "1/8.", "1/4", "1/4.", "1/2"];
 
-export function Delay({ node, set, color, steps }: BodyProps) {
-  const { time, feedback, mix, sync } = node.params;
+export function Delay({ module, set, color, steps }: BodyProps<"delay">) {
+  const { time, feedback, mix, sync } = module;
   return (
     <Col>
       <node
@@ -148,15 +148,15 @@ export function Delay({ node, set, color, steps }: BodyProps) {
       </node>
       <Tabs
         options={["FREE", "SYNC"]}
-        value={sync}
-        onChange={(i) => set("sync", i)}
+        value={+sync}
+        onChange={(i) => set({ sync: i === 1 })}
         color={color}
       />
       <Row gap={14}>
         <Knob
           name="TIME"
           value={time}
-          onChange={(v) => set("time", v)}
+          onChange={(v) => set({ time: v })}
           color={color}
           size={32}
           show={(v) =>
@@ -166,7 +166,7 @@ export function Delay({ node, set, color, steps }: BodyProps) {
         <Knob
           name="FDBK"
           value={feedback}
-          onChange={(v) => set("feedback", v)}
+          onChange={(v) => set({ feedback: v })}
           color={color}
           size={32}
           show={pct}
@@ -174,7 +174,7 @@ export function Delay({ node, set, color, steps }: BodyProps) {
         <Knob
           name="MIX"
           value={mix}
-          onChange={(v) => set("mix", v)}
+          onChange={(v) => set({ mix: v })}
           color={color}
           size={32}
           show={pct}
@@ -187,8 +187,8 @@ export function Delay({ node, set, color, steps }: BodyProps) {
 /** Reflections per side in the reverb's picture. */
 const TAIL = 20;
 
-export function Reverb({ node, set, color, steps }: BodyProps) {
-  const { size, damp, mix } = node.params;
+export function Reverb({ module, set, color, steps }: BodyProps<"reverb">) {
+  const { size, damp, mix } = module;
   // On every beat a wash runs out across the reflections, left above the
   // line and right below: longer the bigger the plate, dimmer the damper.
   const wash = (k: number) => {
@@ -245,7 +245,7 @@ export function Reverb({ node, set, color, steps }: BodyProps) {
         <Knob
           name="SIZE"
           value={size}
-          onChange={(v) => set("size", v)}
+          onChange={(v) => set({ size: v })}
           color={color}
           size={32}
           show={pct}
@@ -253,7 +253,7 @@ export function Reverb({ node, set, color, steps }: BodyProps) {
         <Knob
           name="DAMP"
           value={damp}
-          onChange={(v) => set("damp", v)}
+          onChange={(v) => set({ damp: v })}
           color={color}
           size={32}
           show={pct}
@@ -261,7 +261,7 @@ export function Reverb({ node, set, color, steps }: BodyProps) {
         <Knob
           name="MIX"
           value={mix}
-          onChange={(v) => set("mix", v)}
+          onChange={(v) => set({ mix: v })}
           color={color}
           size={32}
           show={pct}
@@ -271,8 +271,8 @@ export function Reverb({ node, set, color, steps }: BodyProps) {
   );
 }
 
-export function Output({ node, set, color, steps }: BodyProps) {
-  const { volume } = node.params;
+export function Output({ module, set, color, steps }: BodyProps<"output">) {
+  const { volume } = module;
   // The cone kicks on every beat.
   const input: number[] = [];
   const output: number[] = [];
@@ -335,7 +335,7 @@ export function Output({ node, set, color, steps }: BodyProps) {
       <Knob
         name="VOLUME"
         value={volume}
-        onChange={(v) => set("volume", v)}
+        onChange={(v) => set({ volume: v })}
         color={color}
         show={pct}
       />

@@ -1,71 +1,54 @@
-import type { Signal } from "../bevy";
-import { type Kind, KINDS, cardHeight, kind } from "./catalog";
+import { Entity, trigger, useQuery, Without, world } from "bevy-react";
+import {
+  Leaving,
+  Module,
+  Place,
+  SetView,
+  Transport,
+  SetTransport,
+  View,
+  Wire,
+  type Signal,
+  type Socket,
+} from "../bevy";
+import { type Kind, cardHeight, kind } from "./catalog";
 
-/** The patch: React's state. Bevy only hears which sockets are wired
- *  (`patch.set`) and draws the wires itself. */
+/** Geometry and wiring rules of the patch, whose modules and wires are Bevy's
+ *  entities (`graph.rs`). */
 
-export type GraphNode = {
-  id: string;
-  kind: Kind;
-  /** Top-left, world px (logical px at zoom 1). */
-  x: number;
-  y: number;
-  params: Record<string, number>;
-  /** Stacking order among nodes: the last one pressed is on top. */
-  z: number;
-  /** Delay before the pop-in, ms. */
-  enter: number;
-  /** Shrinking away; removed once the animation ends. */
-  leaving?: boolean;
-};
-
-export type End = { node: string; port: number };
-/** Always from an output to an input. */
-export type Link = { id: string; from: End; to: End };
-
-export type Graph = {
-  nodes: Record<string, GraphNode>;
-  links: Link[];
-  selected: string[];
-  /** Id counter, and the top of the stacking order. */
-  seq: number;
-  top: number;
-};
-
-export type Side = "i" | "o";
-export type SocketRef = { node: string; side: Side; port: number };
+export type Vec = readonly [x: number, y: number];
 
 /** The named node a socket renders — what Bevy finds its position by. */
-export const socketName = (s: SocketRef) => `${s.node}:${s.side}${s.port}`;
+export const socketName = (s: Socket) =>
+  `${s.module}:${s.output ? "o" : "i"}${s.port}`;
 
-export function signalOf(g: Graph, s: SocketRef): Signal {
-  const d = kind(g.nodes[s.node].kind);
-  return (s.side === "o" ? d.outputs : d.inputs)[s.port].signal;
-}
+export const sameSocket = (a: Socket | null, b: Socket | null) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.module === b.module &&
+    a.output === b.output &&
+    a.port === b.port);
 
-/** Whether a wire pulled from `a` may plug into `b`. */
-export function canPlug(g: Graph, a: SocketRef, b: SocketRef): boolean {
-  return (
-    a.side !== b.side &&
-    a.node !== b.node &&
-    !!g.nodes[b.node] &&
-    !g.nodes[b.node].leaving &&
-    signalOf(g, a) === signalOf(g, b)
-  );
-}
+export const signalOf = (k: Kind, s: Socket): Signal =>
+  (s.output ? kind(k).outputs : kind(k).inputs)[s.port].signal;
+
+/** The modules that aren't on their way out. */
+const CARDS = [Entity, Module, Place] as const;
+export const useCards = () => useQuery(CARDS, Without(Leaving)).all();
+export const allCards = () => world.query(CARDS, Without(Leaving)).all();
 
 export type Box = { x: number; y: number; w: number; h: number };
 
-export const nodeBox = (n: GraphNode): Box => ({
-  x: n.x,
-  y: n.y,
-  w: kind(n.kind).width,
-  h: cardHeight(n.kind),
+export const cardBox = (k: Kind, [x, y]: Vec): Box => ({
+  x,
+  y,
+  w: kind(k).width,
+  h: cardHeight(k),
 });
 
-export function bounds(nodes: GraphNode[]): Box | null {
-  if (!nodes.length) return null;
-  const boxes = nodes.map(nodeBox);
+export function bounds(boxes: Box[]): Box | null {
+  if (!boxes.length) return null;
   const x = Math.min(...boxes.map((b) => b.x));
   const y = Math.min(...boxes.map((b) => b.y));
   const w = Math.max(...boxes.map((b) => b.x + b.w)) - x;
@@ -73,197 +56,83 @@ export function bounds(nodes: GraphNode[]): Box | null {
   return { x, y, w, h };
 }
 
-export const live = (g: Graph) =>
-  Object.values(g.nodes).filter((n) => !n.leaving);
-
-export const EMPTY: Graph = {
-  nodes: {},
-  links: [],
-  selected: [],
-  seq: 1,
-  top: 1,
-};
-
-export type Action =
-  | { type: "load"; graph: Graph }
-  | { type: "links"; links: Link[] }
-  | { type: "add"; kind: Kind; x: number; y: number; select?: boolean }
-  | { type: "move"; to: Record<string, { x: number; y: number }> }
-  | { type: "select"; ids: string[] }
-  | { type: "raise"; ids: string[] }
-  | { type: "delete"; ids: string[] }
-  | { type: "purge"; id: string }
-  | { type: "connect"; a: SocketRef; b: SocketRef }
-  | { type: "unplug"; id: string }
-  | { type: "param"; id: string; key: string; value: number }
-  | { type: "duplicate" };
-
-export function reduce(g: Graph, a: Action): Graph {
-  switch (a.type) {
-    case "load":
-      // Ids stay unique across loads.
-      return {
-        ...a.graph,
-        seq: Math.max(a.graph.seq, g.seq),
-        top: Math.max(a.graph.top, g.top),
-      };
-    case "links":
-      return { ...g, links: [...g.links, ...a.links] };
-    case "add": {
-      const id = `n${g.seq}`;
-      const node: GraphNode = {
-        id,
-        kind: a.kind,
-        x: Math.round(a.x),
-        y: Math.round(a.y),
-        params: { ...KINDS[a.kind].params },
-        z: g.top + 1,
-        enter: 0,
-      };
-      return {
-        ...g,
-        nodes: { ...g.nodes, [id]: node },
-        selected: a.select ? [id] : g.selected,
-        seq: g.seq + 1,
-        top: g.top + 1,
-      };
-    }
-    case "move": {
-      const nodes = { ...g.nodes };
-      for (const [id, p] of Object.entries(a.to)) {
-        if (nodes[id]) nodes[id] = { ...nodes[id], x: p.x, y: p.y };
-      }
-      return { ...g, nodes };
-    }
-    case "select":
-      return {
-        ...g,
-        selected: a.ids.filter((id) => g.nodes[id] && !g.nodes[id].leaving),
-      };
-    case "raise": {
-      const nodes = { ...g.nodes };
-      let top = g.top;
-      for (const id of a.ids) {
-        if (nodes[id]) nodes[id] = { ...nodes[id], z: ++top };
-      }
-      return { ...g, nodes, top };
-    }
-    case "delete": {
-      const gone = new Set(a.ids);
-      const nodes = { ...g.nodes };
-      for (const id of gone) {
-        if (nodes[id]) nodes[id] = { ...nodes[id], leaving: true };
-      }
-      return {
-        ...g,
-        nodes,
-        links: g.links.filter(
-          (l) => !gone.has(l.from.node) && !gone.has(l.to.node),
-        ),
-        selected: g.selected.filter((id) => !gone.has(id)),
-      };
-    }
-    case "purge": {
-      if (!g.nodes[a.id]?.leaving) return g;
-      const nodes = { ...g.nodes };
-      delete nodes[a.id];
-      return { ...g, nodes };
-    }
-    case "connect": {
-      if (!canPlug(g, a.a, a.b)) return g;
-      const [out, inp] = a.a.side === "o" ? [a.a, a.b] : [a.b, a.a];
-      const from = { node: out.node, port: out.port };
-      const to = { node: inp.node, port: inp.port };
-      // An input takes one wire: the new one replaces it.
-      const links = g.links.filter(
-        (l) => !(l.to.node === to.node && l.to.port === to.port),
-      );
-      links.push({ id: `w${g.seq}`, from, to });
-      return { ...g, links, seq: g.seq + 1 };
-    }
-    case "unplug":
-      return { ...g, links: g.links.filter((l) => l.id !== a.id) };
-    case "param": {
-      const n = g.nodes[a.id];
-      if (!n) return g;
-      const params = { ...n.params, [a.key]: a.value };
-      return { ...g, nodes: { ...g.nodes, [a.id]: { ...n, params } } };
-    }
-    case "duplicate": {
-      const copies: Record<string, string> = {};
-      const nodes = { ...g.nodes };
-      let seq = g.seq;
-      let top = g.top;
-      for (const id of g.selected) {
-        const n = g.nodes[id];
-        const copy = `n${seq++}`;
-        copies[id] = copy;
-        nodes[copy] = {
-          ...n,
-          id: copy,
-          x: n.x + 32,
-          y: n.y + 32,
-          z: ++top,
-          enter: 0,
-        };
-      }
-      // Wires between the copied nodes come along.
-      const links = [...g.links];
-      for (const l of g.links) {
-        if (copies[l.from.node] && copies[l.to.node]) {
-          links.push({
-            id: `w${seq++}`,
-            from: { node: copies[l.from.node], port: l.from.port },
-            to: { node: copies[l.to.node], port: l.to.port },
-          });
-        }
-      }
-      return { ...g, nodes, links, selected: Object.values(copies), seq, top };
-    }
-  }
+/** The cards that touch a box, by its corners in the graph. */
+export function cardsIn(a: Vec, b: Vec): Entity[] {
+  const [x0, x1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
+  const [y0, y1] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+  return allCards()
+    .filter(([, module, place]) => {
+      const r = cardBox(module.kind, place);
+      return r.x <= x1 && r.x + r.w >= x0 && r.y <= y1 && r.y + r.h >= y0;
+    })
+    .map(([entity]) => entity);
 }
+
+/** A window point (logical px) in the graph. */
+export function toGraph(x: number, y: number): Vec {
+  const { pan, zoom } = world.resource(View);
+  return [(x - pan[0]) / zoom, (y - pan[1]) / zoom];
+}
+
+export const setView = (x: number, y: number, zoom: number, glide: number) =>
+  trigger(SetView, { pan: [x, y], zoom, glide });
+
+export const setTransport = (change: Partial<Transport>) =>
+  trigger(SetTransport, { ...world.resource(Transport), ...change });
 
 const GAP_X = 64;
 const GAP_Y = 32;
 
-/** Lay the patch out left to right by how far each node is from a source,
- *  each column ordered by where its inputs come from. */
-export function arrange(g: Graph): Record<string, { x: number; y: number }> {
-  const nodes = live(g);
-  const depth: Record<string, number> = {};
-  const walk = (id: string, seen: Set<string>): number => {
-    if (depth[id] !== undefined) return depth[id];
+/** Lay modules out left to right by how far each is from a source, each
+ *  column ordered by where its inputs come from. */
+export function arrange<Id>(
+  modules: readonly { id: Id; kind: Kind; y: number }[],
+  wires: readonly { from: Id; to: Id }[],
+): Map<Id, Vec> {
+  const sources = (id: Id) =>
+    wires.filter((w) => w.to === id).map((w) => w.from);
+  const depth = new Map<Id, number>();
+  const walk = (id: Id, seen: Set<Id>): number => {
+    const known = depth.get(id);
+    if (known !== undefined) return known;
     if (seen.has(id)) return 0;
     seen.add(id);
-    const ups = g.links.filter((l) => l.to.node === id).map((l) => l.from.node);
-    const d = ups.length ? Math.max(...ups.map((u) => walk(u, seen) + 1)) : 0;
-    return (depth[id] = d);
+    const d = Math.max(0, ...sources(id).map((up) => walk(up, seen) + 1));
+    depth.set(id, d);
+    return d;
   };
-  for (const n of nodes) walk(n.id, new Set());
+  const columns: (typeof modules)[number][][] = [];
+  for (const m of modules) (columns[walk(m.id, new Set())] ??= []).push(m);
 
-  const columns: GraphNode[][] = [];
-  for (const n of nodes) (columns[depth[n.id]] ??= []).push(n);
-  const placed: Record<string, { x: number; y: number }> = {};
+  const placed = new Map<Id, Vec>();
   let x = 0;
   for (const column of columns.filter(Boolean)) {
-    // Barycenter: under the nodes that feed it, else where it was.
-    const key = (n: GraphNode) => {
-      const ups = g.links
-        .filter((l) => l.to.node === n.id && placed[l.from.node])
-        .map((l) => placed[l.from.node].y);
-      return ups.length ? ups.reduce((s, v) => s + v, 0) / ups.length : n.y;
+    // Barycenter: under the modules that feed it, else where it was.
+    const key = (m: (typeof modules)[number]) => {
+      const ups = sources(m.id).flatMap((up) => placed.get(up)?.[1] ?? []);
+      return ups.length ? ups.reduce((s, v) => s + v, 0) / ups.length : m.y;
     };
     column.sort((a, b) => key(a) - key(b));
     const height = column.reduce(
-      (s, n) => s + cardHeight(n.kind) + GAP_Y,
+      (s, m) => s + cardHeight(m.kind) + GAP_Y,
       -GAP_Y,
     );
     let y = -height / 2;
-    for (const n of column) {
-      placed[n.id] = { x, y };
-      y += cardHeight(n.kind) + GAP_Y;
+    for (const m of column) {
+      placed.set(m.id, [x, y]);
+      y += cardHeight(m.kind) + GAP_Y;
     }
-    x += Math.max(...column.map((n) => kind(n.kind).width)) + GAP_X;
+    x += Math.max(...column.map((m) => kind(m.kind).width)) + GAP_X;
   }
   return placed;
 }
+
+/** Where Arrange puts every card. */
+export const arranged = () =>
+  arrange(
+    allCards().map(([id, { kind }, [, y]]) => ({ id, kind, y })),
+    world
+      .query(Wire)
+      .all()
+      .map((w) => ({ from: w.from.module, to: w.to.module })),
+  );

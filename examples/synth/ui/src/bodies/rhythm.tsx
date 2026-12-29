@@ -1,13 +1,15 @@
 import { useRef } from "react";
+import { useResource } from "bevy-react";
+import { Transport } from "../bevy";
 import { C, FONT_MONO, alpha, r } from "../theme";
-import { Knob, Led, Tabs, clamp01, stepLight, useLive } from "../widgets";
-import { type BodyProps, Col, Row } from "./kit";
+import { Knob, Led, Tabs, clamp01, stepLight } from "../widgets";
+import { type BodyProps, Col, Row, replaced } from "./kit";
 
 /** The modules that keep time: the clock and the sequencer. */
 
-export function Clock({ node, set, color }: BodyProps) {
-  const { bpm } = useLive();
-  const { div, swing } = node.params;
+export function Clock({ module, set, color }: BodyProps<"clock">) {
+  const { bpm } = useResource(Transport);
+  const { div, swing } = module;
   return (
     <Row gap={12}>
       <Col gap={10}>
@@ -40,14 +42,14 @@ export function Clock({ node, set, color }: BodyProps) {
         <Tabs
           options={["1/4", "1/8", "1/16"]}
           value={div}
-          onChange={(i) => set("div", i)}
+          onChange={(i) => set({ div: i })}
           color={color}
         />
       </Col>
       <Knob
         name="SWING"
         value={swing}
-        onChange={(v) => set("swing", v)}
+        onChange={(v) => set({ swing: v })}
         color={color}
         size={30}
         // Where the late pulse lands between its pair, as drum machines say.
@@ -57,8 +59,13 @@ export function Clock({ node, set, color }: BodyProps) {
   );
 }
 
-export function Sequencer({ node, set, color, steps }: BodyProps) {
-  const mask = node.params.mask;
+export function Sequencer({
+  module,
+  set,
+  color,
+  steps,
+}: BodyProps<"sequencer">) {
+  const { steps: heights, mask } = module;
   return (
     <node
       style={{
@@ -83,13 +90,13 @@ export function Sequencer({ node, set, color, steps }: BodyProps) {
             }}
           >
             <Bar
-              value={node.params[`p${i}`]}
-              onChange={(v) => set(`p${i}`, v)}
+              value={heights[i]}
+              onChange={(v) => set({ steps: replaced(heights, i, v) })}
               color={on ? color : C.faint}
               glow={stepLight(steps, (j) => (on ? here(j) : 0), 0)}
             />
             <node
-              onClick={() => set("mask", mask ^ (1 << i))}
+              onClick={() => set({ mask: mask ^ (1 << i) })}
               style={{
                 width: r(16),
                 height: r(9),

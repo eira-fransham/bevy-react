@@ -1,89 +1,107 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, type ReactNode, useEffect, useRef } from "react";
 import {
+  Entity,
   interpolate,
+  trigger,
+  useComponent,
+  useHas,
+  useQuery,
+  useResource,
   useSharedValue,
   withDelay,
   withSequence,
   withSpring,
   withTiming,
+  world,
   type BevyStyle,
   type Gradient,
   type PointerEventData,
 } from "bevy-react";
+import {
+  Entrance,
+  Gone,
+  Leaving,
+  Module,
+  OpenAddMenu,
+  Place,
+  Plug,
+  Pulled,
+  Selected,
+  SetPulled,
+  Stack,
+  Turn,
+  Unplug,
+  Wire,
+  type Signal,
+  type Socket,
+} from "../bevy";
 import { BODIES } from "../bodies";
+import type { BodyProps } from "../bodies/kit";
 import { C, SIGNAL, alpha, r } from "../theme";
 import { Led, useLive } from "../widgets";
 import {
   BODY_PAD,
   CATEGORIES,
   HEADER,
+  type Kind,
   ROW,
   ROWS_PAD,
   cardHeight,
   kind,
 } from "./catalog";
-import { type GraphNode, type Side, type SocketRef, socketName } from "./model";
+import { cardsIn, sameSocket, socketName, toGraph } from "./model";
 
-/** What the canvas does with a card's gestures. One stable object, so the
+/** What the canvas does with a drag of a card. One stable object, so the
  *  memoized cards never re-render for a new callback. */
 export type CardApi = {
-  press(id: string, e: PointerEventData): void;
+  press(card: Entity, e: PointerEventData): void;
   drag(e: PointerEventData): void;
-  release(e: PointerEventData): void;
-  socketDown(s: SocketRef, e: PointerEventData): void;
-  socketUp(e: PointerEventData): void;
-  socketHover(s: SocketRef, on: boolean): void;
-  param(id: string, key: string, value: number): void;
-  purge(id: string): void;
+  release(): void;
 };
-
-/** How a socket looks while a wire is being pulled. */
-export type Plug = "idle" | "open" | "shut" | "target";
 
 const RADIUS = 12;
 
 export const NodeCard = memo(function NodeCard({
-  node,
-  selected,
+  entity,
   lifted,
   gliding,
-  wired,
-  plug,
   api,
 }: {
-  node: GraphNode;
-  selected: boolean;
+  entity: Entity;
   /** Being dragged. */
   lifted: boolean;
   /** Gliding to an arranged position. */
   gliding: boolean;
-  /** Sockets with a wire, as `"i0 o1"`. */
-  wired: string;
-  /** Per socket while a wire is pulled (`"i0"` → `"open"`); `null` when not. */
-  plug: Record<string, Plug> | null;
   api: CardApi;
 }) {
-  const def = kind(node.kind);
+  const [module, [x, y], stack] = useQuery([Module, Place, Stack]).get(entity)!;
+  const entrance = useComponent(Entrance, entity) ?? 0;
+  const selected = useHas(Selected, entity);
+  const leaving = useHas(Leaving, entity);
+  const wired = useQuery(Wire)
+    .all()
+    .some((w) => w.from.module === entity || w.to.module === entity);
+  const def = kind(module.kind);
   const color = CATEGORIES[def.category].color;
   const { spin, steps } = useLive();
 
-  // Pop in (staggered by `enter`), shrink away when deleted.
+  // Pop in (staggered by `Entrance`), shrink away when deleted.
   const appear = useSharedValue(0);
   useEffect(() => {
     appear.value = withDelay(
-      node.enter,
+      entrance,
       withSpring(1, { stiffness: 240, damping: 16 }),
     );
-  }, [appear, node.enter]);
+  }, [appear, entrance]);
   useEffect(() => {
-    if (node.leaving) {
+    if (leaving) {
       appear.value = withTiming(0, {
         duration: 180,
         easing: "easeIn",
-        onComplete: () => api.purge(node.id),
+        onComplete: () => trigger(Gone, entity),
       });
     }
-  }, [appear, node.leaving, node.id, api]);
+  }, [appear, leaving, entity]);
 
   // Lifted while dragged, leaning into the motion and springing back.
   const lift = useSharedValue(0);
@@ -91,17 +109,17 @@ export const NodeCard = memo(function NodeCard({
   useEffect(() => {
     lift.value = withSpring(lifted ? 1 : 0, { stiffness: 380, damping: 22 });
   }, [lift, lifted]);
-  const lastX = useRef(node.x);
+  const lastX = useRef(x);
   useEffect(() => {
-    const dx = node.x - lastX.current;
-    lastX.current = node.x;
+    const dx = x - lastX.current;
+    lastX.current = x;
     if (!lifted || dx === 0) return;
     const lean = Math.max(-7, Math.min(7, dx * 0.35));
     tilt.value = withSequence(
       withTiming(lean, { duration: 90, easing: "easeOut" }),
       withSpring(0, { stiffness: 150, damping: 8 }),
     );
-  }, [tilt, node.x, lifted]);
+  }, [tilt, x, lifted]);
 
   const ring: Gradient = {
     type: "conic",
@@ -120,18 +138,20 @@ export const NodeCard = memo(function NodeCard({
     blurRadius: r(lifted ? 40 : 24),
   };
   const rows = Math.max(def.inputs.length, def.outputs.length);
-  const Body = BODIES[node.kind];
-  const set = (key: string, value: number) => api.param(node.id, key, value);
+  // The body that takes this kind of module.
+  const Body = BODIES[module.kind] as (p: BodyProps<Kind>) => ReactNode;
+  const set: BodyProps<Kind>["set"] = (knobs) =>
+    trigger(Turn, { entity, module: { ...module, ...knobs } as Module });
 
   return (
     <node
       style={{
         positionType: "absolute",
-        left: r(node.x),
-        top: r(node.y),
+        left: r(x),
+        top: r(y),
         width: r(def.width),
-        height: r(cardHeight(node.kind)),
-        zIndex: node.z,
+        height: r(cardHeight(module.kind)),
+        zIndex: stack,
         transform: {
           scale: { animated: interpolate(appear, [0, 1, 2], [0.02, 1, 2]) },
         },
@@ -141,9 +161,9 @@ export const NodeCard = memo(function NodeCard({
       }}
     >
       <node
-        onPointerDown={(e) => api.press(node.id, e)}
-        onPointerMove={(e) => api.drag(e)}
-        onPointerUp={(e) => api.release(e)}
+        onPointerDown={(e) => api.press(entity, e)}
+        onPointerMove={api.drag}
+        onPointerUp={api.release}
         style={{
           flexGrow: 1,
           flexDirection: "column",
@@ -245,19 +265,16 @@ export const NodeCard = memo(function NodeCard({
                 }}
               >
                 {[def.inputs[i], def.outputs[i]].map((p, k) => {
-                  const side: Side = k === 0 ? "i" : "o";
+                  const output = k === 1;
                   return p ? (
-                    <Socket
-                      key={side}
-                      at={{ node: node.id, side, port: i }}
+                    <SocketRow
+                      key={k}
+                      at={{ module: entity, output, port: i }}
                       name={p.name}
-                      color={SIGNAL[p.signal]}
-                      wired={wired.includes(`${side}${i}`)}
-                      plug={plug?.[`${side}${i}`] ?? "idle"}
-                      api={api}
+                      signal={p.signal}
                     />
                   ) : (
-                    <node key={side} />
+                    <node key={k} />
                   );
                 })}
               </node>
@@ -271,38 +288,93 @@ export const NodeCard = memo(function NodeCard({
             padding: { horizontal: r(BODY_PAD) },
           }}
         >
-          <Body node={node} set={set} color={color} steps={steps} />
+          <Body module={module} set={set} color={color} steps={steps} />
         </node>
       </node>
     </node>
   );
 });
 
-function Socket({
+/** How a socket looks while a wire is being pulled. */
+type Look = "idle" | "open" | "shut" | "target";
+
+/** A socket and its name. Pull a wire out of it, or drop one on it. */
+function SocketRow({
   at,
   name,
-  color,
-  wired,
-  plug,
-  api,
+  signal,
 }: {
-  at: SocketRef;
+  at: Socket;
   name: string;
-  color: string;
-  wired: boolean;
-  plug: Plug;
-  api: CardApi;
+  signal: Signal;
 }) {
-  const input = at.side === "i";
+  const input = !at.output;
+  const color = SIGNAL[signal];
+  const wired = useQuery(Wire)
+    .all()
+    .some((w) => sameSocket(at.output ? w.from : w.to, at));
+  const pull = useResource(Pulled);
+  const fits =
+    !!pull &&
+    pull.from.output !== at.output &&
+    pull.from.module !== at.module &&
+    pull.signal === signal;
+  const look: Look = !pull
+    ? "idle"
+    : sameSocket(at, pull.to) || sameSocket(at, pull.from)
+      ? "target"
+      : fits
+        ? "open"
+        : "shut";
+
+  const down = (e: PointerEventData) => {
+    if (e.button !== 0) return;
+    // A wired input lets go of its wire: the hand takes it from there.
+    const held =
+      input &&
+      world
+        .query([Entity, Wire])
+        .all()
+        .find(([, wire]) => sameSocket(wire.to, at));
+    if (held) trigger(Unplug, held[0]);
+    const from = held ? held[1].from : at;
+    trigger(SetPulled, { from, to: null, at: null, signal });
+  };
+  const enter = () => {
+    const pull = world.resource(Pulled);
+    if (pull && !pull.at && fits) trigger(SetPulled, { ...pull, to: at });
+  };
+  const leave = () => {
+    const pull = world.resource(Pulled);
+    if (pull && !pull.at && sameSocket(pull.to, at))
+      trigger(SetPulled, { ...pull, to: null });
+  };
+  const up = (e: PointerEventData) => {
+    const pull = world.resource(Pulled);
+    if (!pull) return;
+    const p = toGraph(e.clientX, e.clientY);
+    if (pull.to) {
+      trigger(Plug, { a: pull.from, b: pull.to, signal });
+      trigger(SetPulled, null);
+    } else if (cardsIn(p, p).length) {
+      trigger(SetPulled, null);
+    } else {
+      // Dropped on bare canvas: offer the modules that would fit.
+      const drop = [e.clientX, e.clientY] as const;
+      trigger(SetPulled, { ...pull, at: drop });
+      trigger(OpenAddMenu, drop);
+    }
+  };
+
   const { spin } = useLive();
-  const scale = { idle: 1, open: 1.1, shut: 0.8, target: 1.6 }[plug];
+  const scale = { idle: 1, open: 1.1, shut: 0.8, target: 1.6 }[look];
   // Sockets that would take the pulled wire breathe, all in step.
   const breath = interpolate(
     spin,
     [0, 45, 90, 135, 180, 225, 270, 315, 360],
     [1, 1.3, 1, 1.3, 1, 1.3, 1, 1.3, 1],
   );
-  const dim = plug === "shut" ? 0.25 : 1;
+  const dim = look === "shut" ? 0.25 : 1;
   const hit: BevyStyle = {
     positionType: "absolute",
     left: input ? r(-12.75) : undefined,
@@ -327,13 +399,13 @@ function Socket({
     >
       <node
         name={socketName(at)}
-        onPointerDown={(e) => api.socketDown(at, e)}
-        onPointerUp={(e) => api.socketUp(e)}
-        onPointerEnter={() => api.socketHover(at, true)}
-        onPointerLeave={() => api.socketHover(at, false)}
+        onPointerDown={down}
+        onPointerUp={up}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
         style={hit}
         hoverStyle={
-          plug === "idle" ? { transform: { scale: 1.35 } } : undefined
+          look === "idle" ? { transform: { scale: 1.35 } } : undefined
         }
       >
         <node
@@ -343,9 +415,9 @@ function Socket({
             borderRadius: "50%",
             border: r(2),
             borderColor: color,
-            backgroundColor: wired || plug === "target" ? color : C.cardDeep,
+            backgroundColor: wired || look === "target" ? color : C.cardDeep,
             boxShadow:
-              plug === "open" || plug === "target"
+              look === "open" || look === "target"
                 ? {
                     color: alpha(color, 0.75),
                     blurRadius: r(10),
@@ -353,7 +425,7 @@ function Socket({
                   }
                 : undefined,
             opacity: dim,
-            transform: { scale: plug === "open" ? { animated: breath } : 1 },
+            transform: { scale: look === "open" ? { animated: breath } : 1 },
             transition: { opacity: { duration: 160 } },
           }}
         />
@@ -361,7 +433,7 @@ function Socket({
       <text
         style={{
           fontSize: r(10),
-          color: plug === "shut" ? C.faint : C.dim,
+          color: look === "shut" ? C.faint : C.dim,
           letterSpacing: r(0.3),
         }}
       >

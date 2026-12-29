@@ -3,6 +3,7 @@
 // types and the registered `#[react_filter]`s / `#[react_morph_filter]`s (plus
 // built-ins). Regenerate via your app's `App::export_react_typescript` exporter.
 
+import { component, event, message, resource, type Entity, type Vec2 } from "bevy-react";
 import {
   emit as rawEmit,
   request as rawRequest,
@@ -12,11 +13,9 @@ import {
 import type { ReactNode } from "react";
 import type { Animatable, BevyAttributes, BevyFocusProps, BevyPointerProps, BevyScrollProps, BevyShapeTransition, BevyStyle, BevyVariantProps, BevyWheelProps } from "bevy-react";
 
-export type Act = { action: string, };
 export type BloomParams = { radius: number | string, threshold: number, intensity: number, };
 export type BlurParams = { radius: number | string, };
 export type BrightnessParams = { amount: number, };
-export type Cable = { from: Jack, to: Jack, };
 export type ChromaticAberrationParams = { offset: number | string, angle: number | string, 
 /**
  * Tangential swirl: the R image rotates by `+rotation` degrees
@@ -43,24 +42,6 @@ softness: number,
  * Re-rolls the noise pattern (domain offset).
  */
 seed: number, };
-export type Drag = { 
-/**
- * The socket it comes out of.
- */
-from: string, 
-/**
- * Whether `from` is an output (the free end is then the input end).
- */
-output: boolean, 
-/**
- * The socket the free end snapped to.
- */
-to: string | null, 
-/**
- * Where the free end rests instead of the pointer (logical px), while
- * a menu picks what to connect it to.
- */
-at: [number, number] | null, signal: Signal, color: string, };
 export type GamepadAxisChange = { gamepad: number, axis: GamepadAxisName, value: number, };
 export type GamepadAxisName = "leftStickX" | "leftStickY" | "leftZ" | "rightStickX" | "rightStickY" | "rightZ" | { "other": number };
 export type GamepadButtonChange = { gamepad: number, button: GamepadButtonName, 
@@ -122,7 +103,6 @@ export type GradientMapStop = { color: string, position?: number, };
 export type GrayscaleParams = { amount: number, };
 export type HueRotateParams = { angle: number | string, };
 export type InvertParams = { amount: number, };
-export type Jack = { node: string, port: number, };
 export type KeyDown = KeyboardEventData;
 export type KeyUp = KeyboardEventData;
 export type KeyboardEventData = { 
@@ -153,15 +133,8 @@ metaKey: boolean,
  * Enter or Space on a focused button.
  */
 handled: boolean, };
-export type Kind = "clock" | "sequencer" | "beat" | "oscillator" | "noise" | "lfo" | "drum" | "envelope" | "filter" | "vca" | "glide" | "mixer" | "delay" | "reverb" | "output";
 export type LinearWipeParams = { angle: number | string, softness: number | string, };
-export type Module = { id: string, kind: Kind, 
-/**
- * The catalog's params by name; the engine reads the ones it knows.
- */
-params: { [key in string]?: number }, };
 export type OutlineParams = { width: number | string, color: string, softness: number | string, };
-export type PanView = { x: number, y: number, };
 export type PinchParams = { 
 /**
  * Pinch center, 0..1 across the node rect (0 = left edge).
@@ -226,24 +199,7 @@ steps: number, };
 export type Resize = WindowSize;
 export type SaturateParams = { amount: number, };
 export type SepiaParams = { amount: number, };
-export type SetPatch = { wires: Array<Wire>, drag: Drag | null, 
-/**
- * Signals flow along the wires while the transport plays.
- */
-playing: boolean, };
-export type SetSynth = { modules: Array<Module>, cables: Array<Cable>, playing: boolean, bpm: number, 
-/**
- * The shared value React's step lights read (its `steps.id`): Bevy
- * drives it from the sound.
- */
-lights: number, };
-export type SetView = { x: number, y: number, zoom: number, 
-/**
- * How long the glide takes, ms; `0` snaps (a drag pans with the hand).
- */
-glide: number, };
 export type ShadowParams = { color: string, offsetX: number | string, offsetY: number | string, spread: number | string, };
-export type Signal = "audio" | "cv" | "gate";
 export type Spotlight = { 
 /**
  * Light color, any CSS color (default white).
@@ -264,42 +220,27 @@ edge?: number,
  */
 wash?: number, };
 export type WindowSize = { width: number, height: number, };
-export type Wire = { id: string, from: string, to: string, signal: Signal, 
-/**
- * Any CSS color.
- */
-color: string, 
-/**
- * On a selected node: drawn hotter.
- */
-hot: boolean, };
 
 /** Every `emit` name and the payload type it carries. */
 export interface ReactMessages {
   "gamepad.rumble": GamepadRumble;
   "gamepad.stopRumble": GamepadStopRumble;
-  "patch.set": SetPatch;
-  "synth.set": SetSynth;
-  "view.set": SetView;
 }
 
 /** Every `request` name and its request/response types. */
 export interface ReactRequests {
   "gamepad.getAll": { request: null; response: Array<GamepadConnectedData> };
-  "pointer.get": { request: null; response: [number, number] | null };
   "window.size": { request: null; response: WindowSize };
 }
 
 /** Every Bevy → React event name and the payload it carries. */
 export interface ReactEvents {
-  "debug.act": Act;
   gamepadConnected: GamepadConnected;
   gamepadDisconnected: GamepadDisconnected;
   gamepadInput: GamepadInputEvent;
   keyDown: KeyDown;
   keyUp: KeyUp;
   resize: Resize;
-  "view.pan": PanView;
 }
 
 /** Every registered filter name and its params type, split by family.
@@ -524,19 +465,188 @@ export const bevy = {
     rumble(value: GamepadRumble): void { emit("gamepad.rumble", value); },
     stopRumble(value: GamepadStopRumble): void { emit("gamepad.stopRumble", value); },
   },
-  patch: {
-    set(value: SetPatch): void { emit("patch.set", value); },
-  },
-  pointer: {
-    get(): Promise<[number, number] | null> { return request("pointer.get", null); },
-  },
-  synth: {
-    set(value: SetSynth): void { emit("synth.set", value); },
-  },
-  view: {
-    set(value: SetView): void { emit("view.set", value); },
-  },
   window: {
     size(): Promise<WindowSize> { return request("window.size", null); },
   },
 } as const;
+
+/** A scripted step for React to perform (see the module docs). */
+export type Act = string;
+export const Act = message<Act>("synth::shoot::Act");
+
+/**
+ * Add a module and select it. `plug` is a wire to it from a socket that is
+ * already there: that socket, and the new module's port.
+ */
+export type Add = { readonly module: Module; readonly at: Vec2; readonly plug: readonly [Socket, number, Signal] | null };
+export const Add = event<Add>("synth::graph::Add");
+
+/** Close the menu, and let go of the wire that waits for it. */
+export type CloseAddMenu = true;
+export const CloseAddMenu = event<CloseAddMenu>("synth::menu::CloseAddMenu");
+
+export type Delete = readonly Entity[];
+export const Delete = event<Delete>("synth::graph::Delete");
+
+/**
+ * Drive this shared value of the UI's from the sound: its step lights read
+ * it.
+ */
+export type DriveLights = { readonly value: number };
+export const DriveLights = event<DriveLights>("synth::synth::DriveLights");
+
+/** Copy the selection, with the wires inside it, and select the copies. */
+export type Duplicate = true;
+export const Duplicate = event<Duplicate>("synth::graph::Duplicate");
+
+/** How long a card waits before it pops in, ms. */
+export type Entrance = number;
+export const Entrance = component<Entrance>("synth::graph::Entrance");
+
+/** A deleted card has finished shrinking. */
+export type Gone = Entity;
+export const Gone = event<Gone>("synth::graph::Gone");
+
+/** Deleted, and shrinking away until the UI triggers [`Gone`]. */
+export type Leaving = true;
+export const Leaving = component<Leaving>("synth::graph::Leaving");
+
+/** Spawn a preset. Its wires are plugged in once the cards are there. */
+export type Load = { readonly modules: readonly NewModule[]; readonly wires: readonly NewWire[] };
+export const Load = event<Load>("synth::graph::Load");
+
+/**
+ * The menu's corner in the window (logical px) while it is open. A wire
+ * that was dropped there plugs into the module that is picked.
+ */
+export type MenuAt = Vec2 | null;
+export const MenuAt = resource<MenuAt>("synth::menu::MenuAt");
+
+/** What a module is, with its knobs (0 to 1 unless they pick from a list). */
+export type Module =
+  | { readonly kind: "clock"; readonly div: number; readonly swing: number }
+  /** Bit `i` of the mask is on when step `i` sounds. */
+  | { readonly kind: "sequencer"; readonly steps: readonly [number, number, number, number, number, number, number, number]; readonly mask: number }
+  /** A bar per lane, bit `i` the `i`-th sixteenth. */
+  | { readonly kind: "beat"; readonly lanes: readonly [number, number, number, number] }
+  | { readonly kind: "oscillator"; readonly wave: number; readonly tune: number; readonly level: number; readonly detune: number }
+  | { readonly kind: "noise"; readonly color: number; readonly level: number }
+  | { readonly kind: "lfo"; readonly shape: number; readonly rate: number; readonly depth: number }
+  | { readonly kind: "drum"; readonly voice: number; readonly tune: number; readonly decay: number; readonly level: number }
+  | { readonly kind: "envelope"; readonly attack: number; readonly decay: number; readonly sustain: number; readonly release: number }
+  | { readonly kind: "filter"; readonly mode: number; readonly cutoff: number; readonly res: number; readonly sweep: number }
+  | { readonly kind: "vca"; readonly gain: number; readonly curve: number }
+  | { readonly kind: "glide"; readonly time: number }
+  | { readonly kind: "mixer"; readonly levels: readonly [number, number, number, number] }
+  | { readonly kind: "delay"; readonly time: number; readonly feedback: number; readonly mix: number; readonly sync: boolean }
+  | { readonly kind: "reverb"; readonly size: number; readonly damp: number; readonly mix: number }
+  | { readonly kind: "output"; readonly volume: number };
+export const Module = component<Module>("synth::graph::Module");
+
+export type Move = readonly (readonly [Entity, Vec2])[];
+export const Move = event<Move>("synth::graph::Move");
+
+/**
+ * Component used to identify an entity. Stores a hash for faster comparisons.
+ *
+ * The hash is eagerly re-computed upon each update to the name.
+ *
+ * [`Name`] should not be treated as a globally unique identifier for entities,
+ * as multiple entities can have the same name.  [`Entity`] should be
+ * used instead as the default unique identifier.
+ */
+export type Name = string;
+export const Name = component<Name>("bevy_ecs::name::Name");
+
+/** A module to spawn. */
+export type NewModule = { readonly name: string; readonly module: Module; readonly at: Vec2; readonly entrance: number };
+
+/** A wire between modules of the same [`Load`], by index. */
+export type NewWire = { readonly from: readonly [number, number]; readonly to: readonly [number, number]; readonly signal: Signal };
+
+/** Open the menu there, or else at the pointer. */
+export type OpenAddMenu = Vec2 | null;
+export const OpenAddMenu = event<OpenAddMenu>("synth::menu::OpenAddMenu");
+
+/** A card's top-left corner, in logical px at zoom 1. */
+export type Place = Vec2;
+export const Place = component<Place>("synth::graph::Place");
+
+/** Wire two sockets, given in either order. */
+export type Plug = { readonly a: Socket; readonly b: Socket; readonly signal: Signal };
+export const Plug = event<Plug>("synth::graph::Plug");
+
+/** The wire being pulled out of a socket. */
+export type Pull = {
+  readonly from: Socket;
+  /** The socket the free end snapped to. */
+  readonly to: Socket | null;
+  /**
+   * Where the free end rests, while a menu picks what to connect it to.
+   * It follows the pointer otherwise.
+   */
+  readonly at: Vec2 | null;
+  readonly signal: Signal;
+};
+
+export type Pulled = Pull | null;
+export const Pulled = resource<Pulled>("synth::graph::Pulled");
+
+/** Put these on top, the last one highest. */
+export type Raise = readonly Entity[];
+export const Raise = event<Raise>("synth::graph::Raise");
+
+export type Select = readonly Entity[];
+export const Select = event<Select>("synth::graph::Select");
+
+export type Selected = true;
+export const Selected = component<Selected>("synth::graph::Selected");
+
+export type SetPulled = Pull | null;
+export const SetPulled = event<SetPulled>("synth::graph::SetPulled");
+
+export type SetTransport = { readonly playing: boolean; readonly bpm: number };
+export const SetTransport = event<SetTransport>("synth::graph::SetTransport");
+
+export type SetView = {
+  readonly pan: Vec2;
+  readonly zoom: number;
+  /** How long the glide takes, ms; `0` snaps (a drag pans with the hand). */
+  readonly glide: number;
+};
+export const SetView = event<SetView>("synth::view::SetView");
+
+/** What a wire carries. */
+export type Signal = "audio" | "cv" | "gate";
+
+/** One of a module's sockets. */
+export type Socket = {
+  readonly module: Entity;
+  /** Whether it is an output. */
+  readonly output: boolean;
+  readonly port: number;
+};
+
+/** The stacking order: the last card pressed is on top. */
+export type Stack = number;
+export const Stack = component<Stack>("synth::graph::Stack");
+
+export type Transport = { readonly playing: boolean; readonly bpm: number };
+export const Transport = resource<Transport>("synth::graph::Transport");
+
+export type Turn = { readonly entity: Entity; readonly module: Module };
+export const Turn = event<Turn>("synth::graph::Turn");
+
+export type Unplug = Entity;
+export const Unplug = event<Unplug>("synth::graph::Unplug");
+
+/**
+ * Where the view should be. A world point `w` (logical px at zoom 1) shows
+ * at `pan + w * zoom` in the window.
+ */
+export type View = { readonly pan: Vec2; readonly zoom: number };
+export const View = resource<View>("synth::view::View");
+
+/** A wire, from an output to an input. */
+export type Wire = { readonly from: Socket; readonly to: Socket; readonly signal: Signal };
+export const Wire = component<Wire>("synth::graph::Wire");
