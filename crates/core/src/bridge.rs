@@ -196,6 +196,15 @@ impl PointerHandlers {
     }
 }
 
+/// Marks an element with an `onDragEnter` or `onDragLeave` handler, and which.
+/// Not part of [`PointerHandlers`]: those make an element take presses and
+/// clicks, and an area leaves them to what is around and beneath it.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct DropArea {
+    pub enter: bool,
+    pub leave: bool,
+}
+
 /// Marks an element that **owns** clicks: the click collector
 /// ([`collect_ui_events`](crate::reconcile::collect_ui_events)) climbs a
 /// picked leaf to the nearest click owner, and only owners are reported to JS. Stamped by `apply_pointer_handlers`

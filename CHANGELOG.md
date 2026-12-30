@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `positionAnchor` and `positionArea` on the other. It is a small part of CSS
   anchor positioning. See
   [Following another element](https://tulustul.github.io/bevy-react/layout/positioning/#following-another-element).
+- **`onDragEnter` and `onDragLeave`.** An element can hear that a drag, of any
+  element, moves over it, so a list can show where a card would land. Elements
+  in front of it that don't handle drags let them through. See
+  [What a drag is over](https://tulustul.github.io/bevy-react/events/mouse/#what-a-drag-is-over).
 - **`focus()` and `blur()` on refs.** A `ref` on any element now gives a
   `BevyElement`; a `<canvas>`'s `BevyCanvasElement` has the methods too.
 

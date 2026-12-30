@@ -9,6 +9,7 @@ use bevy::picking::pointer::{
 };
 use bevy::prelude::*;
 
+use super::drag_over::{DropAreas, Under};
 use super::events::{Modifiers, dom_button, send_ui_event};
 use super::picking::{Geometry, client_pos, device, event_pos, sample_pointer};
 use crate::bridge::{JsBridge, PointerHandlers, ReactNode};
@@ -30,6 +31,8 @@ pub(crate) struct Drag {
     /// badge laid over it. Still the gesture's to click — what lies beneath
     /// the element is not (see `collect_ui_events`).
     pub above: Vec<Entity>,
+    /// The elements with drag handlers that it is over, innermost first.
+    over: Vec<Entity>,
     /// The last positions reported (`x`/`y` and `clientX`/`clientY`): what a
     /// move is measured against, and the fallback once the pointer is gone.
     last_pos: Vec2,
@@ -63,6 +66,7 @@ impl ActiveDrag {
             pointer,
             button,
             above: Vec::new(),
+            over: Vec::new(),
             last_pos: pos,
             last_abs: abs,
         });
@@ -110,6 +114,10 @@ impl ActiveDrag {
 ///   arbitration stole (`TouchScrollState::stole_drag`) → `pointerLeave`
 ///   instead (the DOM `pointercancel` analog: the finger went to the scroll,
 ///   and its later release is nobody's drag).
+/// - **Over**: before each of those, `dragLeave` and `dragEnter` for the
+///   [`DropArea`](crate::bridge::DropArea)s it has crossed since the last
+///   frame, and after its end `dragLeave` for those it is still over. A
+///   cancelled pointer is over nothing, so those leaves come before its up.
 ///
 /// Costs this frame's press and button inputs plus the live drags — never
 /// the node count.
@@ -131,6 +139,7 @@ pub fn collect_pointer_events(
     )>,
     mut capture: ResMut<crate::PointerCapture>,
     mut active: ResMut<ActiveDrag>,
+    areas: DropAreas,
     // Written by `apply_touch_scroll` (ordered after, same set): a steal
     // recorded in frame N ends the drag here in frame N+1.
     touch_scroll: Res<crate::touch_scroll::TouchScrollState>,
@@ -224,6 +233,22 @@ pub fn collect_pointer_events(
         let stolen = matches!(drag.pointer, PointerId::Touch(id) if touch_scroll.stole_drag(id));
         let released = release_of(&inputs, drag, fresh);
         let sample = sample_pointer(drag.pointer, &pointers, transform3d);
+        // Where it is, or ends: the release's own location (a virtual pointer
+        // parks off-bounds right after it), else the pointer's (a stolen touch
+        // is still down), else — the pointer is gone — the last reading.
+        let location = released.or(sample.as_ref().map(|sample| &sample.location));
+        let abs = location.map_or(drag.last_abs, |location| {
+            client_pos(drag.pointer, location, &pointers, transform3d)
+        });
+        let send = |rnode: &ReactNode, kind: &'static str, pos| emit(rnode, kind, pos, abs, by);
+        // A parked pointer hovers nothing any more: its drag ends over what it
+        // was over.
+        let parked = matches!(device(drag.pointer, transform3d), PointerId::Custom(_))
+            && released.is_some_and(|at| sample.as_ref().is_none_or(|now| now.location != *at));
+        if !stolen && !parked {
+            let under = areas.under(drag.pointer, &pointers, transform3d);
+            areas.cross(&mut drag.over, under, location, &cameras, send);
+        }
         if !stolen
             && released.is_none()
             && let Some(sample) = &sample
@@ -240,26 +265,19 @@ pub fn collect_pointer_events(
             }
             return true;
         }
-        // Where it ends: the release's own location (a virtual pointer parks
-        // off-bounds right after it), else the pointer's (a stolen touch is
-        // still down), else — the pointer is gone — the last reading.
-        let location = released.or(sample.as_ref().map(|sample| &sample.location));
         if let Some((rnode, handlers, user, geometry)) = node {
-            let (pos, abs) = match location {
-                Some(location) => (
-                    event_pos(user, geometry, &cameras, location).unwrap_or(drag.last_pos),
-                    client_pos(drag.pointer, location, &pointers, transform3d),
-                ),
-                None => (drag.last_pos, drag.last_abs),
-            };
+            let pos = location
+                .and_then(|location| event_pos(user, geometry, &cameras, location))
+                .unwrap_or(drag.last_pos);
             if stolen {
                 if handlers.leave {
-                    emit(rnode, "pointerLeave", pos, abs, by);
+                    send(rnode, "pointerLeave", pos);
                 }
             } else if handlers.up {
-                emit(rnode, "pointerUp", pos, abs, by);
+                send(rnode, "pointerUp", pos);
             }
         }
+        areas.cross(&mut drag.over, Under::nothing(), location, &cameras, send);
         ended.push(drag.clone());
         false
     });

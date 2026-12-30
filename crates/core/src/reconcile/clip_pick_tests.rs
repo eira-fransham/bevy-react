@@ -38,6 +38,12 @@ pub(crate) struct ClipScene {
 /// and hover map, with a headless primary window (returned).
 pub(crate) fn picking_app() -> (App, Entity) {
     let mut app = layout_app();
+    let window = add_picking(&mut app);
+    (app, window)
+}
+
+/// What [`picking_app`] adds to an app with layout. Returns the window.
+pub(crate) fn add_picking(app: &mut App) -> Entity {
     app.add_plugins((PickingPlugin, InteractionPlugin));
     app.init_resource::<UiPickingSettings>();
     app.add_systems(PreUpdate, ui_picking.in_set(PickingSystems::Backend));
@@ -45,11 +51,9 @@ pub(crate) fn picking_app() -> (App, Entity) {
         PostUpdate,
         bevy::ui::update::update_clipping_system.after(bevy::ui::ui_layout_system),
     );
-    let window = app
-        .world_mut()
+    app.world_mut()
         .spawn((Window::default(), PrimaryWindow))
-        .id();
-    (app, window)
+        .id()
 }
 
 /// Put the mouse pointer — and the window's cursor — at `position`.

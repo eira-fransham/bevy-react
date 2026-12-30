@@ -58,6 +58,12 @@ pub struct Props {
     /// (the hover state `onPointerEnter` reports), whether or not a button is
     /// held.
     pub on_pointer_hover: bool,
+    /// Whether this element has an `onDragEnter` handler registered in JS.
+    /// Fires once when a drag of any element moves onto this one.
+    pub on_drag_enter: bool,
+    /// Whether this element has an `onDragLeave` handler registered in JS.
+    /// Fires once when such a drag moves off it or ends.
+    pub on_drag_leave: bool,
 
     // --- controlled scroll (any node with `overflow: scroll`) ---
     /// Controlled vertical scroll offset (logical px) → `ScrollPosition.y`. On
@@ -204,6 +210,8 @@ enum Key {
     OnPointerEnter,
     OnPointerLeave,
     OnPointerHover,
+    OnDragEnter,
+    OnDragLeave,
     OnScroll,
     OnWheel,
     ScrollTop,
@@ -238,6 +246,8 @@ fn common_key(name: &str) -> Option<(Key, Option<Common>)> {
         "onPointerEnter" => (Key::OnPointerEnter, Some(Common::POINTER)),
         "onPointerLeave" => (Key::OnPointerLeave, Some(Common::POINTER)),
         "onPointerHover" => (Key::OnPointerHover, Some(Common::POINTER)),
+        "onDragEnter" => (Key::OnDragEnter, Some(Common::POINTER)),
+        "onDragLeave" => (Key::OnDragLeave, Some(Common::POINTER)),
         "onScroll" => (Key::OnScroll, Some(Common::SCROLL)),
         "scrollTop" => (Key::ScrollTop, Some(Common::SCROLL)),
         "scrollLeft" => (Key::ScrollLeft, Some(Common::SCROLL)),
@@ -362,6 +372,8 @@ impl<'de> serde::Deserialize<'de> for Props {
                         Key::OnPointerEnter => props.on_pointer_enter = flag(&mut map)?,
                         Key::OnPointerLeave => props.on_pointer_leave = flag(&mut map)?,
                         Key::OnPointerHover => props.on_pointer_hover = flag(&mut map)?,
+                        Key::OnDragEnter => props.on_drag_enter = flag(&mut map)?,
+                        Key::OnDragLeave => props.on_drag_leave = flag(&mut map)?,
                         Key::OnScroll => props.on_scroll = flag(&mut map)?,
                         Key::OnWheel => props.on_wheel = flag(&mut map)?,
                         Key::ScrollTop => props.scroll_top = map.next_value()?,

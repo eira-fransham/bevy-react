@@ -12,8 +12,8 @@ use bevy::ui::{ComputedNode, ScrollPosition};
 
 use crate::animations::AnimatedNode;
 use crate::bridge::{
-    ClickOwner, FocusState, HoverState, JsBridge, PointerHandlers, ReactInteraction, Restyle,
-    ScrollListener, ScrollStep, StyleVariants, WheelListener,
+    ClickOwner, DropArea, FocusState, HoverState, JsBridge, PointerHandlers, ReactInteraction,
+    Restyle, ScrollListener, ScrollStep, StyleVariants, WheelListener,
 };
 use crate::protocol::{
     NodeId,
@@ -148,6 +148,7 @@ pub(super) fn apply_style_variants_delta(
 /// leaf to the nearest owner). The two are separate on purpose: hover/press
 /// styling also inserts a `ReactInteraction`, and a style-only interactive
 /// element must never steal a click from an ancestor with a real handler.
+/// `onDragEnter` and `onDragLeave` do neither: they only stamp [`DropArea`].
 /// `insert_if_new` leaves an existing `ReactInteraction` (a `button`'s, or a
 /// hover/press variant's) untouched.
 pub(crate) fn apply_pointer_handlers(
@@ -175,6 +176,16 @@ pub(crate) fn apply_pointer_handlers(
     } else if !fresh {
         ec.remove::<PointerHandlers>();
     }
+    let drop_area = DropArea {
+        enter: props.on_drag_enter,
+        leave: props.on_drag_leave,
+    };
+    let any_drag = drop_area.enter || drop_area.leave;
+    if any_drag {
+        ec.insert(drop_area);
+    } else if !fresh {
+        ec.remove::<DropArea>();
+    }
     // `pointerEnter`/`pointerLeave` are derived from `ReactInteraction`
     // transitions, so the node tracks which pointer is inside in `HoverState`;
     // add/remove it in step.
@@ -191,7 +202,7 @@ pub(crate) fn apply_pointer_handlers(
         ec.remove::<ClickOwner>();
     }
     if flags.node_less {
-        node_less_pointer_slot(ec, props.on_click || any_pointer, fresh);
+        node_less_pointer_slot(ec, props.on_click || any_pointer, any_drag, fresh);
     }
 }
 
@@ -204,11 +215,16 @@ pub(crate) fn apply_pointer_handlers(
 /// counting as interactive UI under the pointer.
 ///
 /// [`EventLocalPos`]: crate::ext::EventLocalPos
-fn node_less_pointer_slot(ec: &mut EntityCommands, any: bool, fresh: bool) {
-    if any {
+///
+/// A drop area (`drag`) needs the slot too, but isn't interactive for it.
+fn node_less_pointer_slot(ec: &mut EntityCommands, pointer: bool, drag: bool, fresh: bool) {
+    if pointer || drag {
         ec.insert_if_new(crate::ext::EventLocalPos::default());
     } else if !fresh {
-        ec.remove::<(crate::ext::EventLocalPos, ReactInteraction)>();
+        ec.remove::<crate::ext::EventLocalPos>();
+    }
+    if !pointer && !fresh {
+        ec.remove::<ReactInteraction>();
     }
 }
 

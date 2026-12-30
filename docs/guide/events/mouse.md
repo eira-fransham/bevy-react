@@ -7,7 +7,7 @@ demo: Mouse
 
 Elements take DOM-like pointer handlers: `onClick`, `onPointerDown`,
 `onPointerMove`, `onPointerUp`, `onPointerEnter`, `onPointerLeave`,
-`onPointerHover` and `onWheel`. Bevy detects the input through Bevy picking
+`onPointerHover`, `onDragEnter`, `onDragLeave` and `onWheel`. Bevy detects the input through Bevy picking
 and calls the React handler a moment later. The element reference lists which
 elements accept which handlers.
 
@@ -79,7 +79,7 @@ The pointer handlers receive a `PointerEventData`:
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | `x`, `y`                                   | Position within the element, `0..1` from its top-left corner; clamped to the element during a drag |
 | `clientX`, `clientY`                       | Position in the window, in logical pixels from its top-left corner; not clamped                    |
-| `button`                                   | `0` left, `1` middle, `2` right; on down, move and up only (absent on enter, leave and hover)      |
+| `button`                                   | `0` left, `1` middle, `2` right; on down, move, up and the drag handlers, absent on the others     |
 | `shiftKey`, `ctrlKey`, `altKey`, `metaKey` | Whether that modifier key was held (`metaKey`: Windows/Super/Command)                              |
 
 Because `x`/`y` stop at the element's edges, drag things with the
@@ -118,6 +118,61 @@ pixels of the surface. Inside a
 [3D-transformed](../styling/3d-transforms.md) element, `x`/`y` follow the
 transformed quad (also past its edge during a drag), and `clientX`/`clientY`
 stay the window cursor's.
+
+## What a drag is over
+
+`onDragEnter` and `onDragLeave` tell an element that a [drag](#drags-and-pointer-events)
+passes over it, whichever element is being dragged:
+
+| Handler       | Fires                                                                     |
+| ------------- | ------------------------------------------------------------------------- |
+| `onDragEnter` | Once when a drag moves onto the element or one inside it, or starts there |
+| `onDragLeave` | Once when that drag moves off the element, or ends over it                |
+
+```tsx
+import { useState } from "react";
+
+function Inventory({ move }: { move: (item: string, slot: number) => void }) {
+  const [over, setOver] = useState<number | null>(null);
+  const drop = () => over !== null && move("sword", over);
+  return (
+    <node style={{ columnGap: 8 }}>
+      {[0, 1, 2].map((slot) => (
+        <node
+          key={slot}
+          onDragEnter={() => setOver(slot)}
+          onDragLeave={() => setOver((now) => (now === slot ? null : now))}
+          style={{
+            width: 64,
+            height: 64,
+            backgroundColor: over === slot ? "#4a6" : "#333",
+          }}
+        />
+      ))}
+      <node onPointerDown={() => {}} onPointerUp={drop}>
+        <text>Sword</text>
+      </node>
+    </node>
+  );
+}
+```
+
+- An element that doesn't handle drags lets them through to what is behind
+  it, even if it has other handlers: a card in front of a slot takes presses,
+  and a drag over the card is over the slot. Only an element that blocks the
+  pointer (`focusPolicy: "block"`, the `<button>` default) hides what is
+  behind it.
+- Of several elements with these handlers under the pointer, the topmost one
+  gets the drag, together with those around it. Moving from an outer element
+  to one inside it doesn't leave the outer one.
+- The two handlers alone don't make an element take presses or clicks.
+- They come before the `onPointerMove` of the same frame, leaves first. When
+  the drag ends, `onPointerUp` comes first and `onDragLeave` after it, so the
+  handler of a drop still knows what the drag was over.
+- A drag is over nothing while the pointer is outside the window, or once the
+  system cancels it: `onDragLeave` comes before `onPointerUp` then, so nothing
+  is dropped. A touch that scrolling takes over ends in `onPointerLeave` and
+  `onDragLeave`, without an `onPointerUp`.
 
 ## Hover and press styles
 

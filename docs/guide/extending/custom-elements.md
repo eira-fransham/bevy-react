@@ -331,8 +331,8 @@ entity (Bevy's `MeshPickingPlugin` for a mesh). bevy-react derives the rest
 from Bevy picking, for every pointer:
 
 - `onClick`, `onPointerEnter`, `onPointerLeave`, `onPointerHover` and the
-  drag handlers (`onPointerDown`, `onPointerMove`, `onPointerUp`) work as on
-  a node. While the element has a pointer handler its entity carries a
+  drag handlers (`onPointerDown`, `onPointerMove`, `onPointerUp`,
+  `onDragEnter`, `onDragLeave`) work as on a node. While the element has a pointer handler its entity carries a
   `ReactInteraction`, kept up to date for you, as the demo cube's does.
 - A node-less element has no box, so its events report `x`/`y` as `0`
   (`clientX`/`clientY` are the pointer's, as always). To report a position of

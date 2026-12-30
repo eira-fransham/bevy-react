@@ -13,7 +13,7 @@ pub struct UiEvent {
     pub id: NodeId,
     /// `"click"`, a pointer kind (`"pointerDown"` / `"pointerMove"` /
     /// `"pointerUp"` / `"pointerEnter"` / `"pointerLeave"` / `"pointerHover"`),
-    /// `"scroll"`, or
+    /// a drag passing over (`"dragEnter"` / `"dragLeave"`), `"scroll"`, or
     /// `"wheel"` — the common events. An element's own events ride
     /// [`Outbound::ElementEvent`].
     pub kind: String,
@@ -36,7 +36,8 @@ pub struct UiEvent {
     pub client_y: Option<f32>,
     /// Which mouse button fired, in DOM `MouseEvent.button` numbering:
     /// `0` left/primary, `1` middle/auxiliary, `2` right/secondary. Present for
-    /// `"pointerDown"`/`"pointerMove"`/`"pointerUp"`; absent for `"click"`
+    /// `"pointerDown"`/`"pointerMove"`/`"pointerUp"` and
+    /// `"dragEnter"`/`"dragLeave"`; absent for `"click"`
     /// (primary-only, like DOM `click`) and hover/scroll/text events.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub button: Option<u8>,

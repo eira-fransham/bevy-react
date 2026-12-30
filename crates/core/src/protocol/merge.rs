@@ -115,6 +115,8 @@ impl Props {
             on_pointer_enter => pointer,
             on_pointer_leave => pointer,
             on_pointer_hover => pointer,
+            on_drag_enter => pointer,
+            on_drag_leave => pointer,
             on_scroll => scroll_listener,
             on_wheel => wheel,
         );
@@ -168,6 +170,8 @@ impl Props {
                 "onPointerEnter" => on_pointer_enter = false => pointer,
                 "onPointerLeave" => on_pointer_leave = false => pointer,
                 "onPointerHover" => on_pointer_hover = false => pointer,
+                "onDragEnter" => on_drag_enter = false => pointer,
+                "onDragLeave" => on_drag_leave = false => pointer,
                 "onScroll" => on_scroll = false => scroll_listener,
                 "onWheel" => on_wheel = false => wheel,
                 "scrollStep" => scroll_step = None => scroll_step,

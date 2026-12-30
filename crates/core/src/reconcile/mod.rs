@@ -8,6 +8,7 @@
 //! common prop stamps shared by both), `stats` (instrumentation + the
 //! `SystemParam` bundles), `events` (click/scroll collectors + shared
 //! utilities), `picking` (pointer state from bevy_picking), `pointer` (drags),
+//! `drag_over` (what they are over),
 //! `hover` (enter/leave/hover), `focus` (which element a press focuses),
 //! `interaction` (the hover/press/focus restyle), `text_cascade` (text style
 //! inheritance). Submodules are private; everything is re-exported here, so
@@ -15,6 +16,7 @@
 
 mod apply;
 mod create;
+mod drag_over;
 mod events;
 mod focus;
 mod hover;

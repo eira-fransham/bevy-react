@@ -48,7 +48,8 @@ Everything beneath it is out of reach:
 
 - **Hover and press.** Only the visited nodes are hovered or pressed, which
   drives `hoverStyle`, `pressStyle`, `onPointerEnter`, `onPointerLeave`,
-  `onPointerHover` and where a drag can start.
+  `onPointerHover`, where a drag can start and what `onDragEnter` and
+  `onDragLeave` hear of one.
   That includes the blocking node's own ancestors, which are beneath it: a
   `<button>` inside a hover-styled card un-hovers the card while the pointer
   is on the button. Give the button `focusPolicy: "pass"` if the card should

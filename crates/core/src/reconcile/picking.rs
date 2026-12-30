@@ -110,15 +110,11 @@ pub fn sync_interactions(
 ) {
     next.clear();
     let mut over_ui = false;
-    let cursor_gone = pointers
-        .iter()
-        .find(|(id, ..)| **id == PointerId::Mouse)
-        .and_then(|(_, location, _)| location.location())
-        .and_then(|location| match &location.target {
-            NormalizedRenderTarget::Window(window) => windows.get(window.entity()).ok(),
-            _ => None,
-        })
-        .is_some_and(|window| window.cursor_position().is_none());
+    let mouse = pointers.iter().find(|(id, ..)| **id == PointerId::Mouse);
+    let cursor_gone = cursor_gone(
+        mouse.and_then(|(_, location, _)| location.location()),
+        &windows,
+    );
     for (&pointer, _, press) in &pointers {
         let on_window = !virtual_pointers
             .as_ref()
@@ -164,6 +160,17 @@ pub fn sync_interactions(
     if let Some(mut capture) = capture {
         capture.over_ui = over_ui;
     }
+}
+
+/// Whether the cursor is outside the window that the mouse, at `location`, was
+/// last in. bevy_picking keeps that location, and what it hovers there.
+pub(super) fn cursor_gone(location: Option<&Location>, windows: &Query<&Window>) -> bool {
+    location
+        .and_then(|location| match &location.target {
+            NormalizedRenderTarget::Window(window) => windows.get(window.entity()).ok(),
+            _ => None,
+        })
+        .is_some_and(|window| window.cursor_position().is_none())
 }
 
 /// Where a pointer is: its picking location, and the position its events

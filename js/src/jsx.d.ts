@@ -525,8 +525,9 @@ export interface PointerEventData extends ModifierKeys {
   clientX: number;
   clientY: number;
   /** Which mouse button, DOM `MouseEvent.button` numbering (`0` left, `1`
-   *  middle, `2` right). Present on down/move/up (a move's button is the one
-   *  dragging); absent on enter/leave/hover. */
+   *  middle, `2` right). Present on down/move/up and on drag enter/leave
+   *  (then and on a move, it is the one dragging); absent on
+   *  enter/leave/hover. */
   button?: number;
 }
 
@@ -628,6 +629,15 @@ export interface BevyPointerProps {
    *  `button`. Waiting moves merge as for `onPointerMove`. Unlike it, this
    *  never follows a drag off the element. */
   onPointerHover?: (e: PointerEventData) => void;
+  /** A drag, which a press on an element with `onPointerDown`,
+   *  `onPointerMove` or `onPointerUp` starts, moved onto this element or one
+   *  inside it, or started there. Elements in front of this one let drags
+   *  through, whatever else they handle, unless they have a handler for
+   *  them or block the pointer (`focusPolicy: "block"`). */
+  onDragEnter?: (e: PointerEventData) => void;
+  /** That drag moved off this element, or ended over it. At its end this
+   *  comes after the dragged element's `onPointerUp`. */
+  onDragLeave?: (e: PointerEventData) => void;
 }
 
 /** Controlled scrolling (the `SCROLL` common group). */
