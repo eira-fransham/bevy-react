@@ -143,6 +143,41 @@ fn a_drag_reports_down_move_up() {
     assert!(frame(&mut app, &mut rx).is_empty());
 }
 
+/// An element that only listens for hovering has no use for a drag, so the
+/// handler beneath it gets the press.
+#[test]
+fn elements_with_only_hover_handlers_take_no_drag() {
+    let (mut app, mut rx) = drag_app();
+    let beneath = handler_node(&mut app, 1);
+    let glow = handler_node(&mut app, 2);
+    app.world_mut().entity_mut(glow).insert(PointerHandlers {
+        enter: true,
+        leave: true,
+        hover: true,
+        ..default()
+    });
+    spawn_pointer(app.world_mut(), MOUSE, Vec2::splat(100.0));
+
+    press(
+        &mut app,
+        MOUSE,
+        PRIMARY,
+        Vec2::splat(100.0),
+        &[glow, beneath],
+    );
+    let down = frame(&mut app, &mut rx);
+    assert_eq!(kinds(&down), ["pointerDown"]);
+    assert_eq!(down[0].id, 1);
+
+    release(&mut app, MOUSE, PRIMARY, Vec2::splat(100.0));
+    let up = frame(&mut app, &mut rx);
+    assert_eq!((kinds(&up), up[0].id), (vec!["pointerUp"], 1));
+
+    press(&mut app, MOUSE, PRIMARY, Vec2::splat(100.0), &[glow]);
+    assert!(frame(&mut app, &mut rx).is_empty());
+    assert!(!dragging(&app), "with nothing beneath it, no drag begins");
+}
+
 /// A pass-through stack presses several handler nodes at once; the topmost
 /// (smallest depth) owns the gesture, whatever order the messages come in.
 #[test]

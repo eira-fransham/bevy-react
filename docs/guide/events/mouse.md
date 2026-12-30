@@ -56,12 +56,13 @@ under the pointer that owns clicks.
 | `onPointerLeave` | Once when the pointer leaves the element                                                |
 | `onPointerHover` | On each frame the pointer moved while over the element, a button held or not            |
 
-- A press on an element with any `onPointer*` handler starts a drag on it,
-  which lasts until the button that started it is released. Each pointer
-  runs one drag at a time: other mouse buttons pressed during it are
-  ignored, while every finger on a touch screen drags on its own. When
-  several elements with pointer handlers overlap under the press, the
-  topmost one gets the drag.
+- A press on an element with `onPointerDown`, `onPointerMove` or
+  `onPointerUp` starts a drag on it, which lasts until the button that
+  started it is released. Each pointer runs one drag at a time: other mouse
+  buttons pressed during it are ignored, while every finger on a touch
+  screen drags on its own. When several such elements overlap under the
+  press, the topmost one gets the drag. An element with only `onPointerEnter`,
+  `onPointerLeave` or `onPointerHover` lets the press through to them.
 - `onPointerMove` only fires during a drag; it follows the pointer outside
   the element. `onPointerHover` is the hover move: it fires while the pointer
   is over the element (between its enter and leave), with or without a

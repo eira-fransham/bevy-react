@@ -15,8 +15,8 @@ use crate::bridge::{JsBridge, PointerHandlers, ReactNode};
 use crate::ext::{EventLocalPos, VirtualPointers};
 use crate::layer::pick3d::Transform3dPointer;
 
-/// One element being dragged: an `onPointer*` element a pointer pressed, any
-/// button, until that button is released.
+/// One element being dragged: one with a down, move or up handler that a
+/// pointer pressed, any button, until that button is released.
 #[derive(Clone)]
 pub(crate) struct Drag {
     pub entity: Entity,
@@ -97,8 +97,8 @@ impl ActiveDrag {
 /// pointer leaves its bounds: `x`/`y` are the pointer's position within the
 /// element, clamped to `0..1`.
 ///
-/// - **Begin**: a [`PointerPress`] on an element with handlers, on a device
-///   without a drag. bevy_picking presses everything in the hover map, so
+/// - **Begin**: a [`PointerPress`] on an element with a down, move or up
+///   handler, on a device without a drag. bevy_picking presses everything in the hover map, so
 ///   the element is under the pointer and nothing above it blocks. When
 ///   several qualify, the transform3d pointer's press beats the raw mouse's
 ///   (the quad is what the user sees), then the topmost (smallest
@@ -166,7 +166,10 @@ pub fn collect_pointer_events(
     let mut begins: Vec<&PointerPress> = Vec::new();
     for &press in &presses {
         let of = device(press.pointer.id, transform3d);
-        if !nodes.contains(press.entity) || active.of_device(of, transform3d).is_some() {
+        let takes_it = nodes
+            .get(press.entity)
+            .is_ok_and(|(_, handlers, ..)| handlers.takes_presses());
+        if !takes_it || active.of_device(of, transform3d).is_some() {
             continue;
         }
         // The remapped pointer first (`false` sorts first), then the topmost.

@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Order is kept: only neighbouring events of one gesture merge. A React that
   keeps up still gets every move. `UiEvent` has a new field, `pointer`, which
   does not cross to JS.
+- **Elements that only handle hovering let drags through.** A press on an
+  element with `onPointerEnter`, `onPointerLeave` or `onPointerHover`, but no
+  `onPointerDown`, `onPointerMove` or `onPointerUp`, now starts a drag of the
+  topmost element beneath it that has one of those. Before, it took the drag
+  and told nobody. Clicks haven't changed: such an element still takes them.
 - Keys cross to JS as `Outbound::Key` instead of `Outbound::Event` (breaking
   for custom hosts that read the outbound channel), and a custom `CanvasHost`
   needs `setFocused`.

@@ -188,6 +188,14 @@ pub struct PointerHandlers {
     pub hover: bool,
 }
 
+impl PointerHandlers {
+    /// Whether a press on the element starts a drag of it. One that only
+    /// listens for hovering leaves the press to what is beneath it.
+    pub(crate) fn takes_presses(&self) -> bool {
+        self.down || self.moved || self.up
+    }
+}
+
 /// Marks an element that **owns** clicks: the click collector
 /// ([`collect_ui_events`](crate::reconcile::collect_ui_events)) climbs a
 /// picked leaf to the nearest click owner, and only owners are reported to JS. Stamped by `apply_pointer_handlers`
