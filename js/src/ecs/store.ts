@@ -1,5 +1,7 @@
 // What JS has read of the World, kept until Bevy reports it changed.
 
+import { addEventListener } from "../bridge";
+import { KEY_EVENTS } from "../keys";
 import { host, pass } from "./host";
 import { QueryShape } from "./query";
 import type { Query, QueryData, QueryFilter } from "./query";
@@ -152,6 +154,8 @@ export function listen<T>(
 ): () => void {
   if (!pass.running)
     throw new Error("messages can only be followed from a React pass");
+  const key = KEY_EVENTS.get(message.path);
+  if (key) return addEventListener(key, (value) => handler(value as T));
   const inbox = inboxes.get(message.path) ?? new Inbox(message.path);
   // A function of its own, so that a handler may be used twice.
   const own = (value: unknown) => handler(value as T);

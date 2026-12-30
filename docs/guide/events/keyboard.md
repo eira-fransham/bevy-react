@@ -9,7 +9,9 @@ A key goes to the element that has the [focus](focus.md) first, then to the
 elements around it (`onKeyDown` and `onKeyUp`), and last to the window-wide
 `keyDown` and `keyUp` [events](../communication/bevy-to-react.md). Those fire
 for every key the app window receives unless an element stopped it, and are
-typed in every generated `bevy.ts` without any Rust code or registration.
+typed in every generated `bevy.ts` without any Rust code or registration. A
+component can also use them as [messages](../communication/ecs.md#hooks), with
+`useMessage(KeyDown, (key) => …)`.
 
 ## Usage
 

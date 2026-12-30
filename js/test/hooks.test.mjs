@@ -540,3 +540,27 @@ test("a failing message handler leaves the others alone", async () => {
   assert.match(logged.join(), /test::Opened.*mine/);
   assert.deepEqual(seen, ["north"]);
 });
+
+test("useMessage(KeyDown) hears of a key after the elements, unless one stops it", async () => {
+  const { lib, h, world, start, batches } = await tracking();
+  const seen = [];
+  function App() {
+    lib.useMessage(lib.KeyDown, (key) => seen.push(key.code));
+    lib.useMessage(lib.KeyUp, (key) => seen.push(`${key.code} up`));
+    const onKeyDown = (key) => {
+      seen.push("element");
+      if (key.code === "KeyZ") key.stopPropagation();
+    };
+    return h("node", { onKeyDown });
+  }
+  start(h(App));
+  const { id } = batches.flat().find((op) => op.op === "create");
+  const press = (event, code) =>
+    world.send({ t: "key", event, path: [id], value: { code } });
+  press("keyDown", "KeyZ");
+  press("keyDown", "KeyA");
+  press("keyUp", "KeyA");
+  world.write(lib.KeyDown, { code: "KeyB" });
+  world.frame();
+  assert.deepEqual(seen, ["element", "element", "KeyA", "KeyA up", "KeyB"]);
+});

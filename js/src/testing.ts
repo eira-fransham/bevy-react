@@ -7,6 +7,8 @@
 // This module must not load the runtime, which looks for the host as it loads.
 
 import type { Outbound } from "./bridge";
+import { KEY_EVENTS } from "./keys";
+import type { KeyboardEventData } from "./generated/types";
 import { decode, encode } from "./ecs/values";
 import type {
   Component,
@@ -130,9 +132,18 @@ export class TestWorld {
     this.values.get(resource.path)?.delete("resource");
   }
 
-  /** Writes a message for React to hear of. */
+  /** Writes a message for React to hear of. A key is pressed with no element
+   *  focused. */
   write<T>(message: MessageType<T>, value: NoInfer<T>): void {
-    this.deliver(message.path, value);
+    const event = KEY_EVENTS.get(message.path);
+    if (event)
+      this.send({
+        t: "key",
+        event,
+        path: [],
+        value: value as KeyboardEventData,
+      });
+    else this.deliver(message.path, value);
   }
 
   /** Runs `observer` whenever React sends `type`, in place of Bevy's own. */

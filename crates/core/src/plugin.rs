@@ -1187,7 +1187,15 @@ impl Plugin for ReactUiPlugin {
         // The animations engine, its `Apply` set ordered after `apply_js_ops`
         // so per-frame animation writes win over this frame's static style.
         app.add_plugins(ReactUiAnimationsPlugin::new(anim_rx))
-            .configure_sets(Update, AnimationSet::Apply.after(apply_js_ops))
+            .configure_sets(
+                Update,
+                (
+                    // What React declares in a pass is there for whatever acts
+                    // on the events of that pass.
+                    AnimationSet::Drain.after(crate::frame_sync::ReactSyncSet),
+                    AnimationSet::Apply.after(apply_js_ops),
+                ),
+            )
             // Completion callbacks: settlements the engine reports (once per
             // token-tagged driver, not per frame) go out to JS.
             .add_systems(Update, forward_animation_settled.after(AnimationSet::Tick));
@@ -1352,6 +1360,7 @@ fn setup(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::schedule::ScheduleBuildError;
 
     /// The guide's opt-out for bevy's legacy focus pass (`docs/guide/events/
     /// mouse.md`): the core needs nothing `ui_focus_system` writes. Fails to
@@ -1393,9 +1402,7 @@ mod tests {
 
     /// The real plugin in a headless app, with `contradict` run on it before
     /// its schedules are built. Returns what building `Update` gave.
-    fn build_update(
-        contradict: impl FnOnce(&mut App),
-    ) -> Result<(), bevy::ecs::schedule::ScheduleBuildError> {
+    fn build_update(contradict: impl FnOnce(&mut App)) -> Result<(), ScheduleBuildError> {
         let dir =
             std::env::temp_dir().join(format!("bevy-react-plugin-order-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1437,6 +1444,16 @@ mod tests {
             .map(|_| ())
     }
 
+    // Bevy keeps the cycle error's type private, so tell a cycle from the
+    // other ways a schedule can fail by its message.
+    fn is_cycle(result: Result<(), ScheduleBuildError>) -> bool {
+        matches!(
+            &result,
+            Err(ScheduleBuildError::DependencySort(_) | ScheduleBuildError::FlatDependencySort(_))
+                if format!("{:?}", result.as_ref().err()).contains("Cycle(")
+        )
+    }
+
     /// Input goes to React before its commits are applied: `ReactApplySet`
     /// runs after every collector that sends input. Each ordering is checked
     /// by requiring the opposite and expecting a dependency cycle, so the
@@ -1445,17 +1462,6 @@ mod tests {
     #[test]
     fn input_is_sent_before_commits_are_applied() {
         use crate::reconcile::{collect_hover_events, collect_ui_events};
-        use bevy::ecs::schedule::ScheduleBuildError;
-
-        // Bevy keeps the cycle error's type private, so tell a cycle from the
-        // other ways a schedule can fail by its message.
-        fn is_cycle(result: Result<(), ScheduleBuildError>) -> bool {
-            matches!(
-                &result,
-                Err(ScheduleBuildError::DependencySort(_) | ScheduleBuildError::FlatDependencySort(_))
-                    if format!("{:?}", result.as_ref().err()).contains("Cycle(")
-            )
-        }
 
         build_update(|_| {}).expect("the control: the schedule builds as it is");
 
@@ -1486,5 +1492,18 @@ mod tests {
             unordered.is_empty(),
             "not ordered before ReactApplySet: {unordered:?}"
         );
+    }
+
+    /// A shared value that React declares in a pass is there for whatever acts
+    /// on an event from the same pass.
+    #[test]
+    fn values_from_a_pass_are_there_in_its_frame() {
+        let contradict = |app: &mut App| {
+            app.configure_sets(
+                Update,
+                AnimationSet::Drain.before(crate::frame_sync::ReactSyncSet),
+            );
+        };
+        assert!(is_cycle(build_update(contradict)));
     }
 }
