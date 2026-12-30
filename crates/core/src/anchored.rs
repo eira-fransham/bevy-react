@@ -5,7 +5,9 @@
 //! where the anchors are into insets, and if any of those changed, lays the
 //! UI out again.
 //!
-//! Nothing here knows of names, styles or React.
+//! Nothing here but [`names`] knows of names, styles or React.
+
+pub(crate) mod names;
 
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::{SystemParam, SystemState};
@@ -45,6 +47,7 @@ pub(crate) fn add_anchoring(app: &mut App) {
             .in_set(UiSystems::Layout)
             .before(crate::transition::layout::drive_layout_transitions),
     );
+    names::add_names(app);
 }
 
 /// What [`ui_layout_system`] takes.

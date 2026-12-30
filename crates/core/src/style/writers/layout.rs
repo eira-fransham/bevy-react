@@ -3,7 +3,11 @@
 use bevy::prelude::*;
 use bevy::ui::LayoutConfig;
 
+use crate::anchored::Anchored;
+use crate::anchored::names::{AnchorName, PositionAnchor, PositionArea};
 use crate::fixed::PositionFixed;
+use crate::protocol::animatable::Animatable;
+use crate::protocol::units::Length;
 use crate::scrollbar::ScrollbarConfig;
 use crate::style::Style;
 use crate::style::props::*;
@@ -27,6 +31,8 @@ pub static LAYOUT_WRITER: Writer = Writer {
         &RIGHT,
         &TOP,
         &BOTTOM,
+        &POSITION_ANCHOR,
+        &POSITION_AREA,
         &WIDTH,
         &HEIGHT,
         &MIN_WIDTH,
@@ -65,8 +71,104 @@ pub static LAYOUT_WRITER: Writer = Writer {
     apply: apply_layout,
 };
 
-fn apply_layout(_ctx: &WriterCtx, s: &Style, ec: &mut EntityCommands) {
-    ec.queue(set_if_neq_or_insert(node_from(Some(s))));
+fn apply_layout(ctx: &WriterCtx, s: &Style, ec: &mut EntityCommands) {
+    let node = node_from(Some(s));
+    let area = followed_area(ctx, s);
+    if area == PositionArea::None {
+        ec.queue(set_if_neq_or_insert(node));
+        return;
+    }
+    // `Anchored` owns the insets on those axes: written over, they would be
+    // wrong for a layout pass, and mark the node changed each time.
+    ec.queue(move |entity: EntityWorldMut| {
+        let mut node = node;
+        if let Some(current) = entity.get::<Node>() {
+            if area.x() {
+                (node.left, node.right) = (current.left, current.right);
+            }
+            if area.y() {
+                (node.top, node.bottom) = (current.top, current.bottom);
+            }
+        }
+        set_if_neq_or_insert(node).apply(entity);
+    });
+}
+
+/// The axes on which this style has the element follow an anchor. A detached
+/// element (see [`POSITION_FIXED_WRITER`]) owns its placement.
+fn followed_area(ctx: &WriterCtx, s: &Style) -> PositionArea {
+    let out_of_flow = matches!(
+        s.get(&POSITION_TYPE),
+        Some(PositionMode::Absolute | PositionMode::Fixed)
+    );
+    match s.get(&POSITION_AREA) {
+        Some(area) if out_of_flow && !ctx.flags.detached && s.get(&POSITION_ANCHOR).is_some() => {
+            *area
+        }
+        _ => PositionArea::None,
+    }
+}
+
+/// `anchorName`.
+pub static ANCHOR_NAME_WRITER: Writer = Writer {
+    reads: &[&ANCHOR_NAME],
+    attrs: &[],
+    writes: &[owns::<AnchorName>],
+    apply: |ctx, s, ec| match s.get(&ANCHOR_NAME) {
+        Some(name) => {
+            ec.insert(AnchorName(name.clone()));
+        }
+        None => remove_unless_fresh::<AnchorName>(ec, ctx.fresh),
+    },
+};
+
+/// `positionAnchor` and `positionArea`, which only work together, and on an
+/// element out of the flow. `Anchored` is added once the name is looked up.
+pub static POSITION_ANCHOR_WRITER: Writer = Writer {
+    reads: &[
+        &POSITION_ANCHOR,
+        &POSITION_AREA,
+        &POSITION_TYPE,
+        &LEFT,
+        &RIGHT,
+        &TOP,
+        &BOTTOM,
+    ],
+    attrs: &[],
+    writes: &[owns::<PositionAnchor>, owns::<Anchored>],
+    apply: apply_position_anchor,
+};
+
+fn apply_position_anchor(ctx: &WriterCtx, s: &Style, ec: &mut EntityCommands) {
+    let area = followed_area(ctx, s);
+    let Some(name) = s
+        .get(&POSITION_ANCHOR)
+        .filter(|_| area != PositionArea::None)
+    else {
+        remove_unless_fresh::<(PositionAnchor, Anchored)>(ec, ctx.fresh);
+        return;
+    };
+    ec.insert(PositionAnchor {
+        name: name.clone(),
+        area,
+    });
+    for (follows, insets) in [(area.x(), [&LEFT, &RIGHT]), (area.y(), [&TOP, &BOTTOM])] {
+        for inset in insets {
+            let set = s
+                .get(inset)
+                .is_some_and(|value| *value != Animatable::Static(Length::Auto));
+            if follows && set {
+                crate::diag::report(
+                    "positionArea",
+                    inset.name,
+                    &format!(
+                        "`{}` is ignored on an axis that follows an anchor: use a margin",
+                        inset.name
+                    ),
+                );
+            }
+        }
+    }
 }
 
 /// `positionType: "fixed"` stamps the request for bevy's `FixedNode`

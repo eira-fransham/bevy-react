@@ -308,11 +308,19 @@ pub(super) struct Written(pub(super) Vec<Entity>);
 /// with a dummy 1000×100 render target, scale factor 1), plus the layout
 /// transition driver and a change probe.
 pub(crate) fn layout_app() -> App {
-    use bevy::app::{HierarchyPropagatePlugin, PropagateSet, TaskPoolPlugin};
-    use bevy::ui::{ComputedUiRenderTargetInfo, ComputedUiTargetCamera};
+    use bevy::app::TaskPoolPlugin;
     let mut app = App::new();
     crate::schedule_shuffle::shuffle_schedules(&mut app);
     app.add_plugins(TaskPoolPlugin::default());
+    app.insert_resource(Time::<()>::default());
+    add_layout(&mut app);
+    app
+}
+
+/// What [`layout_app`] adds to an app with a task pool and a `Time`.
+pub(crate) fn add_layout(app: &mut App) {
+    use bevy::app::{HierarchyPropagatePlugin, PropagateSet};
+    use bevy::ui::{ComputedUiRenderTargetInfo, ComputedUiTargetCamera};
     app.add_plugins(HierarchyPropagatePlugin::<ComputedUiTargetCamera>::new(
         PostUpdate,
     ));
@@ -326,7 +334,6 @@ pub(crate) fn layout_app() -> App {
     app.init_resource::<bevy::text::RemSize>();
     app.init_resource::<bevy::text::ScaleCx>();
     app.init_resource::<bevy::transform::StaticTransformOptimizations>();
-    app.insert_resource(Time::<()>::default());
     app.init_resource::<Written>();
     app.add_systems(
         PostUpdate,
@@ -372,10 +379,9 @@ pub(crate) fn layout_app() -> App {
             ..Default::default()
         },
     ));
-    app
 }
 
-pub(super) fn step(app: &mut App, secs: f32) {
+pub(crate) fn step(app: &mut App, secs: f32) {
     app.world_mut()
         .resource_mut::<Time>()
         .advance_by(Duration::from_secs_f32(secs));
@@ -400,7 +406,7 @@ pub(super) fn square(px: f32) -> Node {
     }
 }
 
-pub(super) fn root_row() -> Node {
+pub(crate) fn root_row() -> Node {
     Node {
         width: Val::Vw(100.0),
         height: Val::Vh(100.0),

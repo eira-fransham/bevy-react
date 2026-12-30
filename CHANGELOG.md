@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Keyboard](https://tulustul.github.io/bevy-react/events/keyboard/).
 - **`handled` on key events**: whether a Bevy widget used the key, so that
   shortcuts can ignore what is typed into a text field.
+- **Anchors.** An absolute element can span another one's height, width or
+  both, wherever that is in the tree, with `anchorName` on the one and
+  `positionAnchor` and `positionArea` on the other. It is a small part of CSS
+  anchor positioning. See
+  [Following another element](https://tulustul.github.io/bevy-react/layout/positioning/#following-another-element).
 - **`focus()` and `blur()` on refs.** A `ref` on any element now gives a
   `BevyElement`; a `<canvas>`'s `BevyCanvasElement` has the methods too.
 

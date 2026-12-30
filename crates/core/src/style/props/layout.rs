@@ -8,13 +8,14 @@ use bevy::ui::{
 };
 
 use super::inv::*;
+use crate::anchored::names::{DashedIdent, PositionArea, decode_dashed_ident};
 use crate::protocol::animatable::Animatable;
 use crate::protocol::grid::{de_grid_auto_tracks, de_grid_placement, de_grid_template};
 use crate::protocol::keywords::{
     ALIGN_CONTENT_KEYWORDS, ALIGN_ITEMS_KEYWORDS, ALIGN_SELF_KEYWORDS, BOX_SIZING_KEYWORDS,
     DISPLAY_KEYWORDS, FLEX_DIRECTION_KEYWORDS, FLEX_WRAP_KEYWORDS, GRID_AUTO_FLOW_KEYWORDS,
     JUSTIFY_CONTENT_KEYWORDS, JUSTIFY_ITEMS_KEYWORDS, JUSTIFY_SELF_KEYWORDS, OVERFLOW_KEYWORDS,
-    POSITION_TYPE_KEYWORDS,
+    POSITION_AREA_KEYWORDS, POSITION_TYPE_KEYWORDS,
 };
 use crate::protocol::units::{Length, Rect};
 use crate::style::{Codec, Invalidate, StyleProperty};
@@ -85,6 +86,32 @@ pub static TOP: StyleProperty<Animatable<Length>> = StyleProperty {
 pub static BOTTOM: StyleProperty<Animatable<Length>> = StyleProperty {
     invalidate: Invalidate::Fixed(LAYOUT_PAINT),
     ..anim_length("bottom")
+};
+
+// --- anchors ---
+/// The name of an anchor, which must begin with `--`.
+const fn anchor_name(name: &'static str) -> StyleProperty<DashedIdent> {
+    StyleProperty::with_codec(name, Codec::custom(decode_dashed_ident, "`--${string}`"))
+}
+
+/// Lets absolute elements anywhere in the tree line up with this one, by the
+/// name given in their [`POSITION_ANCHOR`]. Of several elements with one
+/// name, the last in the tree counts.
+pub static ANCHOR_NAME: StyleProperty<DashedIdent> = StyleProperty {
+    invalidate: Invalidate::Fixed(LAYOUT_PAINT),
+    ..anchor_name("anchorName")
+};
+/// The anchor that an absolute element follows, as [`POSITION_AREA`] says.
+pub static POSITION_ANCHOR: StyleProperty<DashedIdent> = StyleProperty {
+    invalidate: Invalidate::Fixed(LAYOUT_PAINT),
+    ..anchor_name("positionAnchor")
+};
+/// The axes on which the element spans its anchor, the first keyword being
+/// the vertical one: `center` is the anchor's own extent, and `span-all`
+/// leaves the axis to the element's other styles.
+pub static POSITION_AREA: StyleProperty<PositionArea> = StyleProperty {
+    invalidate: Invalidate::Fixed(LAYOUT_PAINT),
+    ..StyleProperty::with_codec("positionArea", Codec::keyword(&POSITION_AREA_KEYWORDS))
 };
 
 // --- size ---

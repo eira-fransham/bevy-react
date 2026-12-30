@@ -21,6 +21,9 @@ export interface BevyStyle {
   right?: Animatable<Length>;
   top?: Animatable<Length>;
   bottom?: Animatable<Length>;
+  anchorName?: `--${string}`;
+  positionAnchor?: `--${string}`;
+  positionArea?: "center span-all" | "span-all center" | "center";
   width?: Animatable<Length>;
   height?: Animatable<Length>;
   minWidth?: Animatable<Length>;

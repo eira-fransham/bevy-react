@@ -13,6 +13,7 @@ use serde::de::{self, Deserializer, Visitor};
 
 use super::background_image::BackgroundImageMode;
 use super::decode_warn;
+use crate::anchored::names::PositionArea;
 use crate::image_rendering::ImageRendering;
 use crate::scrollbar::{HorizontalEdge, ScrollbarPosition, VerticalEdge};
 use crate::style::KeywordTable;
@@ -102,6 +103,9 @@ keyword_fields! {
     }
     fn de_position_type("positionType") -> PositionMode as POSITION_TYPE_KEYWORDS {
         "absolute" => Absolute, "relative" => Relative, "fixed" => Fixed,
+    }
+    fn de_position_area("positionArea") -> PositionArea as POSITION_AREA_KEYWORDS {
+        "center span-all" => Y, "span-all center" => X, "center" => Both,
     }
     fn de_overflow_axis("overflow") -> OverflowAxis as OVERFLOW_KEYWORDS {
         "visible" => Visible, "clip" => Clip, "hidden" => Hidden, "scroll" => Scroll,

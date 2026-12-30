@@ -1,7 +1,17 @@
 ---
-description: Take a node out of the layout flow with positionType absolute or fixed, offset it with left, right, top and bottom, and know what the offsets are relative to.
+description: Take a node out of the layout flow with positionType absolute or fixed, offset it with left, right, top and bottom, or line it up with a named element elsewhere in the tree.
 demo: Positioning
-covers: [style.positionType, style.left, style.right, style.top, style.bottom]
+covers:
+  [
+    style.positionType,
+    style.left,
+    style.right,
+    style.top,
+    style.bottom,
+    style.anchorName,
+    style.positionAnchor,
+    style.positionArea,
+  ]
 ---
 
 # Positioning
@@ -137,6 +147,80 @@ For everything that isn't layout it is still a child of its parent:
 
 Each fixed node is laid out on its own, which suits a handful of badges,
 toasts and panels. It is not the tool for hundreds of list rows.
+
+## Following another element
+
+An `"absolute"` or `"fixed"` element can take its place and size from any
+other element, however far apart they are in the tree. The other one is
+named with `anchorName`, and is then an anchor. The names are your own, and
+begin with `--`.
+
+Here each health bar is as high as its party member's row, and at the same
+height in the window, though the two are in different containers:
+
+```tsx
+<node style={{ flexDirection: "column" }}>
+  {party.map((member) => (
+    <node key={member.id} style={{ anchorName: `--member-${member.id}` }}>
+      <text>{member.name}</text>
+    </node>
+  ))}
+</node>
+<node style={{ width: 200 }}>
+  {party.map((member) => (
+    <node
+      key={member.id}
+      style={{
+        positionType: "absolute",
+        positionAnchor: `--member-${member.id}`,
+        positionArea: "center span-all",
+        margin: { vertical: 2 },
+        left: 0,
+        width: `${member.health}%`,
+        backgroundColor: "#9ece6a",
+      }}
+    />
+  ))}
+</node>
+```
+
+`positionAnchor` says which anchor to follow, and `positionArea` on which
+axes. As in CSS, the first keyword is for the vertical axis:
+
+| `positionArea`      | Follows the anchor           |
+| ------------------- | ---------------------------- |
+| `"center span-all"` | vertically                   |
+| `"span-all center"` | horizontally                 |
+| `"center"`          | on both axes: a box as large |
+
+- `center` is the anchor's whole extent, from one edge to the other, and
+  not its middle. The element fills it, less its own margins.
+- Everything lines up in the same frame, whatever moved or resized the
+  anchor, scrolling included.
+- Leave `width` or `height` unset on an axis that follows. The insets there
+  are ignored, with a devtools warning; use a margin instead.
+- If nothing shown in the same window has the name, the element is placed
+  as if it had no insets on that axis. If several elements do, the last one
+  in the tree counts.
+- An element that follows an anchor can't be one, or have an anchor or
+  another follower inside it. Those are treated as missing.
+- The anchor's `transform` is ignored: what counts is where it is laid out.
+  Nor is its `transition: { layout }` followed as it runs. The element goes
+  straight to where the anchor will end up, unless it eases too.
+
+This is a small part of
+[CSS anchor positioning](https://www.w3.org/TR/css-anchor-position-1/). Of
+the keywords for `position-area` there are only these two, and no `anchor()`,
+`anchor-size()`, `anchor-scope` or `position-try`. In CSS:
+
+- The element fills the anchor's extent only with `align-self: stretch` (or
+  `justify-self`). Setting it here too changes nothing, but makes styles
+  easier to share.
+- The insets are measured from the anchor's extent, not ignored.
+- The anchor must be inside the element's containing block.
+
+The [`<anchor>`](../elements/anchor.md) element is something else: it pins UI
+to a 3D entity.
 
 ## Overlays outside the tree
 

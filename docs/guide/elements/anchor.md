@@ -12,6 +12,10 @@ point, so labels, nameplates and health bars follow objects as they and the
 camera move. It stays an ordinary screen-space node: flat, styled like
 `<node>`, and fully interactive.
 
+To line an element up with another one in the UI, see
+[`positionAnchor`](../layout/positioning.md#following-another-element),
+which has nothing to do with this element.
+
 ## Usage
 
 Give it an entity, here the one that a
