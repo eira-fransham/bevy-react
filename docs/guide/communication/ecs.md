@@ -119,7 +119,9 @@ with `bevy-react`: import them from there.
   only match, or `undefined`.
 - `useSingle(data, ...filters)` is `useQuery(data, ...filters).single()`.
 - `useResource(R)` is the resource. It throws if there is none.
-- `useMessage(M, (message) => …)` calls the handler with each message.
+- `useMessage(M, (message) => …)` calls the handler with each message. For `KeyDown`
+  and `KeyUp` that is each key from the keyboard that no element has stopped, and
+  not those that JS writes.
 - `useWorld((world) => …, deps)` runs any reads together, and renders only if
   their result has changed. Pass the values from JS that it uses in `deps`.
 
