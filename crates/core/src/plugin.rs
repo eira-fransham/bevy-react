@@ -1154,6 +1154,7 @@ impl Plugin for ReactUiPlugin {
             PostUpdate,
             crate::fixed::sync_fixed_nodes.before(bevy::ui::UiSystems::Layout),
         );
+        crate::anchored::add_anchoring(app);
         // The built-in requests and rumble messages (their payload types are
         // registered by `register_builtin_bindings`). `bevy.gamepad.getAll()`
         // is the pull companion to `gamepadConnected` for late-mounted

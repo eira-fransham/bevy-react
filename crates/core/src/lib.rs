@@ -35,6 +35,7 @@
 // inside this crate too (e.g. in our own tests and examples).
 extern crate self as bevy_react_core;
 
+mod anchored;
 mod bridge;
 mod cursor;
 // The devtools console ring (JS console output + diag messages + JS-runtime
