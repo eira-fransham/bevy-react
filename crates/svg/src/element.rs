@@ -11,8 +11,8 @@ use bevy::prelude::*;
 use bevy::ui::widget::NodeImageMode;
 
 use super::attrs::{self, *};
-use super::{ShapeKind, SvgJsxSurface, SvgShape};
-use bevy_react_core::element::{AnyAttribute, Common, Element, SpawnCtx};
+use super::{AspectRatioKind, ShapeKind, SvgJsxSurface, SvgShape, ViewBox};
+use bevy_react_core::element::{AnyAttribute, Attrs, Common, Element, SpawnCtx};
 use bevy_react_core::ext::ElementFlags;
 use bevy_react_core::style::{Writer, owns};
 
@@ -21,7 +21,7 @@ use bevy_react_core::style::{Writer, owns};
 /// laid-out box (none = logical-pixel space).
 pub static SVG: Element = Element {
     flags: ElementFlags::OWNS_IMAGE,
-    attrs: &[&VIEW_BOX],
+    attrs: &[&VIEW_BOX, &PRESERVE_ASPECT_RATIO],
     writers: &[&VIEW_BOX_WRITER],
     suppress: &[&bevy_react_core::style::writers::BACKGROUND_IMAGE_WRITER],
     spawn: Some(spawn_svg),
@@ -57,6 +57,7 @@ macro_rules! shape_attrs {
             &FILL_RULE,
             &STROKE_LINECAP,
             &STROKE_LINEJOIN,
+            &VECTOR_EFFECT,
             &TRANSFORM,
             &TRANSITION,
         ]
@@ -83,13 +84,25 @@ pub static SVG_ELEMENTS: &[&Element] = &[
     &SVG, &PATH, &RECT, &CIRCLE, &ELLIPSE, &LINE, &POLYLINE, &POLYGON, &G,
 ];
 
+/// The `viewBox` and how it fits the box, from the `<svg>`'s attributes.
+fn view_box_fit(attrs: &Attrs) -> (Option<ViewBox>, AspectRatioKind) {
+    let aspect_ratio = attrs.get(&PRESERVE_ASPECT_RATIO).copied();
+    (
+        attrs.get(&VIEW_BOX).copied(),
+        aspect_ratio.unwrap_or_default(),
+    )
+}
+
 fn spawn_svg(ctx: &mut SpawnCtx) -> Entity {
     let mut image = ImageNode::new(ctx.blank_image());
     image.image_mode = NodeImageMode::Stretch;
-    let view_box = ctx.props.attrs.get(&VIEW_BOX).copied();
+    let (view_box, aspect_ratio) = view_box_fit(&ctx.props.attrs);
     ctx.spawn((
         image,
-        SvgJsxSurface::new(view_box),
+        SvgJsxSurface {
+            aspect_ratio,
+            ..SvgJsxSurface::new(view_box)
+        },
         bevy_react_core::ext::LiveTexture,
     ))
 }
@@ -142,25 +155,25 @@ pub static SHAPE_WRITER: Writer = Writer {
     },
 };
 
-/// The `<svg>` root's writer: the merged `viewBox` onto its surface, with a
-/// re-raster request — compared first so an equal value never ticks
+/// The `<svg>` root's writer: the merged `viewBox` and its fit onto the
+/// surface, with a re-raster request — compared first so an equal value never ticks
 /// `Changed<SvgJsxSurface>`.
 pub static VIEW_BOX_WRITER: Writer = Writer {
     reads: &[],
-    attrs: &[&VIEW_BOX],
+    attrs: &[&VIEW_BOX, &PRESERVE_ASPECT_RATIO],
     writes: &[owns::<SvgJsxSurface>],
     apply: |ctx, _s, ec| {
         if ctx.fresh {
             return;
         }
-        let view_box = ctx.attrs.get(&VIEW_BOX).copied();
+        let fit = view_box_fit(ctx.attrs);
         ec.queue(move |mut entity: EntityWorldMut| {
             if entity
                 .get::<SvgJsxSurface>()
-                .is_some_and(|s| s.view_box != view_box)
+                .is_some_and(|s| (s.view_box, s.aspect_ratio) != fit)
                 && let Some(mut surface) = entity.get_mut::<SvgJsxSurface>()
             {
-                surface.view_box = view_box;
+                (surface.view_box, surface.aspect_ratio) = fit;
                 surface.dirty = true;
             }
         });

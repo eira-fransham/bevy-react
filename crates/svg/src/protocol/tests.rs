@@ -6,7 +6,8 @@ use bevy::color::Srgba;
 use bevy::math::Vec2;
 
 use super::{
-    FillRuleKind, LinecapKind, LinejoinKind, ShapeAttrs, ShapePaint, ShapeTransform, ViewBox,
+    AspectRatioKind, FillRuleKind, LinecapKind, LinejoinKind, ShapeAttrs, ShapePaint,
+    ShapeTransform, VectorEffectKind, ViewBox,
 };
 use bevy_react_core::protocol::animatable::AnimatableField;
 
@@ -144,13 +145,31 @@ fn keyword_enums_decode_and_drop_garbage() {
         "fillRule": "nonzero",
         "strokeLinecap": "square",
         "strokeLinejoin": "bevel",
+        "vectorEffect": "non-scaling-stroke",
     }));
     assert_eq!(a.fill_rule, Some(FillRuleKind::NonZero));
     assert_eq!(a.stroke_linecap, Some(LinecapKind::Square));
     assert_eq!(a.stroke_linejoin, Some(LinejoinKind::Bevel));
+    assert_eq!(a.vector_effect, Some(VectorEffectKind::NonScalingStroke));
 
     let bad = attrs(serde_json::json!({ "strokeLinecap": "banana" }));
     assert_eq!(bad.stroke_linecap, None);
+    #[cfg(all(feature = "devtools", debug_assertions))]
+    assert_eq!(drain_warn_kinds(), vec!["shapeEnum"]);
+}
+
+/// The `<svg>`'s `preserveAspectRatio` takes two of SVG's values: the default
+/// fit, and none. Any other warns (`shapeEnum`) and drops the attribute.
+#[test]
+fn preserve_aspect_ratio_takes_the_default_and_none() {
+    #[cfg(all(feature = "devtools", debug_assertions))]
+    let _ = bevy_react_core::diag::take_decode_warnings();
+    let decode = |s: &str| super::de_preserve_aspect_ratio(serde_json::json!(s)).unwrap();
+    assert_eq!(decode("xMidYMid meet"), Some(AspectRatioKind::Meet));
+    assert_eq!(decode("none"), Some(AspectRatioKind::None));
+    #[cfg(all(feature = "devtools", debug_assertions))]
+    assert_eq!(drain_warn_kinds(), Vec::<&str>::new());
+    assert_eq!(decode("xMinYMin slice"), None);
     #[cfg(all(feature = "devtools", debug_assertions))]
     assert_eq!(drain_warn_kinds(), vec!["shapeEnum"]);
 }

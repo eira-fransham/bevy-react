@@ -5,11 +5,13 @@
 use bevy::color::Srgba;
 use bevy::math::Vec2;
 
+use tiny_skia::Transform;
+
 use super::hit_shape;
 use crate::{FillRuleKind, LinejoinKind, PathData, ShapeAttrs, ShapeKind, ShapePaint, st};
 
 fn hit(kind: ShapeKind, attrs: &ShapeAttrs, x: f32, y: f32) -> bool {
-    hit_shape(kind, attrs, Vec2::new(x, y))
+    hit_shape(kind, attrs, Transform::identity(), 1.0, Vec2::new(x, y))
 }
 
 fn red() -> Option<ShapePaint> {
@@ -187,7 +189,13 @@ fn polyline_fill_as_closed_but_stroke_stays_open() {
         ..triangle_polyline()
     };
     assert!(
-        !hit_shape(ShapeKind::Polyline, &stroked, outside_closing),
+        !hit_shape(
+            ShapeKind::Polyline,
+            &stroked,
+            Transform::identity(),
+            1.0,
+            outside_closing
+        ),
         "near the implied closing edge, outside the fill: no stroke there"
     );
     assert!(
@@ -201,7 +209,13 @@ fn polyline_fill_as_closed_but_stroke_stays_open() {
         stroke_width: st(8.0),
         ..triangle_polyline()
     };
-    assert!(!hit_shape(ShapeKind::Polyline, &both, outside_closing));
+    assert!(!hit_shape(
+        ShapeKind::Polyline,
+        &both,
+        Transform::identity(),
+        1.0,
+        outside_closing
+    ));
     // Polygon control: the CLOSED variant strokes its closing edge.
     let polygon = ShapeAttrs {
         fill: Some(ShapePaint::None),
@@ -210,7 +224,13 @@ fn polyline_fill_as_closed_but_stroke_stays_open() {
         ..triangle_polyline()
     };
     assert!(
-        hit_shape(ShapeKind::Polygon, &polygon, outside_closing),
+        hit_shape(
+            ShapeKind::Polygon,
+            &polygon,
+            Transform::identity(),
+            1.0,
+            outside_closing
+        ),
         "polygon closes: the same point IS on its stroked closing edge"
     );
 }
@@ -401,6 +421,7 @@ fn assert_raster_hit_parity(kind: ShapeKind, attrs: &ShapeAttrs, name: &str) {
         attrs,
         tiny_skia::Transform::identity(),
         1.0,
+        1.0,
     );
     let mut painted_samples = 0u32;
     for py in 2..62i32 {
@@ -424,7 +445,7 @@ fn assert_raster_hit_parity(kind: ShapeKind, attrs: &ShapeAttrs, name: &str) {
             painted_samples += u32::from(expect);
             let p = Vec2::new(px as f32 + 0.5, py as f32 + 0.5);
             assert_eq!(
-                hit_shape(kind, attrs, p),
+                hit_shape(kind, attrs, Transform::identity(), 1.0, p),
                 expect,
                 "{name}: raster and hit disagree at ({px},{py})"
             );

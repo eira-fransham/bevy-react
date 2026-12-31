@@ -15,7 +15,8 @@ use tiny_skia::Transform;
 use super::{
     HALF_DEPTH_STEP, SvgPointerShapeHits, cursor_to_user_space, refine_hit, refine_svg_pointer_hits,
 };
-use crate::{ShapeAttrs, ShapeKind, SvgJsxSurface, SvgShape, ViewBox, st};
+use crate::paint::view_box_transform;
+use crate::{AspectRatioKind, ShapeAttrs, ShapeKind, SvgJsxSurface, SvgShape, ViewBox, st};
 use bevy_react_core::svg::SvgSurface;
 
 fn circle(cx: f32, cy: f32, r: f32) -> SvgShape {
@@ -67,12 +68,12 @@ fn refine_hit_topmost_wins_on_overlap() {
         }
     };
     assert_eq!(
-        refine_hit(&list, lookup, Vec2::new(50.0, 50.0)),
+        refine_hit(&list, lookup, 1.0, Vec2::new(50.0, 50.0)),
         Some(e[0]),
         "both shapes contain the point; the topmost (first) must win"
     );
     assert_eq!(
-        refine_hit(&list, lookup, Vec2::new(2.0, 2.0)),
+        refine_hit(&list, lookup, 1.0, Vec2::new(2.0, 2.0)),
         Some(e[1]),
         "inside the rect but outside the circle: falls to the shape beneath"
     );
@@ -87,7 +88,7 @@ fn refine_hit_miss_falls_through() {
     let shape = circle(50.0, 50.0, 10.0);
     let list = [(e[0], Transform::identity())];
     assert_eq!(
-        refine_hit(&list, |_| Some(&shape), Vec2::new(90.0, 90.0)),
+        refine_hit(&list, |_| Some(&shape), 1.0, Vec2::new(90.0, 90.0)),
         None
     );
 }
@@ -102,12 +103,12 @@ fn refine_hit_inverts_composed_group_transform() {
     let shape = circle(0.0, 0.0, 5.0);
     let list = [(e[0], Transform::from_translate(10.0, 0.0))];
     assert_eq!(
-        refine_hit(&list, |_| Some(&shape), Vec2::new(10.0, 0.0)),
+        refine_hit(&list, |_| Some(&shape), 1.0, Vec2::new(10.0, 0.0)),
         Some(e[0]),
         "the on-screen (translated) position must hit"
     );
     assert_eq!(
-        refine_hit(&list, |_| Some(&shape), Vec2::new(0.0, 0.0)),
+        refine_hit(&list, |_| Some(&shape), 1.0, Vec2::new(0.0, 0.0)),
         None,
         "the untranslated position must miss"
     );
@@ -133,7 +134,7 @@ fn refine_hit_skips_non_invertible_transforms() {
         }
     };
     assert_eq!(
-        refine_hit(&list, lookup, Vec2::new(50.0, 50.0)),
+        refine_hit(&list, lookup, 1.0, Vec2::new(50.0, 50.0)),
         Some(e[1]),
         "the zero-scaled shape is skipped; the rect beneath wins"
     );
@@ -148,7 +149,10 @@ fn cursor_maps_through_view_box_min_offset() {
         size: Vec2::new(100.0, 100.0),
     };
     assert_eq!(
-        cursor_to_user_space(Some(&vb), Vec2::splat(100.0), 1.0, Vec2::new(30.0, 30.0)),
+        cursor_to_user_space(
+            view_box_transform(Some(&vb), AspectRatioKind::Meet, 100, 100, 1.0),
+            Vec2::new(30.0, 30.0)
+        ),
         Some(Vec2::new(40.0, 50.0))
     );
 }
@@ -158,7 +162,10 @@ fn cursor_maps_through_view_box_min_offset() {
 #[test]
 fn cursor_maps_to_logical_px_without_view_box_at_dpr2() {
     assert_eq!(
-        cursor_to_user_space(None, Vec2::splat(80.0), 2.0, Vec2::new(40.0, 40.0)),
+        cursor_to_user_space(
+            view_box_transform(None, AspectRatioKind::Meet, 80, 80, 2.0),
+            Vec2::new(40.0, 40.0)
+        ),
         Some(Vec2::new(20.0, 20.0))
     );
 }

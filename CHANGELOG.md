@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   element, moves over it, so a list can show where a card would land. Elements
   in front of it that don't handle drags let them through. See
   [What a drag is over](https://tulustul.github.io/bevy-react/events/mouse/#what-a-drag-is-over).
+- **An `<svg>` that stretches.** `preserveAspectRatio="none"` makes the
+  `viewBox` fill the element's box, whatever its shape, and
+  `vectorEffect="non-scaling-stroke"` keeps a shape's stroke as wide
+  everywhere, in logical pixels. The defaults are unchanged. See
+  [Coordinates and sizing](https://tulustul.github.io/bevy-react/elements/svg/#coordinates-and-sizing).
 - **`focus()` and `blur()` on refs.** A `ref` on any element now gives a
   `BevyElement`; a `<canvas>`'s `BevyCanvasElement` has the methods too.
 

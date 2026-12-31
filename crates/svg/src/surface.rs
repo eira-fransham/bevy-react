@@ -10,8 +10,9 @@
 //! tick `Changed<SvgShape>`/`Changed<Children>` (the element's writes are
 //! compare-before-write, so the ticks are real changes) — plus
 //! `RemovedComponents<Children>` for a container emptied of its last child —
-//! and the system climbs each to its enclosing `<svg>` root. Only `viewBox`
-//! changes and the mount state ride the explicit [`SvgJsxSurface::dirty`] flag.
+//! and the system climbs each to its enclosing `<svg>` root. Only changes
+//! to the `viewBox` or its fit and the mount state ride the explicit
+//! [`SvgJsxSurface::dirty`] flag.
 
 use bevy::ecs::entity::EntityHashSet;
 use bevy::prelude::*;
@@ -19,7 +20,7 @@ use bevy::ui::ComputedNode;
 use bevy::ui::widget::ImageNode;
 
 use super::walk::{ShapeQuery, climb_to_svg_root, walk_shapes};
-use super::{ShapeAttrs, ViewBox};
+use super::{AspectRatioKind, ShapeAttrs, ViewBox};
 use bevy_react_core::raster::{RasterCache, clamp_physical_size, upload_pixmap};
 
 /// The kind of a JSX SVG shape child: which wire intrinsic (`<circle>`,
@@ -77,12 +78,14 @@ pub struct SvgJsxSurface {
     /// The element's coordinate system: the user-unit rect mapped onto the
     /// laid-out box. `None` = logical-pixel space.
     pub view_box: Option<ViewBox>,
+    /// How the `viewBox` fits the box; plays no part without one.
+    pub aspect_ratio: AspectRatioKind,
     /// Physical-px size of the last raster; `UVec2::ZERO` before the first.
     pub last_size: UVec2,
-    /// Repaint requested: set on mount and whenever `viewBox` changes; the
-    /// raster system clears it after painting. Shape and child-list changes
-    /// intentionally do **not** set this; the rasterizer derives that dirt
-    /// itself.
+    /// Repaint requested: set on mount and whenever the `viewBox` or its fit
+    /// changes; the raster system clears it after painting. Shape and
+    /// child-list changes intentionally do **not** set this; the rasterizer
+    /// derives that dirt itself.
     pub dirty: bool,
     /// Reused raster buffers — a cache, not state (written through
     /// `bypass_change_detection`, so a repaint alone never ticks
@@ -91,10 +94,11 @@ pub struct SvgJsxSurface {
 }
 
 impl SvgJsxSurface {
-    /// A fresh surface awaiting its first raster.
+    /// A fresh surface awaiting its first raster, with the default fit.
     pub fn new(view_box: Option<ViewBox>) -> Self {
         Self {
             view_box,
+            aspect_ratio: AspectRatioKind::default(),
             last_size: UVec2::ZERO,
             dirty: true,
             raster: RasterCache::default(),
@@ -192,8 +196,13 @@ pub fn update_jsx_svg_surfaces(
             continue;
         }
         let scale_factor = bevy_react_core::raster::node_scale_factor(node);
-        let transform =
-            super::paint::view_box_transform(surface.view_box.as_ref(), w, h, scale_factor);
+        let transform = super::paint::view_box_transform(
+            surface.view_box.as_ref(),
+            surface.aspect_ratio,
+            w,
+            h,
+            scale_factor,
+        );
         // The buffers are a cache: written past change detection, so a derived-dirt
         // repaint still leaves `SvgJsxSurface` untouched (pinned by
         // `shape_delta_rerasters_same_frame`).
@@ -203,7 +212,14 @@ pub fn update_jsx_svg_surfaces(
         };
         if let Some(children) = children {
             walk_shapes(children, &shapes, transform, 1.0, &mut |_, shape, t, o| {
-                super::paint::paint_shape(&mut pixmap, shape.kind, &shape.attrs, t, o);
+                super::paint::paint_shape(
+                    &mut pixmap,
+                    shape.kind,
+                    &shape.attrs,
+                    t,
+                    scale_factor,
+                    o,
+                );
             });
         }
         upload_pixmap(

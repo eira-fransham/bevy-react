@@ -60,6 +60,8 @@ mod op_pointer_tests;
 mod op_tests;
 #[cfg(test)]
 mod raster_tests;
+#[cfg(test)]
+mod stretch_tests;
 
 pub use animate::apply_driven_shape_attrs;
 pub use element::{
@@ -69,8 +71,8 @@ pub use element::{
 #[cfg(test)]
 pub(crate) use protocol::st;
 pub use protocol::{
-    FillRuleKind, LinecapKind, LinejoinKind, PathData, PathSeg, ShapeAttrs, ShapePaint,
-    ShapeTransform, ShapeTransitionSpec, ViewBox,
+    AspectRatioKind, FillRuleKind, LinecapKind, LinejoinKind, PathData, PathSeg, ShapeAttrs,
+    ShapePaint, ShapeTransform, ShapeTransitionSpec, VectorEffectKind, ViewBox,
 };
 pub(crate) use protocol::{NUMERIC_ATTR_COUNT, NUMERIC_ATTRS, numeric_attr, numeric_attr_mut};
 pub use surface::{ShapeKind, SvgJsxSurface, SvgShape, update_jsx_svg_surfaces};

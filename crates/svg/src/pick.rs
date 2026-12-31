@@ -38,7 +38,7 @@ use tiny_skia::Transform;
 use super::hit::hit_shape;
 use super::paint::view_box_transform;
 use super::walk::{ShapeQuery, walk_shapes};
-use super::{SvgJsxSurface, SvgShape, ViewBox};
+use super::{SvgJsxSurface, SvgShape};
 
 #[cfg(test)]
 mod hover_tests;
@@ -136,30 +136,38 @@ pub(crate) fn refine_svg_pointer_hits(
             };
             let local = (normalized + Vec2::splat(0.5)) * node.size;
             let scale_factor = bevy_react_core::raster::node_scale_factor(node);
-            let Some(user_pos) =
-                cursor_to_user_space(surface.view_box.as_ref(), node.size, scale_factor, local)
-            else {
+            let (w, h) = bevy_react_core::raster::clamp_physical_size(node.size);
+            if w == 0 || h == 0 {
+                continue;
+            }
+            let fit = view_box_transform(
+                surface.view_box.as_ref(),
+                surface.aspect_ratio,
+                w,
+                h,
+                scale_factor,
+            );
+            let Some(user_pos) = cursor_to_user_space(fit, local) else {
                 continue;
             };
             // Topmost-first = reverse paint order. Collect + reverse rather
             // than teaching the walker to run backwards: shape counts are
             // small (a handful per svg), and the walker stays single-purpose.
-            // Identity root transform: composed transforms stay in user space
-            // (the viewBox fit is already folded into `user_pos`). The
-            // yielded opacity is deliberately dropped — web `visiblePainted`
+            // The fit is the root transform, as for painting: composed
+            // transforms map onto the box's physical pixels. The yielded
+            // opacity is deliberately dropped — web `visiblePainted`
             // ignores opacity for hittability (the hit module's rule).
             let mut ordered: Vec<(Entity, Transform)> = Vec::new();
-            walk_shapes(
-                children,
-                &shapes,
-                Transform::identity(),
-                1.0,
-                &mut |shape_entity, _, t, _| ordered.push((shape_entity, t)),
-            );
+            walk_shapes(children, &shapes, fit, 1.0, &mut |shape_entity, _, t, _| {
+                ordered.push((shape_entity, t))
+            });
             ordered.reverse();
-            let Some(shape) =
-                refine_hit(&ordered, |e| shapes.get(e).ok().map(|(s, _)| s), user_pos)
-            else {
+            let Some(shape) = refine_hit(
+                &ordered,
+                |e| shapes.get(e).ok().map(|(s, _)| s),
+                scale_factor,
+                local,
+            ) else {
                 continue; // painted-nothing: fall through to the svg node
             };
             let depth = data.depth - HALF_DEPTH_STEP;
@@ -192,41 +200,29 @@ pub(crate) fn refine_svg_pointer_hits(
 }
 
 /// Map the cursor from the svg node's local box (physical px, top-left
-/// origin) into SVG **user space** by inverting the viewBox fit. `None` on a
-/// zero-sized box or a non-invertible fit (degenerate — never produced by
-/// [`view_box_transform`] for a positive box, kept as a guard).
-pub(crate) fn cursor_to_user_space(
-    view_box: Option<&ViewBox>,
-    node_size: Vec2,
-    scale_factor: f32,
-    local_physical: Vec2,
-) -> Option<Vec2> {
-    let (w, h) = bevy_react_core::raster::clamp_physical_size(node_size);
-    if w == 0 || h == 0 {
-        return None;
-    }
-    view_box_transform(view_box, w, h, scale_factor)
-        .invert()
+/// origin) into SVG **user space** by inverting the viewBox `fit`. `None` for
+/// a non-invertible fit (degenerate — never produced by [`view_box_transform`]
+/// for a positive box, kept as a guard).
+pub(crate) fn cursor_to_user_space(fit: Transform, local_physical: Vec2) -> Option<Vec2> {
+    fit.invert()
         .map(|inverse| map_point(inverse, local_physical))
 }
 
 /// The pure core: first shape in `shapes_topmost_first` whose painted
-/// geometry contains `user_pos`. Each candidate's composed transform (groups
-/// folded in, viewBox excluded — `user_pos` is already user space) is
-/// inverted to carry the cursor into shape-local space for
-/// [`hit_shape`]; a non-invertible transform (zero-area on screen) skips the
-/// shape.
+/// geometry contains `pixel`, given with each shape's composed transform
+/// (viewBox fit and groups folded in) onto `pixel`'s space, which has
+/// `scale_factor` pixels in a logical one.
 pub(crate) fn refine_hit<'a>(
     shapes_topmost_first: &[(Entity, Transform)],
     lookup: impl Fn(Entity) -> Option<&'a SvgShape>,
-    user_pos: Vec2,
+    scale_factor: f32,
+    pixel: Vec2,
 ) -> Option<Entity> {
     shapes_topmost_first
         .iter()
         .find_map(|&(entity, transform)| {
             let shape = lookup(entity)?;
-            let inverse = transform.invert()?; // zero on-screen area: skip
-            hit_shape(shape.kind, &shape.attrs, map_point(inverse, user_pos)).then_some(entity)
+            hit_shape(shape.kind, &shape.attrs, transform, scale_factor, pixel).then_some(entity)
         })
 }
 

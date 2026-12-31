@@ -117,11 +117,19 @@ const KIND_FIELDS: Record<string, KindSpec> = {
   // `ReactNodes::get` hit 2+ nodes sharing the name (the first one is flagged).
   nameAmbiguous: { props: ["name"] },
   // JSX <svg> shape attributes (flat props): path data, points, paints,
-  // keyword enums, the transform list.
+  // keyword enums (and the <svg>'s own), the transform list.
   shapePath: { props: ["d"] },
   shapePoints: { props: ["points"] },
   shapePaint: { props: ["fill", "stroke"] },
-  shapeEnum: { props: ["fillRule", "strokeLinecap", "strokeLinejoin"] },
+  shapeEnum: {
+    props: [
+      "fillRule",
+      "strokeLinecap",
+      "strokeLinejoin",
+      "vectorEffect",
+      "preserveAspectRatio",
+    ],
+  },
   shapeTransform: { props: ["transform"] },
   // Nested <text> spans are Node-less runs: layer-family styles can never
   // promote them (no layout box — the enclosing <text> is the filterable

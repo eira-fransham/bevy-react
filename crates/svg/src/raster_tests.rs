@@ -15,7 +15,7 @@ use bevy_react_core::test_util::ent;
 use serde_json::json;
 
 /// [`op_app`] wired with the raster system + layer dirt, like the plugin.
-fn jsx_app() -> (App, crossbeam_channel::Sender<Vec<Op>>) {
+pub(crate) fn jsx_app() -> (App, crossbeam_channel::Sender<Vec<Op>>) {
     let (mut app, tx) = crate::test_app();
     app.init_resource::<bevy_react_core::layer::LayerContentDirt>();
     app.add_systems(
@@ -41,7 +41,7 @@ fn lay_out(app: &mut App, e: Entity, w: f32, h: f32) {
 }
 
 /// One texel of the element-owned texture, straight-alpha RGBA.
-fn texel(app: &App, e: Entity, x: u32, y: u32) -> [u8; 4] {
+pub(crate) fn texel(app: &App, e: Entity, x: u32, y: u32) -> [u8; 4] {
     let handle = app
         .world()
         .entity(e)

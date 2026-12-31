@@ -50,16 +50,39 @@ plain nodes and report a `featureMissing` warning (see
 Shapes are positioned in user units. `viewBox="minX minY width height"`
 (numbers separated by spaces or commas) maps that rectangle of user space onto
 the node's box: scaled uniformly to fit and centered (SVG's `xMidYMid meet`),
-with the remaining space transparent. Without a `viewBox`, one user unit is
+with the remaining space transparent. With `preserveAspectRatio="none"`, each
+axis is scaled by itself instead, so the rectangle fills the box whatever its
+shape. Without a `viewBox`, one user unit is
 one logical pixel from the node's top-left corner.
 
 - The `<svg>` has no intrinsic size: neither the `viewBox` nor the shapes
   feed layout. Give it a width and a height, or a width and an
   `aspectRatio`.
-- Stroke widths are in user units, so strokes scale with the drawing.
+- Stroke widths are in user units, so strokes scale with the drawing, and a
+  stretched drawing has strokes wider one way than the other. For strokes as
+  wide everywhere, in logical pixels, set `vectorEffect="non-scaling-stroke"`
+  on the shapes:
+
+  ```tsx
+  <svg
+    viewBox="0 0 1 1"
+    preserveAspectRatio="none"
+    style={{ width: "100%", height: "100%" }}
+  >
+    <path
+      d="M 0 1 Q 1 1 1 0"
+      fill="none"
+      stroke="#7aa2f7"
+      strokeWidth={2}
+      vectorEffect="non-scaling-stroke"
+    />
+  </svg>
+  ```
+
 - Anything outside the node's box is cut off.
 - An invalid `viewBox` (a parse error or a non-positive size) is ignored with
-  a `viewBox` warning.
+  a `viewBox` warning, and any other `preserveAspectRatio` with a `shapeEnum`
+  one.
 
 ## Shapes
 
@@ -85,6 +108,7 @@ Every shape except `<g>` also takes the paint attributes:
 | `fillRule`       | `"nonzero"`, `"evenodd"`         | `"nonzero"` | How overlapping subpaths fill         |
 | `strokeLinecap`  | `"butt"`, `"round"`, `"square"`  | `"butt"`    | Line ends                             |
 | `strokeLinejoin` | `"miter"`, `"round"`, `"bevel"`  | `"miter"`   | Corners                               |
+| `vectorEffect`   | `"none"`, `"non-scaling-stroke"` | `"none"`    | Whether the stroke's width scales     |
 | `transform`      | SVG transform list string        | none        | Transforms the shape                  |
 | `transition`     | per-attribute timing (see below) | none        | Eases numeric attribute changes       |
 
@@ -238,7 +262,8 @@ feature. Text inside files needs the `svg_text` cargo feature.
 
 - A subset of SVG: no `<text>`, gradients, patterns, clip paths, masks,
   markers or filters, no `<defs>`/`<use>`, no stroke dashes or miter limit,
-  and no `preserveAspectRatio` (always `xMidYMid meet`).
+  no `preserveAspectRatio` but `"xMidYMid meet"` (the default) and `"none"`,
+  and no `vectorEffect` but `"non-scaling-stroke"`.
 - `opacity` multiplies each shape's fill and stroke alpha separately, unlike
   SVG's group opacity: overlapping parts of a translucent `<g>`, or a
   translucent shape's fill and stroke, show through each other.

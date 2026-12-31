@@ -1,8 +1,8 @@
 //! Geometric hit-testing for JSX `<svg>` shape children — the pointer-side
 //! twin of [`super::paint`]. Pure functions over shape data — no ECS, no
-//! picking wiring (the picking system inverse-transforms the cursor through
-//! the composed viewBox/group/shape transforms into each shape's **local user
-//! space** and calls [`hit_shape`] with the local point).
+//! picking wiring (the picking system calls [`hit_shape`] with the cursor in
+//! physical pixels and the composed transform onto them, whose inverse carries
+//! it into the shape's **local user space**).
 //!
 //! Semantics are web `pointer-events: visiblePainted` (the SVG default): a
 //! point hits when it is inside the shape's **painted fill** or on its
@@ -13,7 +13,8 @@
 //!   interior and never fill-tests (the [`super::paint`] contract); a `<g>`
 //!   has no geometry and never hits.
 //! - Stroke is painted when `stroke` is a color **and** the effective width
-//!   (`strokeWidth` default 1.0, user units) is finite and positive.
+//!   (`strokeWidth` default 1.0, in user units, or logical pixels for a
+//!   `non-scaling-stroke`) is finite and positive.
 //! - **Opacity does not affect hittability** — the web's `visiblePainted`
 //!   keys on `visibility`, not `opacity`, so `opacity: 0` elements still
 //!   receive pointer events. Mirrored here: `opacity` (own or inherited) is
@@ -42,18 +43,21 @@
 //!   zero-extent paths, and round/square cap dots on zero-length subpaths
 //!   are a known v1 gap on both sides).
 //!
-//! Note for the picking wiring ([`super::pick`]): distances are measured in
-//! the shape's **local user space**. Under a non-uniform ancestor scale the
-//! on-screen stroke ink is anisotropic while this test's distance is
-//! isotropic, so stroke hits deviate proportionally to the axis-scale ratio —
-//! accepted v1. If profiling ever matters there, the right optimization is
+//! Note for the picking wiring ([`super::pick`]): a `non-scaling-stroke`'s
+//! distances are measured in physical pixels, like its ink. Any other stroke's
+//! are measured in the shape's **local user space**. Under a non-uniform
+//! scale (an ancestor's, or a stretched viewBox's) the on-screen stroke ink is
+//! anisotropic while this test's distance is isotropic, so stroke hits deviate
+//! proportionally to the axis-scale ratio — accepted v1. If profiling ever matters there, the right optimization is
 //! caching built `BezPath`s keyed on `Changed<SvgShape>`, not micro-tuning
 //! `close_subpaths`.
 
 use bevy::math::Vec2;
 use kurbo::{BezPath, ParamCurveNearest, PathEl, PathSeg as KSeg, Point, Shape};
-use tiny_skia::PathSegment;
+use tiny_skia::{Path, PathSegment, Transform};
 
+use super::paint::{pixel_outline, shape_path};
+use super::pick::map_point;
 use super::{FillRuleKind, ShapeAttrs, ShapeKind, ShapePaint};
 use bevy_react_core::protocol::animatable::AnimatableField;
 
@@ -64,9 +68,22 @@ mod tests;
 /// any meaningful stroke width.
 const NEAREST_ACCURACY: f64 = 1e-6;
 
-/// Does `pt` (shape-local user space) hit the shape under web
-/// `visiblePainted` semantics? See the module doc for the exact rules.
-pub(crate) fn hit_shape(kind: ShapeKind, attrs: &ShapeAttrs, pt: Vec2) -> bool {
+/// Does `pixel` hit the shape under web `visiblePainted` semantics?
+/// `to_pixels` maps the shape's local user space to `pixel`'s, which has
+/// `scale_factor` pixels in a logical one. A transform without an inverse
+/// leaves the shape no area on screen, so it can't be hit. See the module doc
+/// for the exact rules.
+pub(crate) fn hit_shape(
+    kind: ShapeKind,
+    attrs: &ShapeAttrs,
+    to_pixels: Transform,
+    scale_factor: f32,
+    pixel: Vec2,
+) -> bool {
+    let Some(from_pixels) = to_pixels.invert() else {
+        return false;
+    };
+    let pt = map_point(from_pixels, pixel);
     if !(pt.x.is_finite() && pt.y.is_finite()) {
         return false;
     }
@@ -79,9 +96,10 @@ pub(crate) fn hit_shape(kind: ShapeKind, attrs: &ShapeAttrs, pt: Vec2) -> bool {
     if !fill_painted && !stroke_painted {
         return false;
     }
-    let Some(path) = shape_to_kurbo(kind, attrs) else {
+    let Some(outline) = shape_path(kind, attrs) else {
         return false; // degenerate geometry: not rendered, so not hittable
     };
+    let path = to_kurbo(&outline);
     let p = Point::new(pt.x as f64, pt.y as f64);
 
     if fill_painted && hit_fill(&path, p, attrs.fill_rule.unwrap_or(FillRuleKind::NonZero)) {
@@ -93,6 +111,14 @@ pub(crate) fn hit_shape(kind: ShapeKind, attrs: &ShapeAttrs, pt: Vec2) -> bool {
     // is no ink to hit).
     if stroke_painted {
         let width = attrs.stroke_width.static_or_seed().unwrap_or(1.0);
+        let (path, p, width) = match pixel_outline(attrs, &outline, to_pixels) {
+            Some(outline) => (
+                to_kurbo(&outline),
+                Point::new(pixel.x as f64, pixel.y as f64),
+                width * scale_factor,
+            ),
+            None => (path, p, width),
+        };
         let b = path.bounding_box();
         if width.is_finite()
             && width > 0.0
@@ -161,13 +187,11 @@ fn is_zero_length(seg: &KSeg) -> bool {
     }
 }
 
-/// The painter's own outline ([`super::paint::shape_path`] — same defaults,
-/// guards, and [`KAPPA`](super::paint::KAPPA) arcs) as a kurbo path, or
-/// `None` when the geometry is degenerate (not rendered, so not hittable).
-/// tiny-skia's builder already spells out the MoveTo that restarts a subpath
-/// drawn after a `Close`, which kurbo needs explicit.
-fn shape_to_kurbo(kind: ShapeKind, attrs: &ShapeAttrs) -> Option<BezPath> {
-    let path = super::paint::shape_path(kind, attrs)?;
+/// The painter's own outline ([`shape_path`] — same defaults, guards, and
+/// [`KAPPA`](super::paint::KAPPA) arcs) as a kurbo path. tiny-skia's
+/// builder already spells out the MoveTo that restarts a subpath drawn after a
+/// `Close`, which kurbo needs explicit.
+fn to_kurbo(path: &Path) -> BezPath {
     // Geometry math stays in `f32` (the painter's arithmetic); only the
     // final coordinates widen.
     let pt = |p: tiny_skia::Point| Point::new(p.x as f64, p.y as f64);
@@ -181,5 +205,5 @@ fn shape_to_kurbo(kind: ShapeKind, attrs: &ShapeAttrs) -> Option<BezPath> {
             PathSegment::Close => out.close_path(),
         }
     }
-    Some(out)
+    out
 }

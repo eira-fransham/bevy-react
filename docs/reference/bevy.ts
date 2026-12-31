@@ -281,6 +281,7 @@ export interface BevyCircleProps extends BevyAttributes, BevyPointerProps {
   fillRule?: "nonzero" | "evenodd";
   strokeLinecap?: "butt" | "round" | "square";
   strokeLinejoin?: "miter" | "round" | "bevel";
+  vectorEffect?: "none" | "non-scaling-stroke";
   transform?: string;
   transition?: BevyShapeTransition;
   children?: ReactNode;
@@ -298,6 +299,7 @@ export interface BevyEllipseProps extends BevyAttributes, BevyPointerProps {
   fillRule?: "nonzero" | "evenodd";
   strokeLinecap?: "butt" | "round" | "square";
   strokeLinejoin?: "miter" | "round" | "bevel";
+  vectorEffect?: "none" | "non-scaling-stroke";
   transform?: string;
   transition?: BevyShapeTransition;
   children?: ReactNode;
@@ -322,6 +324,7 @@ export interface BevyLineProps extends BevyAttributes, BevyPointerProps {
   fillRule?: "nonzero" | "evenodd";
   strokeLinecap?: "butt" | "round" | "square";
   strokeLinejoin?: "miter" | "round" | "bevel";
+  vectorEffect?: "none" | "non-scaling-stroke";
   transform?: string;
   transition?: BevyShapeTransition;
   children?: ReactNode;
@@ -336,6 +339,7 @@ export interface BevyPathProps extends BevyAttributes, BevyPointerProps {
   fillRule?: "nonzero" | "evenodd";
   strokeLinecap?: "butt" | "round" | "square";
   strokeLinejoin?: "miter" | "round" | "bevel";
+  vectorEffect?: "none" | "non-scaling-stroke";
   transform?: string;
   transition?: BevyShapeTransition;
   children?: ReactNode;
@@ -350,6 +354,7 @@ export interface BevyPolygonProps extends BevyAttributes, BevyPointerProps {
   fillRule?: "nonzero" | "evenodd";
   strokeLinecap?: "butt" | "round" | "square";
   strokeLinejoin?: "miter" | "round" | "bevel";
+  vectorEffect?: "none" | "non-scaling-stroke";
   transform?: string;
   transition?: BevyShapeTransition;
   children?: ReactNode;
@@ -364,6 +369,7 @@ export interface BevyPolylineProps extends BevyAttributes, BevyPointerProps {
   fillRule?: "nonzero" | "evenodd";
   strokeLinecap?: "butt" | "round" | "square";
   strokeLinejoin?: "miter" | "round" | "bevel";
+  vectorEffect?: "none" | "non-scaling-stroke";
   transform?: string;
   transition?: BevyShapeTransition;
   children?: ReactNode;
@@ -389,6 +395,7 @@ export interface BevyRectProps extends BevyAttributes, BevyPointerProps {
   fillRule?: "nonzero" | "evenodd";
   strokeLinecap?: "butt" | "round" | "square";
   strokeLinejoin?: "miter" | "round" | "bevel";
+  vectorEffect?: "none" | "non-scaling-stroke";
   transform?: string;
   transition?: BevyShapeTransition;
   children?: ReactNode;
@@ -403,6 +410,7 @@ export interface BevySurfaceProps extends BevyAttributes {
 export interface BevySvgProps extends BevyAttributes, BevyVariantProps, BevyPointerProps, BevyScrollProps, BevyWheelProps, BevyFocusProps {
   style?: BevyStyle;
   viewBox?: string;
+  preserveAspectRatio?: "xMidYMid meet" | "none";
   children?: ReactNode;
 }
 

@@ -86,6 +86,8 @@ pub struct ShapeAttrs {
     pub stroke_linecap: Option<LinecapKind>,
     #[serde(deserialize_with = "de_linejoin")]
     pub stroke_linejoin: Option<LinejoinKind>,
+    #[serde(deserialize_with = "de_vector_effect")]
+    pub vector_effect: Option<VectorEffectKind>,
 
     /// SVG transform list, resolved to a 2D affine at decode.
     #[serde(deserialize_with = "de_transform")]
@@ -285,6 +287,29 @@ pub enum LinejoinKind {
     Miter,
     Round,
     Bevel,
+}
+
+/// `vector-effect` keyword.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum VectorEffectKind {
+    /// The stroke is drawn in user units, and scaled and stretched with the
+    /// shape.
+    #[default]
+    None,
+    /// The stroke's width is in logical pixels, the same all along the
+    /// outline whatever transforms the shape.
+    NonScalingStroke,
+}
+
+/// How the `<svg>`'s `viewBox` fits its box: the `preserveAspectRatio` values
+/// supported.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AspectRatioKind {
+    /// `xMidYMid meet`: scaled evenly until it fits, and centered.
+    #[default]
+    Meet,
+    /// `none`: each axis scaled by itself, so the `viewBox` fills the box.
+    None,
 }
 
 /// An SVG transform list resolved to a 2D affine, in SVG matrix order
@@ -489,5 +514,11 @@ shape_keywords! {
     }
     fn de_linejoin(LinejoinKind) {
         "miter" => Miter, "round" => Round, "bevel" => Bevel,
+    }
+    fn de_vector_effect(VectorEffectKind) {
+        "none" => None, "non-scaling-stroke" => NonScalingStroke,
+    }
+    fn de_preserve_aspect_ratio(AspectRatioKind) {
+        "xMidYMid meet" => Meet, "none" => None,
     }
 }

@@ -16,8 +16,8 @@ use bevy_react_core::protocol::animatable::Animatable;
 use bevy_react_core::style::Codec;
 
 use crate::protocol::{
-    self, FillRuleKind, LinecapKind, LinejoinKind, PathData, ShapeAttrs, ShapePaint,
-    ShapeTransform, ShapeTransitionSpec, ViewBox,
+    self, AspectRatioKind, FillRuleKind, LinecapKind, LinejoinKind, PathData, ShapeAttrs,
+    ShapePaint, ShapeTransform, ShapeTransitionSpec, VectorEffectKind, ViewBox,
 };
 
 /// An erased-serde decoder around one of the generic [`crate::protocol`]
@@ -111,6 +111,14 @@ pub static STROKE_LINEJOIN: Attribute<LinejoinKind> = Attribute::with_codec(
         "\"miter\" | \"round\" | \"bevel\"",
     ),
 );
+/// Whether the stroke scales with the shape; absent → it does.
+pub static VECTOR_EFFECT: Attribute<VectorEffectKind> = Attribute::with_codec(
+    "vectorEffect",
+    Codec::custom(
+        erased!(protocol::de_vector_effect => VectorEffectKind),
+        "\"none\" | \"non-scaling-stroke\"",
+    ),
+);
 /// SVG transform list (`"translate(10 20) rotate(45)"`), resolved to an
 /// affine at decode.
 pub static TRANSFORM: Attribute<ShapeTransform> = Attribute::with_codec(
@@ -131,6 +139,16 @@ pub static TRANSITION: Attribute<Box<ShapeTransitionSpec>> = Attribute::with_cod
 pub static VIEW_BOX: Attribute<ViewBox> = Attribute::with_codec(
     "viewBox",
     Codec::custom(erased!(protocol::de_view_box => ViewBox), "string"),
+);
+
+/// How the `viewBox` fits the element's box; absent → scaled evenly and
+/// centered.
+pub static PRESERVE_ASPECT_RATIO: Attribute<AspectRatioKind> = Attribute::with_codec(
+    "preserveAspectRatio",
+    Codec::custom(
+        erased!(protocol::de_preserve_aspect_ratio => AspectRatioKind),
+        "\"xMidYMid meet\" | \"none\"",
+    ),
 );
 
 /// Every shape attribute — what the shared shape writer reads (an element
@@ -158,6 +176,7 @@ pub(crate) static ALL: &[&dyn bevy_react_core::element::AnyAttribute] = &[
     &FILL_RULE,
     &STROKE_LINECAP,
     &STROKE_LINEJOIN,
+    &VECTOR_EFFECT,
     &TRANSFORM,
     &TRANSITION,
 ];
@@ -187,6 +206,7 @@ pub(crate) fn assemble(attrs: &Attrs) -> ShapeAttrs {
         fill_rule: attrs.get(&FILL_RULE).copied(),
         stroke_linecap: attrs.get(&STROKE_LINECAP).copied(),
         stroke_linejoin: attrs.get(&STROKE_LINEJOIN).copied(),
+        vector_effect: attrs.get(&VECTOR_EFFECT).copied(),
         transform: attrs.get(&TRANSFORM).copied(),
         transition: attrs.get(&TRANSITION).cloned(),
     }

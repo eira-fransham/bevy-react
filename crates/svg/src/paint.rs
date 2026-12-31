@@ -5,11 +5,10 @@
 //! **leaf** with the composed values; groups have no geometry and are never
 //! painted directly.
 //!
-//! **viewBox fitting is `xMidYMid meet` only** in v1: there is no
-//! `preserveAspectRatio` wire prop, so no stretch/slice modes exist here. The
-//! math intentionally mirrors
-//! [`rasterize_document`](bevy_react_core::svg::rasterize_document)
-//! (file mode) — both call the shared [`meet_transform`].
+//! **viewBox fitting** is `xMidYMid meet` by default, which intentionally
+//! mirrors [`rasterize_document`](bevy_react_core::svg::rasterize_document)
+//! (file mode) — both call the shared [`meet_transform`] — or a stretch over
+//! the whole box (`preserveAspectRatio="none"`). There are no slice modes.
 //!
 //! Geometry rules (documented here because the hit-tester must mirror them
 //! exactly — one geometry contract, two backends):
@@ -42,7 +41,9 @@
 //! ≤ 0 skips the stroke (0 is the spec's no-stroke; negative is invalid and
 //! treated the same). Stroke width is in **user units**: tiny-skia outlines
 //! the stroke in path space and then transforms, so the viewBox scale scales
-//! the ink (pinned by test). Effective alpha = paint alpha × `opacity` ×
+//! the ink (pinned by test) — unless `vectorEffect` is `non-scaling-stroke`,
+//! whose outline is transformed first and then stroked in **logical pixels**
+//! (see [`pixel_outline`]). Effective alpha = paint alpha × `opacity` ×
 //! inherited opacity. `attrs.transform` composes **inside** the passed
 //! transform (shape transform first, then viewBox/DPR — `pre_concat`, pinned
 //! by test).
@@ -52,8 +53,8 @@ use bevy::math::Vec2;
 use tiny_skia::{FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
 
 use super::{
-    FillRuleKind, LinecapKind, LinejoinKind, PathData, PathSeg, ShapeAttrs, ShapeKind, ShapePaint,
-    ShapeTransform, ViewBox,
+    AspectRatioKind, FillRuleKind, LinecapKind, LinejoinKind, PathData, PathSeg, ShapeAttrs,
+    ShapeKind, ShapePaint, ShapeTransform, VectorEffectKind, ViewBox,
 };
 use bevy_react_core::protocol::{animatable::Animatable, animatable::AnimatableField};
 
@@ -82,22 +83,27 @@ pub(crate) use bevy_react_core::raster::meet_transform;
 ///
 /// - `None`: logical-pixel space — 1 user unit = 1 logical px of the laid-out
 ///   box, so the only scaling is the device pixel ratio (`scale_factor`).
-/// - `Some`: `xMidYMid meet` (the only mode in v1 — no `preserveAspectRatio`
-///   wire prop exists). The viewBox maps onto the whole physical box, which
-///   already includes the DPR, so `scale_factor` plays no part.
+/// - `Some`: the viewBox maps onto the whole physical box as `aspect_ratio`
+///   says. The box already includes the DPR, so `scale_factor` plays no part.
 ///
 /// A degenerate viewBox (non-positive size — unreachable via the wire, the
 /// parser rejects it) falls back to logical-pixel space.
 pub(crate) fn view_box_transform(
     view_box: Option<&ViewBox>,
+    aspect_ratio: AspectRatioKind,
     w_px: u32,
     h_px: u32,
     scale_factor: f32,
 ) -> Transform {
     match view_box {
-        Some(vb) if vb.size.x > 0.0 && vb.size.y > 0.0 => {
-            meet_transform(vb.min, vb.size, w_px, h_px)
-        }
+        Some(vb) if vb.size.x > 0.0 && vb.size.y > 0.0 => match aspect_ratio {
+            AspectRatioKind::Meet => meet_transform(vb.min, vb.size, w_px, h_px),
+            AspectRatioKind::None => {
+                let scale = Vec2::new(w_px as f32, h_px as f32) / vb.size;
+                let origin = -vb.min * scale;
+                Transform::from_row(scale.x, 0.0, 0.0, scale.y, origin.x, origin.y)
+            }
+        },
         _ => Transform::from_scale(scale_factor, scale_factor),
     }
 }
@@ -145,15 +151,29 @@ pub(crate) fn shape_path(kind: ShapeKind, attrs: &ShapeAttrs) -> Option<Path> {
     }
 }
 
+/// The outline a `non-scaling-stroke` is drawn around: `path` in the space
+/// `to_pixels` maps to, where the stroke is as wide everywhere. `None` when
+/// the stroke scales with the shape, or nothing is left of the outline.
+/// Shared with [`super::hit`], so hits land on the ink.
+pub(super) fn pixel_outline(attrs: &ShapeAttrs, path: &Path, to_pixels: Transform) -> Option<Path> {
+    match attrs.vector_effect.unwrap_or_default() {
+        VectorEffectKind::None => None,
+        VectorEffectKind::NonScalingStroke => path.clone().transform(to_pixels),
+    }
+}
+
 /// Paint ONE leaf shape onto the pixmap: fill (SVG default black) then stroke
 /// (SVG default none), with `attrs.transform` composed inside `transform` and
 /// `inherited_opacity` (the walker's composed group opacity) multiplied into
-/// both paints. See the module doc for the full default/degenerate rules.
+/// both paints. `scale_factor` is the physical pixels in a logical one, which
+/// a `non-scaling-stroke` is measured in. See the module doc for the full
+/// default/degenerate rules.
 pub(crate) fn paint_shape(
     pixmap: &mut Pixmap,
     kind: ShapeKind,
     attrs: &ShapeAttrs,
     transform: Transform,
+    scale_factor: f32,
     inherited_opacity: f32,
 ) {
     let Some(path) = shape_path(kind, attrs) else {
@@ -188,10 +208,14 @@ pub(crate) fn paint_shape(
     }
 
     // Stroke: absent and "none" both skip. Width is in user units — the
-    // transform scales the ink (pinned by test).
+    // transform scales the ink (pinned by test) — or in logical pixels.
     match attrs.stroke {
         Some(ShapePaint::Color(c)) => {
             let width = attrs.stroke_width.static_or_seed().unwrap_or(1.0);
+            let (path, width, transform) = match pixel_outline(attrs, &path, full) {
+                Some(outline) => (outline, width * scale_factor, Transform::identity()),
+                None => (path, width, full),
+            };
             // 0 = the spec's no-stroke; negative/NaN invalid, treated the same.
             // A zero-extent path (single point / empty) has an empty butt-cap
             // outline; tiny-skia's stroker warns "path stroking failed" on it,
@@ -213,7 +237,7 @@ pub(crate) fn paint_shape(
                     },
                     ..Stroke::default()
                 };
-                pixmap.stroke_path(&path, &solid(c, opacity), &stroke, full, None);
+                pixmap.stroke_path(&path, &solid(c, opacity), &stroke, transform, None);
             }
         }
         Some(ShapePaint::None) | None => {}

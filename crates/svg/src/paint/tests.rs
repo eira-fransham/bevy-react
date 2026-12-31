@@ -9,7 +9,7 @@ use serde_json::json;
 use tiny_skia::{Pixmap, Transform};
 
 use super::{paint_shape, shape_path, view_box_transform};
-use crate::{ShapeAttrs, ShapeKind, ViewBox, st};
+use crate::{AspectRatioKind, ShapeAttrs, ShapeKind, ViewBox, st};
 
 /// Decode a shape-attrs JSON object through the wire deserializer.
 fn attrs(v: serde_json::Value) -> ShapeAttrs {
@@ -40,11 +40,11 @@ fn alpha(p: &Pixmap, x: u32, y: u32) -> u8 {
 #[test]
 fn no_viewbox_scales_by_dpr_only() {
     assert_eq!(
-        view_box_transform(None, 300, 200, 1.0),
+        view_box_transform(None, AspectRatioKind::Meet, 300, 200, 1.0),
         Transform::identity()
     );
     assert_eq!(
-        view_box_transform(None, 640, 480, 2.0),
+        view_box_transform(None, AspectRatioKind::Meet, 640, 480, 2.0),
         Transform::from_scale(2.0, 2.0)
     );
 }
@@ -56,12 +56,24 @@ fn meet_letterbox_centers_the_slack_axis() {
     // Wide viewBox in a square target: scale = min(2, 4) = 2; the 100px of
     // vertical slack splits into 50px bands top and bottom.
     assert_eq!(
-        view_box_transform(Some(&vb(0.0, 0.0, 100.0, 50.0)), 200, 200, 1.0),
+        view_box_transform(
+            Some(&vb(0.0, 0.0, 100.0, 50.0)),
+            AspectRatioKind::Meet,
+            200,
+            200,
+            1.0
+        ),
         Transform::from_row(2.0, 0.0, 0.0, 2.0, 0.0, 50.0)
     );
     // Tall viewBox: bands left and right instead.
     assert_eq!(
-        view_box_transform(Some(&vb(0.0, 0.0, 50.0, 100.0)), 200, 200, 1.0),
+        view_box_transform(
+            Some(&vb(0.0, 0.0, 50.0, 100.0)),
+            AspectRatioKind::Meet,
+            200,
+            200,
+            1.0
+        ),
         Transform::from_row(2.0, 0.0, 0.0, 2.0, 50.0, 0.0)
     );
 }
@@ -71,7 +83,13 @@ fn meet_letterbox_centers_the_slack_axis() {
 #[test]
 fn meet_min_offset_translates_before_scaling() {
     assert_eq!(
-        view_box_transform(Some(&vb(10.0, 20.0, 100.0, 100.0)), 200, 200, 1.0),
+        view_box_transform(
+            Some(&vb(10.0, 20.0, 100.0, 100.0)),
+            AspectRatioKind::Meet,
+            200,
+            200,
+            1.0
+        ),
         Transform::from_row(2.0, 0.0, 0.0, 2.0, -20.0, -40.0)
     );
 }
@@ -84,9 +102,15 @@ fn meet_min_offset_translates_before_scaling() {
 #[test]
 fn circle_rasters_scaled_into_the_box() {
     let mut pm = Pixmap::new(200, 200).unwrap();
-    let t = view_box_transform(Some(&vb(0.0, 0.0, 100.0, 100.0)), 200, 200, 1.0);
+    let t = view_box_transform(
+        Some(&vb(0.0, 0.0, 100.0, 100.0)),
+        AspectRatioKind::Meet,
+        200,
+        200,
+        1.0,
+    );
     let a = attrs(json!({ "cx": 50, "cy": 50, "r": 40, "fill": "red" }));
-    paint_shape(&mut pm, ShapeKind::Circle, &a, t, 1.0);
+    paint_shape(&mut pm, ShapeKind::Circle, &a, t, 1.0, 1.0);
     assert_eq!(px(&pm, 100, 100), (255, 0, 0, 255), "center is opaque red");
     assert_eq!(alpha(&pm, 25, 100), 255, "just inside the scaled r=80 edge");
     assert_eq!(alpha(&pm, 15, 100), 0, "just outside the scaled edge");
@@ -101,12 +125,18 @@ fn circle_rasters_scaled_into_the_box() {
 #[test]
 fn stroke_width_scales_with_the_viewbox_transform() {
     let mut pm = Pixmap::new(200, 200).unwrap();
-    let t = view_box_transform(Some(&vb(0.0, 0.0, 100.0, 100.0)), 200, 200, 1.0);
+    let t = view_box_transform(
+        Some(&vb(0.0, 0.0, 100.0, 100.0)),
+        AspectRatioKind::Meet,
+        200,
+        200,
+        1.0,
+    );
     let a = attrs(json!({
         "x1": 10, "y1": 50, "x2": 90, "y2": 50,
         "stroke": "red", "strokeWidth": 4
     }));
-    paint_shape(&mut pm, ShapeKind::Line, &a, t, 1.0);
+    paint_shape(&mut pm, ShapeKind::Line, &a, t, 1.0, 1.0);
     let thickness = (80..120).filter(|&y| alpha(&pm, 100, y) > 127).count();
     assert!(
         (7..=9).contains(&thickness),
@@ -126,6 +156,7 @@ fn square_linecap_extends_past_the_endpoint() {
         &attrs(line.clone()),
         Transform::identity(),
         1.0,
+        1.0,
     );
     assert_eq!(alpha(&butt, 32, 20), 0, "butt cap ends at the endpoint");
     let mut square = Pixmap::new(50, 40).unwrap();
@@ -136,6 +167,7 @@ fn square_linecap_extends_past_the_endpoint() {
         ShapeKind::Line,
         &attrs(with_cap),
         Transform::identity(),
+        1.0,
         1.0,
     );
     assert_eq!(
@@ -159,6 +191,7 @@ fn shape_transform_composes_inside_the_outer_transform() {
         ShapeKind::Rect,
         &a,
         Transform::from_scale(2.0, 2.0),
+        1.0,
         1.0,
     );
     // Correct (pre_concat): x ∈ [20, 40). Wrong direction: x ∈ [10, 30).
@@ -184,7 +217,14 @@ fn shape_transform_composes_inside_the_outer_transform() {
 fn rect_rounds_corners_and_applies_the_auto_ry_rule() {
     let mut pm = Pixmap::new(40, 40).unwrap();
     let a = attrs(json!({ "width": 40, "height": 40, "rx": 10 }));
-    paint_shape(&mut pm, ShapeKind::Rect, &a, Transform::identity(), 1.0);
+    paint_shape(
+        &mut pm,
+        ShapeKind::Rect,
+        &a,
+        Transform::identity(),
+        1.0,
+        1.0,
+    );
     // (2,2) is 11.3 from the corner-arc center (10,10) — outside r 10.
     assert_eq!(alpha(&pm, 2, 2), 0, "corner rounded away (auto ry = rx)");
     assert_eq!(alpha(&pm, 20, 2), 255, "top edge midspan filled");
@@ -197,7 +237,14 @@ fn rect_rounds_corners_and_applies_the_auto_ry_rule() {
 fn rect_explicit_zero_radius_disables_rounding() {
     let mut pm = Pixmap::new(40, 40).unwrap();
     let a = attrs(json!({ "width": 40, "height": 40, "rx": 10, "ry": 0 }));
-    paint_shape(&mut pm, ShapeKind::Rect, &a, Transform::identity(), 1.0);
+    paint_shape(
+        &mut pm,
+        ShapeKind::Rect,
+        &a,
+        Transform::identity(),
+        1.0,
+        1.0,
+    );
     assert_eq!(alpha(&pm, 1, 1), 255, "ry=0 keeps the corner sharp");
 }
 
@@ -215,6 +262,7 @@ fn polygon_closes_and_polyline_fills_as_if_closed() {
         &attrs(tri.clone()),
         Transform::identity(),
         1.0,
+        1.0,
     );
     assert_eq!(alpha(&pg, 8, 8), 255, "polygon interior filled");
     assert_eq!(alpha(&pg, 30, 30), 0, "outside the triangle");
@@ -224,6 +272,7 @@ fn polygon_closes_and_polyline_fills_as_if_closed() {
         ShapeKind::Polyline,
         &attrs(tri),
         Transform::identity(),
+        1.0,
         1.0,
     );
     assert_eq!(
@@ -241,7 +290,14 @@ fn polygon_closes_and_polyline_fills_as_if_closed() {
 fn fill_defaults_to_black_and_none_skips() {
     let mut pm = Pixmap::new(20, 20).unwrap();
     let a = attrs(json!({ "width": 20, "height": 20 }));
-    paint_shape(&mut pm, ShapeKind::Rect, &a, Transform::identity(), 1.0);
+    paint_shape(
+        &mut pm,
+        ShapeKind::Rect,
+        &a,
+        Transform::identity(),
+        1.0,
+        1.0,
+    );
     assert_eq!(
         px(&pm, 10, 10),
         (0, 0, 0, 255),
@@ -249,7 +305,14 @@ fn fill_defaults_to_black_and_none_skips() {
     );
     let mut pm = Pixmap::new(20, 20).unwrap();
     let a = attrs(json!({ "width": 20, "height": 20, "fill": "none" }));
-    paint_shape(&mut pm, ShapeKind::Rect, &a, Transform::identity(), 1.0);
+    paint_shape(
+        &mut pm,
+        ShapeKind::Rect,
+        &a,
+        Transform::identity(),
+        1.0,
+        1.0,
+    );
     assert_eq!(alpha(&pm, 10, 10), 0, "explicit fill=none paints nothing");
 }
 
@@ -260,7 +323,14 @@ fn evenodd_punches_the_donut_hole() {
     let d = "M0 0 H40 V40 H0 Z M10 10 H30 V30 H10 Z";
     let mut eo = Pixmap::new(40, 40).unwrap();
     let a = attrs(json!({ "d": d, "fillRule": "evenodd" }));
-    paint_shape(&mut eo, ShapeKind::Path, &a, Transform::identity(), 1.0);
+    paint_shape(
+        &mut eo,
+        ShapeKind::Path,
+        &a,
+        Transform::identity(),
+        1.0,
+        1.0,
+    );
     assert_eq!(
         alpha(&eo, 20, 20),
         0,
@@ -269,7 +339,14 @@ fn evenodd_punches_the_donut_hole() {
     assert_eq!(alpha(&eo, 5, 20), 255, "the ring is filled");
     let mut nz = Pixmap::new(40, 40).unwrap();
     let a = attrs(json!({ "d": d }));
-    paint_shape(&mut nz, ShapeKind::Path, &a, Transform::identity(), 1.0);
+    paint_shape(
+        &mut nz,
+        ShapeKind::Path,
+        &a,
+        Transform::identity(),
+        1.0,
+        1.0,
+    );
     assert_eq!(
         alpha(&nz, 20, 20),
         255,
@@ -283,7 +360,14 @@ fn evenodd_punches_the_donut_hole() {
 fn opacity_multiplies_attr_and_inherited() {
     let mut pm = Pixmap::new(20, 20).unwrap();
     let a = attrs(json!({ "width": 20, "height": 20, "fill": "red", "opacity": 0.5 }));
-    paint_shape(&mut pm, ShapeKind::Rect, &a, Transform::identity(), 0.5);
+    paint_shape(
+        &mut pm,
+        ShapeKind::Rect,
+        &a,
+        Transform::identity(),
+        1.0,
+        0.5,
+    );
     let (r, _, _, alpha) = px(&pm, 10, 10);
     assert!(
         (60..=68).contains(&alpha),
@@ -300,7 +384,14 @@ fn opacity_multiplies_attr_and_inherited() {
 fn line_never_fills() {
     let mut pm = Pixmap::new(40, 40).unwrap();
     let a = attrs(json!({ "x1": 0, "y1": 0, "x2": 40, "y2": 40, "fill": "red" }));
-    paint_shape(&mut pm, ShapeKind::Line, &a, Transform::identity(), 1.0);
+    paint_shape(
+        &mut pm,
+        ShapeKind::Line,
+        &a,
+        Transform::identity(),
+        1.0,
+        1.0,
+    );
     assert!(
         pm.pixels().iter().all(|p| p.alpha() == 0),
         "no stroke set and fill must be skipped for a line"
