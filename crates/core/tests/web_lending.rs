@@ -144,7 +144,7 @@ fn js_reads_the_world_as_its_events_left_it() {
           const w = h.op_ecs_watch("resource", COUNT);
           const before = h.op_ecs_read(w);
           const changed = send(["Add", 3]);
-          emit([m.t, h.op_ecs_enabled(), before, changed.length === 1 && changed[0] === w, h.op_ecs_read(w)]);
+          emit([m.t, h.op_ecs_enabled(), before, changed.length === 1 && changed[0] === w, h.op_ecs_read(w), h.op_ecs_rect(1)]);
           h.op_ecs_unwatch(w);
         });
         "#,
@@ -153,7 +153,7 @@ fn js_reads_the_world_as_its_events_left_it() {
     f.app.update();
     assert_eq!(
         f.seen(),
-        serde_json::json!([["event", true, "0", true, "3"]])
+        serde_json::json!([["event", true, "0", true, "3", null]])
     );
     assert_eq!(f.app.world().resource::<Count>().0, 3);
 }
@@ -169,6 +169,7 @@ fn reading_outside_a_pause_throws() {
           attempt(() => h.op_ecs_read(w ?? 0)),
           attempt(() => h.op_ecs_watch("resource", COUNT)),
           attempt(() => send(["Add", 1])),
+          attempt(() => h.op_ecs_rect(1)),
         ]);
         "#,
     );
@@ -179,7 +180,7 @@ fn reading_outside_a_pause_throws() {
     let error = "the World can only be read during a React pass";
     assert_eq!(
         f.seen(),
-        serde_json::json!([[error, error, error], [error, error, error]])
+        serde_json::json!([[error, error, error, error], [error, error, error, error]])
     );
     assert_eq!(f.app.world().resource::<Count>().0, 0);
 }

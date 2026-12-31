@@ -32,6 +32,25 @@ export interface BevyElement {
   focus(): void;
   /** Take the keyboard focus away, if it has it. */
   blur(): void;
+  /** Where the element was last laid out, in logical pixels of its window,
+   *  transforms included: if it is turned, the box around it. All zeros
+   *  before its first layout and once it is gone.
+   *
+   *  For handlers and effects: a new layout doesn't render anything again. As
+   *  other reads of the `World`, it throws outside a React pass. */
+  getBoundingClientRect(): BevyRect;
+}
+
+/** What `getBoundingClientRect()` gives, as in the DOM. */
+export interface BevyRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
 }
 
 /** What React manages itself on every host element: `key` (React strips it

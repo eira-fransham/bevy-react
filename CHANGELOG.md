@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   element, moves over it, so a list can show where a card would land. Elements
   in front of it that don't handle drags let them through. See
   [What a drag is over](https://tulustul.github.io/bevy-react/events/mouse/#what-a-drag-is-over).
+- **`getBoundingClientRect()` on refs.** Any element's `ref` says where it was
+  last laid out, in logical pixels, in a handler or an effect. In tests,
+  `TestWorld.setRect` stands in for the layout. See
+  [Where an element is](https://tulustul.github.io/bevy-react/communication/ecs/#where-an-element-is).
 - **An `<svg>` that stretches.** `preserveAspectRatio="none"` makes the
   `viewBox` fill the element's box, whatever its shape, and
   `vectorEffect="non-scaling-stroke"` keeps a shape's stroke as wide

@@ -18,7 +18,7 @@ const bundles = (async () => {
     lib: `
       export * from "../src/index";
       export {
-        createElement, memo, startTransition, useEffect, useMemo, useState,
+        createElement, Fragment, memo, startTransition, useEffect, useMemo, useState,
       } from "react";
       export { decode, encode } from "../src/ecs/values";
       export { flushRaw } from "../src/bridge";

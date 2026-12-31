@@ -1523,6 +1523,7 @@ dependencies = [
  "accesskit",
  "bevy",
  "bevy-react-macros",
+ "bevy_react_core",
  "bytemuck",
  "console_error_panic_hook",
  "crossbeam-channel",

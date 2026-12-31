@@ -1,12 +1,16 @@
 //! The World on loan to the JS thread: a synthetic script reads it and sends
 //! it events, against an `App` that has only the loan.
 
+use std::f32::consts::FRAC_PI_2;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use bevy::math::Affine2;
 use bevy::prelude::*;
+use bevy::ui::{ComputedNode, UiGlobalTransform};
 use bevy_react_core::ecs::{Loan, ReactEcsAppExt, lend_world};
 use bevy_react_core::protocol::outbound::Outbound;
+use bevy_react_core::test_util::JsBridge;
 use bevy_react_core::{JsEngine, RedrawWaker};
 
 mod common;
@@ -230,6 +234,70 @@ fn reading_outside_a_pause_throws() {
             serde_json::json!([expected, expected, expected])
         );
         assert_eq!(f.app.world().resource::<Count>().0, 0);
+    });
+}
+
+#[test]
+fn js_reads_where_an_element_is() {
+    common::each_engine(|engine| {
+        let mut f = Fixture::new(
+            engine,
+            "rect",
+            LONG,
+            r#"
+            run(() => {
+              emit([1, 2, 3, 4, 5].map((id) => JSON.parse(h.op_ecs_rect(id))));
+              setTimeout(() => emit(attempt(() => h.op_ecs_rect(1))), 20);
+            });
+            "#,
+        );
+        let world = f.app.world_mut();
+        let node = |size: Vec2| ComputedNode {
+            size,
+            inverse_scale_factor: 0.5,
+            ..default()
+        };
+        // In physical pixels, two to a logical one, around the middle.
+        let upright = world.spawn((
+            node(Vec2::new(200.0, 80.0)),
+            UiGlobalTransform::from_translation(Vec2::new(140.0, 60.0)),
+        ));
+        let upright = upright.id();
+        let turned = world.spawn((
+            node(Vec2::new(200.0, 80.0)),
+            UiGlobalTransform::from(Affine2::from_angle_translation(
+                FRAC_PI_2,
+                Vec2::new(140.0, 160.0),
+            )),
+        ));
+        let turned = turned.id();
+        let (no_layout, gone) = (world.spawn_empty().id(), world.spawn_empty().id());
+        world.despawn(gone);
+        let (_, ops) = crossbeam_channel::unbounded();
+        let (outbound, _) = tokio::sync::mpsc::unbounded_channel();
+        let mut bridge = JsBridge::new(ops, outbound, Entity::PLACEHOLDER);
+        bridge
+            .nodes
+            .extend([(1, upright), (2, turned), (3, no_layout), (4, gone)]);
+        world.insert_resource(bridge);
+
+        f.js.click();
+        let seen = f.update_until_seen();
+        // The second is turned, so this is the box around it.
+        let expected = [[20.0, 10.0, 100.0, 40.0], [50.0, 30.0, 40.0, 100.0]];
+        for (i, expected) in expected.into_iter().enumerate() {
+            let rect: [f32; 4] = serde_json::from_value(seen[i].clone()).unwrap();
+            for (found, expected) in rect.into_iter().zip(expected) {
+                assert!((found - expected).abs() < 1e-3, "{rect:?}");
+            }
+        }
+        for nothing in 2..5 {
+            assert_eq!(seen[nothing], serde_json::Value::Null);
+        }
+        assert_eq!(
+            f.js.emitted("seen", LONG),
+            "the World can only be read during a React pass"
+        );
     });
 }
 

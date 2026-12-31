@@ -36,6 +36,7 @@ const GLUE: &str = r#"
     op_ecs_enabled: raw.ecsEnabled,
     op_ecs_watch: raw.ecsWatch,
     op_ecs_read: (handle) => raw.ecsRead(handle) ?? null,
+    op_ecs_rect: (id) => raw.ecsRect(id) ?? null,
     op_ecs_unwatch: raw.ecsUnwatch,
     op_ecs_apply: raw.ecsApply,
     op_ecs_hold: raw.ecsHold,
@@ -115,6 +116,13 @@ fn install(ctx: &Ctx<'_>, host: Host) -> rquickjs::Result<()> {
         "ecsRead",
         Function::new(ctx.clone(), move |ctx: Ctx, handle: u32| {
             h.ecs_read(handle).map_err(|e| throw(&ctx, &e))
+        })?,
+    )?;
+    let h = host.clone();
+    raw.set(
+        "ecsRect",
+        Function::new(ctx.clone(), move |ctx: Ctx, id: u32| {
+            h.ecs_rect(id).map_err(|e| throw(&ctx, &e))
         })?,
     )?;
     let h = host.clone();

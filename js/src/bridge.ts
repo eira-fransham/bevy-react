@@ -4,11 +4,11 @@
 
 import { BevyCanvasElement, recordDrawing } from "./canvas";
 import type { CanvasPainter, DrawCmd } from "./canvas";
-import { lending } from "./ecs/host";
+import { host as ecs, lending } from "./ecs/host";
 import { invalidate } from "./ecs/store";
 import { bigintProp } from "./ecs/values";
 import type { KeyboardEventData } from "./generated/types";
-import type { BevyElement, KeyEvent } from "./jsx";
+import type { BevyElement, BevyRect, KeyEvent } from "./jsx";
 
 // The whole Rust<->JS op surface, installed on `globalThis.__bevyHost` before
 // this bundle runs by every host:
@@ -348,6 +348,7 @@ export function createCanvasElement(id: number): BevyCanvasElement {
     send: (cmds) => sendDraw(id, cmds),
     size: () => canvasSizes.get(id),
     setFocused: (focused) => sendFocus(id, focused),
+    rect: () => rectOf(id),
   });
 }
 
@@ -356,6 +357,25 @@ export function createCanvasElement(id: number): BevyCanvasElement {
 function sendFocus(id: number, focused: boolean): void {
   push({ op: "focus", id, focused });
   flush();
+}
+
+/** Where an element is now. */
+function rectOf(id: number): BevyRect {
+  if (!lending) throw new Error("this host lends no World");
+  const found = ecs.op_ecs_rect(id);
+  const [x, y, width, height] = found
+    ? (JSON.parse(found) as [number, number, number, number])
+    : [0, 0, 0, 0];
+  return {
+    x,
+    y,
+    width,
+    height,
+    top: y,
+    right: x + width,
+    bottom: y + height,
+    left: x,
+  };
 }
 
 /** The instance behind every element but a `<canvas>`, and what its ref gives. */
@@ -376,6 +396,10 @@ class HostElement implements BevyElement {
 
   blur(): void {
     sendFocus(this.id, false);
+  }
+
+  getBoundingClientRect(): BevyRect {
+    return rectOf(this.id);
   }
 }
 

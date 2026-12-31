@@ -250,6 +250,11 @@ impl Host {
         self.loan()?.read(handle)
     }
 
+    /// Where an element is, as JSON, or `None` if it has no layout.
+    pub fn ecs_rect(&self, id: u32) -> Result<Option<String>, String> {
+        self.loan()?.rect(id)
+    }
+
     pub fn ecs_unwatch(&self, handle: u32) {
         if let Some(loan) = &self.senders.loan {
             loan.unwatch(handle);

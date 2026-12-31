@@ -145,6 +145,33 @@ renders only when the outcome changes.
 
 An `Entity` is opaque: compare it, pass it on, and use it as a `key`.
 
+## Where an element is
+
+A `ref` on any element says where it was last laid out, as in the DOM:
+
+```tsx
+const track = useRef<BevyElement>(null);
+
+<node
+  ref={track}
+  onPointerDown={(e) => {
+    const { left, width } = track.current!.getBoundingClientRect();
+    trigger(SetVolume, { volume: (e.clientX - left) / width });
+  }}
+/>;
+```
+
+- `getBoundingClientRect()` gives `x`, `y`, `width`, `height`, `top`, `right`,
+  `bottom` and `left` in logical pixels of the window, as a pointer event's
+  `clientX` and `clientY` are. Scrolling and 2D transforms are included: for an
+  element that is turned, it is the box around it.
+- It is all zeros before the element's first layout, which comes after the
+  effects of its first render, and once the element is gone.
+- It reads the `World`, so it throws outside a [pass](#when-react-runs).
+- It is for handlers and effects. Nothing watches it, so a new layout doesn't
+  render anything again: what should follow a layout is better laid out by it,
+  as with [anchors](../layout/positioning.md).
+
 ## When React runs
 
 Once a frame, Bevy waits while React works in _passes_. A pass is one
@@ -184,4 +211,5 @@ Order a system that should be seen in the same frame `.before(ReactSyncSet)`.
 ## Testing components
 
 `bevy-react/testing` has a `TestWorld`, which stands in for Bevy, so that a
-component can be tested in Node.
+component can be tested in Node. Nothing is laid out there: `setRect(id, rect)`
+says where the element with a ref's `id` is.

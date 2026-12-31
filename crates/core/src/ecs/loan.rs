@@ -29,9 +29,11 @@ use bevy::prelude::*;
 use bevy::window::RequestRedraw;
 
 use super::queue;
+use super::rect::rect;
 use super::value::ReactTypeRegistry;
 use super::watch::Watches;
 use crate::frame_sync::{ReactSyncSet, ReactSyncStats};
+use crate::protocol::NodeId;
 use crate::protocol::outbound::Outbound;
 use crate::redraw::RedrawWaker;
 
@@ -176,6 +178,16 @@ impl Loan {
 
     pub(crate) fn read(&self, handle: u32) -> Result<Option<String>, String> {
         self.with_world(|world, watches| watches.read(world, handle))
+    }
+
+    /// Where the element `id` is, in logical pixels: `[x, y, width, height]`
+    /// as JSON, or `None` if it has no layout. Nothing watches it.
+    pub(crate) fn rect(&self, id: NodeId) -> Result<Option<String>, String> {
+        let rect = self.with_world(|world, _| Ok(rect(world, id)))?;
+        Ok(rect.map(|rect| {
+            let (at, size) = (rect.min, rect.size());
+            serde_json::json!([at.x, at.y, size.x, size.y]).to_string()
+        }))
     }
 
     /// Doesn't need the world.

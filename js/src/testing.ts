@@ -39,6 +39,8 @@ export class TestWorld {
   >();
   private readonly observers = new Map<string, ((value: never) => void)[]>();
   private readonly watches = new Map<number, Watch>();
+  /** By node id, as JSON. */
+  private readonly rects = new Map<number, string>();
   private messages: Outbound[] = [];
   private handle: ((message: Outbound) => void) | undefined;
   private held = false;
@@ -78,6 +80,10 @@ export class TestWorld {
         return `[${watch.waiting.splice(0).join()}]`;
       watch.seen = this.stamp(watch);
       return this.find(watch)?.text ?? null;
+    },
+    op_ecs_rect: (id: number) => {
+      this.requireLoan();
+      return this.rects.get(id) ?? null;
     },
     op_ecs_apply: (json: string) => {
       this.requireLoan();
@@ -130,6 +136,15 @@ export class TestWorld {
 
   removeResource(resource: Resource<unknown>): void {
     this.values.get(resource.path)?.delete("resource");
+  }
+
+  /** Lays out the element whose ref has this `id`, for its
+   *  `getBoundingClientRect()`. Until then it has no size. */
+  setRect(
+    id: number,
+    { x, y, width, height }: Record<"x" | "y" | "width" | "height", number>,
+  ): void {
+    this.rects.set(id, JSON.stringify([x, y, width, height]));
   }
 
   /** Writes a message for React to hear of. A key is pressed with no element

@@ -10,6 +10,9 @@ interface EcsHost {
   /** The value as JSON, or `null` if absent. For messages, those that came
    *  since the last read. */
   op_ecs_read(handle: number): string | null;
+  /** Where the element with this node id was last laid out, as the JSON of
+   *  `[x, y, width, height]`, or `null` if it wasn't. */
+  op_ecs_rect(id: number): string | null;
   op_ecs_unwatch(handle: number): void;
   /** Applies events and messages. Returns the handles that changed, as JSON. */
   op_ecs_apply(json: string): string;

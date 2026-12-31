@@ -107,6 +107,15 @@ fn op_ecs_read(state: &mut OpState, handle: u32) -> Result<Option<String>, JsErr
         .map_err(JsErrorBox::generic)
 }
 
+#[op2]
+#[string]
+fn op_ecs_rect(state: &mut OpState, id: u32) -> Result<Option<String>, JsErrorBox> {
+    state
+        .borrow::<Host>()
+        .ecs_rect(id)
+        .map_err(JsErrorBox::generic)
+}
+
 #[op2(fast)]
 fn op_ecs_unwatch(state: &mut OpState, handle: u32) {
     state.borrow::<Host>().ecs_unwatch(handle);
@@ -144,6 +153,7 @@ impl Engine for V8 {
             op_ecs_enabled(),
             op_ecs_watch(),
             op_ecs_read(),
+            op_ecs_rect(),
             op_ecs_unwatch(),
             op_ecs_apply(),
             op_ecs_hold(),

@@ -17,6 +17,7 @@ pub(crate) mod loan;
 mod math;
 mod prop;
 mod queue;
+mod rect;
 pub(crate) mod types;
 mod value;
 mod watch;

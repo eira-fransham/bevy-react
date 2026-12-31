@@ -225,6 +225,13 @@ fn install_ecs_methods(host: &Object) {
     set_method(host, "op_ecs_read", read.as_ref());
     read.forget();
 
+    let rect = Closure::<dyn Fn(u32) -> Result<JsValue, JsValue>>::new(|id| {
+        let rect = loan()?.rect(id).map_err(js_error)?;
+        Ok(rect.map_or(JsValue::NULL, |json| JsValue::from_str(&json)))
+    });
+    set_method(host, "op_ecs_rect", rect.as_ref());
+    rect.forget();
+
     let unwatch = Closure::<dyn Fn(u32)>::new(|handle| {
         if let Ok(loan) = loan() {
             loan.unwatch(handle);
