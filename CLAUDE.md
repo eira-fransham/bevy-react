@@ -52,6 +52,7 @@ cargo test -p bevy-react --features bevy/x11   # the facade (group + KNOWN_FEATU
 cargo test -p ecs                    # React reading the ECS, end to end (needs `npm run build -w ecs`)
 cargo test -p demos --test roundtrip   # headless end-to-end bridge test (real JS runtime)
 BEVY_REACT_SHUFFLE_SEED=7 cargo test --workspace --lib --features bevy_react_core/schedule_shuffle   # shuffled system order in the test harnesses (a second Bevy build: `bevy/debug`)
+cargo test -p bevy_react_core --lib --features ghost_nodes anchored   # anchors with Bevy's experimental ghost nodes, which change its layout system's signature (another Bevy build)
 ```
 
 The `roundtrip` test (and the other bundle-driven tests under `examples/demos/tests/`: `demo_switch`, `devtools_roundtrip`, `home_shared_flight`) drives the JS thread directly and asserts an initial render + click round trip. **It requires the bundle to be built first** (`npm run build -w demos`); if the bundle is missing it skips (passes) with a notice. The synthetic-bundle tests (`decode_warnings`, `hot_reload`, …) stay under `crates/core/tests/`.

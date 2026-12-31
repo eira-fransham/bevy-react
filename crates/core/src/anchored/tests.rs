@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::transition::layout_tests::layout_app;
-use bevy::ui::{ComputedNode, FixedMeasure, LayoutConfig, NodeMeasure, UiGlobalTransform};
+use bevy::ui::{
+    ComputedNode, ContentSize, FixedMeasure, LayoutConfig, NodeMeasure, UiGlobalTransform,
+};
 
 fn app() -> App {
     let mut app = layout_app();
@@ -485,4 +487,52 @@ fn nothing_changed_lays_out_once() {
         app.update();
         assert_eq!(app.world().resource::<Changes>().0, 0);
     }
+}
+
+/// Bevy lays out what is under a ghost node as if it were in the ghost's
+/// parent, here on both sides.
+#[cfg(feature = "ghost_nodes")]
+#[test]
+fn ghosts_between_nodes_change_nothing() {
+    use bevy::ui::experimental::GhostNode;
+
+    let mut app = app();
+    let Party { column, view, .. } = party(&mut app);
+    let ghost = spawn(&mut app, GhostNode, column);
+    let row = spawn(&mut app, px(100.0, 25.0), ghost);
+    let ghost = spawn(&mut app, GhostNode, view);
+    let bar = spawn(&mut app, (absolute(), following(row, Y)), ghost);
+    app.update();
+    // The column is 90 px high, all of which the rows above fill.
+    assert_eq!(rows_of(&app, row), (90.0, 115.0));
+    assert_eq!(rows_of(&app, bar), (90.0, 115.0));
+
+    node_mut(&mut app, row).height = Val::Px(35.0);
+    app.update();
+    assert_eq!(rows_of(&app, bar), (90.0, 125.0));
+}
+
+/// Both passes read of the ghosts that were removed in this frame.
+#[cfg(feature = "ghost_nodes")]
+#[test]
+fn a_ghost_that_becomes_a_node_keeps_its_children() {
+    use bevy::ui::experimental::GhostNode;
+
+    let mut app = app();
+    let Party { column, view, .. } = party(&mut app);
+    let ghost = spawn(&mut app, GhostNode, column);
+    let row = spawn(&mut app, px(100.0, 25.0), ghost);
+    let bar = spawn(&mut app, (absolute(), following(row, Y)), view);
+    app.update();
+
+    app.world_mut()
+        .entity_mut(ghost)
+        .remove::<GhostNode>()
+        .insert(Node {
+            padding: UiRect::top(Val::Px(10.0)),
+            ..px(100.0, 50.0)
+        });
+    app.update();
+    assert_eq!(rows_of(&app, row), (100.0, 125.0));
+    assert_eq!(rows_of(&app, bar), (100.0, 125.0));
 }

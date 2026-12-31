@@ -72,8 +72,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   topmost element beneath it that has one of those. Before, it took the drag
   and told nobody. Clicks haven't changed: such an element still takes them.
 - Keys cross to JS as `Outbound::Key` instead of `Outbound::Event` (breaking
-  for custom hosts that read the outbound channel), and a custom `CanvasHost`
-  needs `setFocused`.
+  for custom hosts that read the outbound channel).
+- **What custom hosts must provide has grown** (breaking for them). A custom
+  `CanvasHost` needs `setFocused` and `rect`. A JS host that lends the World
+  to React needs the op `op_ecs_rect`, or `getBoundingClientRect()` throws.
+- `bevy_react::svg`'s `ShapeAttrs` has a new field, `vector_effect` (breaking
+  for code that builds one without `..default()`), and `SvgJsxSurface` one
+  named `aspect_ratio`.
 
 ### Fixed
 

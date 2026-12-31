@@ -7,18 +7,20 @@
 //!
 //! Nothing here but [`names`] knows of names, styles or React.
 
+mod layout_params;
 pub(crate) mod names;
 
 use bevy::ecs::entity::EntityHashSet;
-use bevy::ecs::system::{SystemParam, SystemState};
+use bevy::ecs::system::{SystemParam, SystemParamFunction, SystemState};
 use bevy::prelude::*;
-use bevy::text::{ComputedTextBlock, EmSize, FontCx, RemSize};
-use bevy::ui::experimental::{UiChildren, UiRootNodes};
+use bevy::ui::experimental::UiChildren;
 use bevy::ui::ui_surface::UiSurface;
 use bevy::ui::{
-    ComputedUiRenderTargetInfo, ComputedUiTargetCamera, ContentSize, IgnoreScroll, LayoutConfig,
-    UiGlobalTransform, UiSystems, ui_layout_system,
+    ComputedUiRenderTargetInfo, ComputedUiTargetCamera, IgnoreScroll, LayoutConfig, UiSystems,
+    ui_layout_system,
 };
+
+use layout_params::LayoutParams;
 
 /// Makes an absolute node span another's extent on the axes chosen, less its
 /// own margins.
@@ -41,7 +43,7 @@ pub struct Anchored {
 pub(crate) fn add_anchoring(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        follow_anchors
+        follow_anchors(ui_layout_system)
             .run_if(any_with_component::<Anchored>)
             .after(ui_layout_system)
             .in_set(UiSystems::Layout)
@@ -50,96 +52,36 @@ pub(crate) fn add_anchoring(app: &mut App) {
     names::add_names(app);
 }
 
-/// What [`ui_layout_system`] takes.
-#[derive(SystemParam)]
-#[expect(clippy::type_complexity, reason = "they are Bevy's")]
-struct LayoutParams<'w, 's> {
-    surface: ResMut<'w, UiSurface>,
-    roots: UiRootNodes<'w, 's>,
-    fixed: Query<'w, 's, Entity, (With<FixedNode>, With<ChildOf>)>,
-    children: UiChildren<'w, 's>,
-    nodes: Query<
-        'w,
-        's,
-        (
-            Entity,
-            Ref<'static, Node>,
-            Ref<'static, EmSize>,
-            &'static mut ContentSize,
-            Ref<'static, ComputedUiRenderTargetInfo>,
-        ),
-    >,
-    added: Query<'w, 's, (), Added<Node>>,
-    added_fixed: Query<'w, 's, Entity, Added<FixedNode>>,
-    computed: Query<
-        'w,
-        's,
-        (
-            &'static mut ComputedNode,
-            &'static UiTransform,
-            &'static mut UiGlobalTransform,
-            &'static Node,
-            &'static EmSize,
-            Option<&'static LayoutConfig>,
-            Option<&'static Outline>,
-            Option<&'static ScrollPosition>,
-            Option<&'static IgnoreScroll>,
-            Has<FixedNode>,
-        ),
-    >,
-    text: Query<'w, 's, &'static mut ComputedTextBlock>,
-    fonts: ResMut<'w, FontCx>,
-    removed: (
-        RemovedComponents<'w, 's, Children>,
-        RemovedComponents<'w, 's, Node>,
-        RemovedComponents<'w, 's, FixedNode>,
-    ),
-    rem_size: Res<'w, RemSize>,
-}
-
 /// Bevy's layout pass has just run. It can't simply be run again: it takes
 /// each text's measure as it reads it, so a second system, for which every
 /// change of this frame is new, would find none and drop the text's size.
 /// And one that reads this frame's removals would detach children that were
 /// replaced in it. So the first fetch of `layout` here passes over all that.
-fn follow_anchors(
-    world: &mut World,
-    layout: &mut SystemState<LayoutParams>,
-    links: &mut SystemState<Links>,
-    mut warned: Local<EntityHashSet>,
-) {
-    let Ok(LayoutParams {
-        removed: (mut children, mut nodes, mut fixed),
-        ..
-    }) = layout.get_mut(world)
-    else {
-        return;
-    };
-    children.clear();
-    nodes.clear();
-    fixed.clear();
+///
+/// `pass` is `ui_layout_system`, always. That this is generic over it is a
+/// hack, which [`layout_params`] explains.
+fn follow_anchors<Marker, Pass>(
+    mut pass: Pass,
+) -> impl FnMut(&mut World, &mut SystemState<Pass::Param>, &mut SystemState<Links>, Local<EntityHashSet>)
+where
+    Pass: SystemParamFunction<Marker, In = (), Out = ()>,
+    Pass::Param: LayoutParams,
+{
+    move |world, layout, links, mut warned| {
+        let Ok(params) = layout.get_mut(world) else {
+            return;
+        };
+        <Pass::Param as LayoutParams>::skip_removals(params);
 
-    if !links
-        .get_mut(world)
-        .is_ok_and(|mut links| links.follow(&mut warned))
-    {
-        return;
-    }
-    if let Ok(params) = layout.get_mut(world) {
-        ui_layout_system(
-            params.surface,
-            params.roots,
-            params.fixed,
-            params.children,
-            params.nodes,
-            params.added,
-            params.added_fixed,
-            params.computed,
-            params.text,
-            params.fonts,
-            params.removed,
-            params.rem_size,
-        );
+        if !links
+            .get_mut(world)
+            .is_ok_and(|mut links| links.follow(&mut warned))
+        {
+            return;
+        }
+        if let Ok(params) = layout.get_mut(world) {
+            pass.run((), params);
+        }
     }
 }
 
@@ -169,6 +111,8 @@ struct Links<'w, 's> {
         ),
     >,
     parents: Query<'w, 's, &'static ChildOf>,
+    /// For the parent that layout sees, which is past any ghost nodes.
+    tree: UiChildren<'w, 's>,
 }
 
 /// Where a node is in its window, in physical pixels and before transforms.
@@ -285,9 +229,9 @@ impl Links<'_, '_> {
     fn place(&mut self, entity: Entity) -> Option<Place> {
         let mut chain = vec![entity];
         while !self.nodes.get(*chain.last()?).ok()?.6
-            && let Ok(parent) = self.parents.get(*chain.last()?)
+            && let Some(parent) = self.tree.get_parent(*chain.last()?)
         {
-            chain.push(parent.parent());
+            chain.push(parent);
         }
         let mut place = Place {
             at: Vec2::ZERO,
@@ -314,7 +258,7 @@ impl Links<'_, '_> {
         let (.., target, _, ignore_scroll, fixed, _) = self.nodes.get(entity).ok()?;
         let scrolls = ignore_scroll.map_or(Vec2::ONE, |ignore| Vec2::from(!ignore.0));
         let window = target.physical_size().as_vec2();
-        let parent = self.parents.get(entity).ok().map(ChildOf::parent);
+        let parent = self.tree.get_parent(entity);
         let Some(parent) = parent.filter(|_| !fixed) else {
             return Some(Frame {
                 at: Vec2::ZERO,

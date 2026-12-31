@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use bevy::app::PropagateSet;
 use bevy::prelude::*;
+use bevy::ui::experimental::UiChildren;
 use bevy::ui::{ComputedUiTargetCamera, ui_layout_system};
 
 use super::Anchored;
@@ -85,17 +86,15 @@ fn resolve_anchors(
     names: Query<(Entity, &AnchorName)>,
     cameras: Query<&ComputedUiTargetCamera>,
     nodes: Query<&Node>,
-    parents: Query<&ChildOf>,
-    children: Query<&Children>,
+    (parents, children, tree): (Query<&ChildOf>, Query<&Children>, UiChildren),
 ) {
     let shown = |entity| {
-        std::iter::once(entity)
-            .chain(parents.iter_ancestors(entity))
-            .all(|entity| {
-                nodes
-                    .get(entity)
-                    .is_ok_and(|node| node.display != Display::None)
-            })
+        // Past any ghost nodes, which have no `Node`.
+        std::iter::successors(Some(entity), |&entity| tree.get_parent(entity)).all(|entity| {
+            nodes
+                .get(entity)
+                .is_ok_and(|node| node.display != Display::None)
+        })
     };
     let camera = |entity| cameras.get(entity).ok().map(ComputedUiTargetCamera::get);
     // The place in its parent of each element from the root to this one.

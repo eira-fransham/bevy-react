@@ -61,6 +61,11 @@ test_util = []
 # is set (`crate::schedule_shuffle`). A debugging aid, never a default:
 # `bevy/debug` is another feature configuration of Bevy, i.e. a full rebuild.
 schedule_shuffle = ["bevy/debug"]
+# Turns on Bevy's experimental ghost nodes, for this crate's own tests of them:
+# `ghost_nodes` changes the signature of the layout system that `anchored.rs`
+# runs. No other code may depend on this feature: an app, or anything it
+# depends on, can turn Bevy's on without this one.
+ghost_nodes = ["bevy/ghost_nodes"]
 
 [dependencies]
 accesskit = { workspace = true }

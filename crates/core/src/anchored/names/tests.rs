@@ -381,3 +381,22 @@ fn a_container_is_an_anchor_as_large_as_what_it_holds() {
     }]);
     assert_eq!(ui.rows(BAR), (0.0, 50.0));
 }
+
+/// Between an app's own nodes and React's, say.
+#[cfg(feature = "ghost_nodes")]
+#[test]
+fn an_anchor_under_a_ghost_is_found() {
+    let mut ui = Ui::new();
+    ui.add_bar(json!({}));
+    let ghost = ui
+        .app
+        .world_mut()
+        .spawn(bevy::ui::experimental::GhostNode)
+        .id();
+    let [column, row] = [COLUMN, 12].map(|id| ent(&ui.app, id));
+    ui.app.world_mut().entity_mut(ghost).insert(ChildOf(column));
+    ui.app.world_mut().entity_mut(row).insert(ChildOf(ghost));
+    ui.app.update();
+    assert_eq!(ui.rows(12), (50.0, 90.0));
+    assert_eq!(ui.rows(BAR), (50.0, 90.0));
+}
